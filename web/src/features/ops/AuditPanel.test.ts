@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { translate } from "../../i18n";
-import { auditActionLabel, auditOutcomeStatus } from "./AuditPanel";
+import {
+  auditActionLabel,
+  auditActorLabel,
+  auditOutcomeStatus,
+  auditResourceLabel,
+} from "./AuditPanel";
 
 describe("system log outcome status", () => {
   it("maps audit failures to the localized failed status", () => {
@@ -28,6 +33,29 @@ describe("system log action labels", () => {
   it("preserves unfamiliar action codes rather than guessing", () => {
     expect(auditActionLabel("future.unknown.operation", (key) => translate("zh-CN", key))).toBe(
       "future.unknown.operation",
+    );
+  });
+});
+
+describe("system log actor and resource labels", () => {
+  const t = (key: string) => translate("zh-CN", key);
+
+  it("shows the resolved operator and channel names with their IDs", () => {
+    expect(
+      auditActorLabel({ actor_kind: "user", actor_id: 7, actor_name: "张三" } as never, t),
+    ).toBe("张三 (#7)");
+    expect(
+      auditResourceLabel(
+        { resource_kind: "channel", resource_id: 12, resource_name: "主力通道" } as never,
+        t,
+      ),
+    ).toBe("主力通道 (#12)");
+  });
+
+  it("keeps the localized ID fallback for deleted or unnamed records", () => {
+    expect(auditActorLabel({ actor_kind: "user", actor_id: 7 } as never, t)).toBe("团队成员 #7");
+    expect(auditResourceLabel({ resource_kind: "channel", resource_id: 12 } as never, t)).toBe(
+      "通道 #12",
     );
   });
 });

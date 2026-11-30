@@ -30,6 +30,40 @@ func TestAuditEventListAndCleanup(t *testing.T) {
 	}
 }
 
+func TestAuditEventListResolvesActorAndResourceNames(t *testing.T) {
+	db, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	if _, err := db.Exec(`INSERT INTO team_users(username, name, password_hash, policy_id)
+		VALUES ('operator1', '操作员甲', 'test', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO sites(name, base_url, platform) VALUES ('上游站点', 'https://up.example', 'new-api')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO channels(site_id, name, base_url) VALUES (1, '主力通道', 'https://up.example')`); err != nil {
+		t.Fatal(err)
+	}
+	actorID, resourceID := int64(1), int64(1)
+	if err := db.AuditEvent.Insert(&AuditEvent{
+		ActorKind: "user", ActorID: &actorID, Action: "admin.channel.create",
+		ResourceKind: "channel", ResourceID: &resourceID, Outcome: "failure", StatusCode: 422,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	events, err := db.AuditEvent.List(10, 0)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("events=%+v err=%v", events, err)
+	}
+	if events[0].ActorName != "操作员甲" || events[0].ResourceName != "主力通道" {
+		t.Fatalf("resolved names actor=%q resource=%q", events[0].ActorName, events[0].ResourceName)
+	}
+}
+
 func TestAuditEventCleanupAppliesAgeThenCount(t *testing.T) {
 	db, err := Open(t.TempDir())
 	if err != nil {

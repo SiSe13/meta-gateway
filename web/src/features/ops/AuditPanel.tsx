@@ -39,7 +39,12 @@ export function auditOutcomeStatus(outcome: string) {
   return outcome === "failure" ? "failed" : outcome;
 }
 
-function auditResourceLabel(event: AuditEvent, t: (key: string) => string) {
+export function auditResourceLabel(event: AuditEvent, t: (key: string) => string) {
+  if (event.resource_name) {
+    return event.resource_id
+      ? `${event.resource_name} (#${event.resource_id})`
+      : event.resource_name;
+  }
   if (!event.resource_kind) return t("systemLogs.noResource");
   const key = `systemLogs.resource.${event.resource_kind}`;
   const translated = t(key);
@@ -47,7 +52,10 @@ function auditResourceLabel(event: AuditEvent, t: (key: string) => string) {
   return event.resource_id ? `${resource} #${event.resource_id}` : resource;
 }
 
-function auditActorLabel(event: AuditEvent, t: (key: string) => string) {
+export function auditActorLabel(event: AuditEvent, t: (key: string) => string) {
+  if (event.actor_name) {
+    return event.actor_id ? `${event.actor_name} (#${event.actor_id})` : event.actor_name;
+  }
   const key = `systemLogs.actor.${event.actor_kind}`;
   const translated = t(key);
   const actor = translated === key ? event.actor_kind : translated;
