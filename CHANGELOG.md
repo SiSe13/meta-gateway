@@ -4,6 +4,25 @@ All notable changes to Meta Gateway are documented here. Versions follow
 [SemVer](https://semver.org/); each entry lands together with its git tag and
 Docker image (`zichuanlan/meta-gateway:<version>`).
 
+## [v1.1.0] - 2026-11-30
+
+### Added
+
+- **支持 Sub2API 自动签到。** 使用用户 Access Token 发送 Bearer 认证，并按浏览器请求补充 Origin、Referer 和 User-Agent；账号凭据界面同时保留 Access Token 与 Cookie，签到明确只使用 Access Token。
+- **每个 API Key 可单独同步上游模型。** 模型白名单只展示当前 Key 自己的同步结果，避免把同站点其他 Key 的模型写进白名单。
+
+### Fixed
+
+- **按站点平台显式判断账号与签到能力。** 不再让未知站点或不兼容平台继承 New-API 接口；系统日志显示操作者和影响对象的名称及 ID。
+- **WebDAV 连接测试改为探测目标目录。** 无需先有备份文件，并区分认证失败与连接错误；删除站点时同步清理没有外键级联的关联历史数据。
+- **改进更新提示。** 更新超时展示可读说明，发布说明中的 Full Changelog 可直接打开。
+- 根路径与旧 `/landing` 入口统一跳转到控制台。
+
+### Tests
+
+- 补充 Sub2API 请求头、Bearer 认证、Cookie 不发送和站点能力矩阵测试。
+- 补充每 Key 模型隔离、审计名称解析、WebDAV 目录探测与站点删除清理测试。
+
 ## [v4.8.3] - 2026-11-23
 
 ### Fixed

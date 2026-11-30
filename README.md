@@ -89,7 +89,7 @@
 
 ## 快速开始
 
-本 fork 的 [v1.0.0](https://github.com/SiSe13/meta-gateway/releases/tag/v1.0.0) 已发布到 [Docker Hub](https://hub.docker.com/r/sise13/meta-gateway/tags)，支持 `linux/amd64` 和 `linux/arm64`。新部署默认拉取 `latest`（正式版）；想固定在 v1.0.0，在 `.env` 中设置 `IMAGE_TAG=1.0.0`，Docker 标签不带 `v`。`beta` 跟随预发布和后续正式版。
+本 fork 的 [v1.1.0](https://github.com/SiSe13/meta-gateway/releases/tag/v1.1.0) 已发布到 [Docker Hub](https://hub.docker.com/r/sise13/meta-gateway/tags)，支持 `linux/amd64` 和 `linux/arm64`。新部署默认拉取 `latest`（正式版）；想固定在 v1.1.0，在 `.env` 中设置 `IMAGE_TAG=1.1.0`，Docker 标签不带 `v`。`beta` 跟随预发布和后续正式版。
 
 首次部署需要 Docker Compose v2 和 OpenSSL。在一个空目录创建以下 `docker-compose.yml`；这个最小示例不包含一键更新侧车。
 
