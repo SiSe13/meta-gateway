@@ -2106,6 +2106,18 @@ export interface SiteNewsFeed {
   last_fetched?: string;
 }
 
+/** 网关管理员发布的控制台公告。 */
+export interface Announcement {
+  id: number;
+  title: string;
+  body: string;
+  tone: "info" | "warn";
+  pinned: boolean;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
 /** POST /admin/site-news/refresh: what one read of every board did. */
 export interface SiteNewsRefresh {
   sites: number;

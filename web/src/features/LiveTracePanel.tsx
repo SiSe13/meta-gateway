@@ -194,6 +194,7 @@ function LiveTraceRow({
         {frame.status === "running" ? (
           <Button
             variant="quiet"
+            className="live-trace-row-action"
             icon={<Ban size={14} />}
             disabled={interrupting}
             onClick={onInterrupt}
@@ -485,6 +486,7 @@ export function LiveTracePanel() {
         <div className="live-trace-controls">
           <Button
             variant="secondary"
+            className="live-trace-control-button"
             icon={paused ? <Play size={14} /> : <Pause size={14} />}
             onClick={togglePaused}
             title={t(paused ? "logsLive.resume" : "logsLive.pause")}
@@ -493,7 +495,8 @@ export function LiveTracePanel() {
             {t(paused ? "logsLive.resume" : "logsLive.pause")}
           </Button>
           <Button
-            variant="secondary"
+            variant="danger"
+            className="live-trace-control-button is-interrupt-all"
             icon={<Ban size={14} />}
             disabled={runningCount === 0 || interrupting.size > 0}
             onClick={interruptAll}

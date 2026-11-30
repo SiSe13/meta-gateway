@@ -50,6 +50,9 @@ export function DiscoveryPanel() {
     invalidateKeys: DISCOVERY_INVALIDATE_KEYS,
     pendingIdOf: (channelId: number) => channelId,
   });
+  const channelNameByID = new Map(
+    (channels.data ?? []).map((channel) => [channel.id, channel.name]),
+  );
   const failedChannelIds = new Set(
     (refresh.data?.items ?? []).filter((item) => item.error).map((item) => item.channel_id),
   );
@@ -58,9 +61,12 @@ export function DiscoveryPanel() {
   const refreshBusy = refresh.isPending || refreshOne.isPending;
   return (
     <Panel
+      title={t("ops.discoveryTitle")}
+      className="discovery-panel"
       actions={
         <>
           <SelectControl
+            className="discovery-channel-filter"
             aria-label={t("ops.filterChannel")}
             value={filter}
             onChange={(e) => {
@@ -117,7 +123,8 @@ export function DiscoveryPanel() {
           <StatusBadge value="success" />
           <span>
             {t("ops.refreshChannelResult", {
-              id: refreshOne.data.channel_id,
+              name:
+                channelNameByID.get(refreshOne.data.channel_id) ?? `#${refreshOne.data.channel_id}`,
               models: (refreshOne.data.models ?? []).length,
               routes: refreshOne.data.created_routes,
             })}
@@ -129,7 +136,7 @@ export function DiscoveryPanel() {
           <span>
             {t("ops.refreshFailures", {
               channels: Array.from(failedChannelIds)
-                .map((id) => `#${id}`)
+                .map((id) => channelNameByID.get(id) ?? `#${id}`)
                 .join(", "),
             })}
           </span>
@@ -160,7 +167,7 @@ export function DiscoveryPanel() {
                 <td>
                   <strong>{m.model_name}</strong>
                 </td>
-                <td>#{m.channel_id}</td>
+                <td>{channelNameByID.get(m.channel_id) ?? `#${m.channel_id}`}</td>
                 <td>{m.source}</td>
                 <td>
                   <StatusBadge value={m.available} />

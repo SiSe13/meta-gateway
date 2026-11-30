@@ -69,12 +69,12 @@ describe("console navigation registry", () => {
   });
 });
 
-it("shows personal information only to team accounts", async () => {
+it("shows personal information to administrator and team accounts", async () => {
   const { CHROME_NAV_ITEMS, canAccessNav } = await import("./chromeNav");
   const account = CHROME_NAV_ITEMS.find((item) => item.path === "/account")!;
   expect(canAccessNav(account, "admin")).toBe(true);
   expect(canAccessNav(account, "member")).toBe(true);
-  expect(canAccessNav(account, "owner")).toBe(false);
+  expect(canAccessNav(account, "owner")).toBe(true);
   expect(canAccessNav(account, null)).toBe(false);
   const users = CHROME_NAV_ITEMS.find((item) => item.path === "/users/members")!;
   expect(canAccessNav(users, "admin")).toBe(true);

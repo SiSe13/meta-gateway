@@ -9933,6 +9933,54 @@ a.log-chain-value:hover { text-decoration: underline; }
   align-items: center;
   gap: 8px;
 }
+.live-trace-controls .live-trace-control-button {
+  min-height: 38px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-weight: 600;
+  transition:
+    background-color var(--dur-hover) var(--ease-hover),
+    border-color var(--dur-hover) var(--ease-hover),
+    box-shadow var(--dur-hover) var(--ease-hover),
+    transform var(--dur-hover) var(--ease-hover);
+}
+.live-trace-controls .live-trace-control-button:not(:disabled):hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.live-trace-controls .live-trace-control-button:not(:disabled):active {
+  transform: translateY(0);
+  box-shadow: none;
+}
+.live-trace-controls .live-trace-control-button:not(.is-interrupt-all) {
+  border-color: color-mix(in srgb, var(--primary) 30%, var(--line-strong));
+  background: color-mix(in srgb, var(--primary-soft) 70%, var(--surface));
+  color: var(--primary-active);
+}
+.live-trace-controls .live-trace-control-button:not(.is-interrupt-all):not(:disabled):hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+.live-trace-controls .live-trace-control-button.is-interrupt-all {
+  border-color: color-mix(in srgb, var(--danger) 32%, var(--line-strong));
+  background: color-mix(in srgb, var(--danger-soft) 75%, var(--surface));
+  color: var(--danger);
+}
+.live-trace-controls
+  .live-trace-control-button.is-interrupt-all:not(:disabled):hover {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+.live-trace-action .live-trace-row-action {
+  min-height: 30px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  color: var(--danger);
+}
+.live-trace-action .live-trace-row-action:not(:disabled):hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
 .live-trace-client {
   font-size: 12px;
   color: var(--ink-soft);
@@ -10001,6 +10049,35 @@ a.log-chain-value:hover { text-decoration: underline; }
   font-size: 11px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+
+/* 模型发现页的筛选器与刷新动作并排，避免页头控件意外折行。 */
+.discovery-panel > .panel-header {
+  flex-wrap: nowrap;
+}
+.discovery-panel > .panel-header > .toolbar {
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.discovery-panel .discovery-channel-filter {
+  flex: 0 0 220px;
+  width: 220px;
+}
+.discovery-panel > .panel-header > .toolbar > .button {
+  flex: 0 0 auto;
+}
+@media (max-width: 640px) {
+  .discovery-panel > .panel-header {
+    flex-wrap: wrap;
+  }
+  .discovery-panel > .panel-header > .toolbar {
+    flex-wrap: wrap;
+  }
+  .discovery-panel .discovery-channel-filter {
+    flex: 1 1 180px;
+    width: auto;
+  }
 }
 
 /* —— Bulk selection (connections + routing tables) —— */

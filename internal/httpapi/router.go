@@ -414,6 +414,7 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 	}
 	adminHandler.Register(adminGroup)
 	sessionHandler.RegisterAdmin(adminGroup)
+	(&announcementHandler{db: db}).Register(adminGroup)
 	discoveryHandler := NewDiscoveryHandler(db, discoveryService)
 	discoveryHandler.SetModelsCache(modelsCache)
 	discoveryHandler.Register(adminGroup)
@@ -800,6 +801,7 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 	// no module toggle left to react to.
 	NewRuntimeSettingsHandler(runtimeController).Register(adminGroup)
 	r.Mount("/admin", adminGroup)
+	(&announcementHandler{db: db}).RegisterPublic(r)
 
 	// Relay routes (v1)
 	relayHandler = NewRelayHandler(db, proxyService, ratelimit.New(cfg.RelayModelRatePerMinute, cfg.RelayModelRateBurst), newGroupRateLimiter(), modelsCache)

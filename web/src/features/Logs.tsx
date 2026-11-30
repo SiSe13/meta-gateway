@@ -276,8 +276,14 @@ function LogChain({
     },
     {
       label: t("common.route"),
-      value: log.route_id ? `#${log.route_id}` : "—",
-      note: log.route_pattern || t("logsPage.chainUnrouted"),
+      value: log.route_pattern || (log.route_id ? `#${log.route_id}` : "—"),
+      note: log.route_pattern
+        ? log.route_id
+          ? `#${log.route_id}`
+          : undefined
+        : log.route_id
+          ? t("logsPage.chainUnrouted")
+          : undefined,
       to: log.route_id ? `/models?model=${encodeURIComponent(log.route_pattern ?? "")}` : undefined,
     },
     {
@@ -1255,7 +1261,14 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                                 to={`/models?model=${encodeURIComponent(log.route_pattern ?? "")}`}
                                 title={log.route_pattern || undefined}
                               >
-                                <code>#{log.route_id}</code>
+                                {log.route_pattern ? (
+                                  <>
+                                    <code>{log.route_pattern}</code>
+                                    <small className="mono">#{log.route_id}</small>
+                                  </>
+                                ) : (
+                                  <code>#{log.route_id}</code>
+                                )}
                               </Link>
                             ) : (
                               "—"

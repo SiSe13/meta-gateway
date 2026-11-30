@@ -13,6 +13,7 @@ import {
   UserRound,
   Users,
   Eye,
+  Megaphone,
   type LucideIcon,
 } from "lucide-react";
 
@@ -58,7 +59,7 @@ export interface ChromeNavItem {
 /** 所有已登录用户可见的控制台页面。 */
 const ALL: ConsoleRole[] = ["owner", "admin", "member"];
 /** A team principal has a personal information page and password controls. */
-const ACCOUNT: ConsoleRole[] = ["admin", "member"];
+const ACCOUNT: ConsoleRole[] = ["owner", "admin", "member"];
 /** 网关运维页面只对站点管理员开放。 */
 const STAFF: ConsoleRole[] = ["owner", "admin"];
 /** 团队管理中的策略和财务配置由站长管理。 */
@@ -81,6 +82,14 @@ export const CHROME_NAV_ITEMS: ChromeNavItem[] = [
     icon: UserRound,
     group: "console",
     roles: ACCOUNT,
+    accountOnly: true,
+  },
+  {
+    path: "/announcements",
+    labelKey: "app.nav.announcements",
+    icon: Megaphone,
+    group: "console",
+    roles: STAFF,
   },
   {
     path: "/channels",
@@ -176,6 +185,7 @@ export const STAFF_ONLY_PATHS = [
   "/backups",
   "/settings",
   "/system-logs",
+  "/announcements",
   "/store",
   "/users",
   "/setup",

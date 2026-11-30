@@ -353,6 +353,14 @@ describe("log row drill-down", () => {
     // The stored path is the relay's endpoint name; the client's ingress path
     // has the /v1 prefix it is mounted under.
     expect(within(chain).getByText("/v1/chat/completions")).toBeInTheDocument();
+    expect(within(chain).getByRole("link", { name: "gpt-*" })).toHaveAttribute(
+      "href",
+      "/models?model=gpt-*",
+    );
+    expect(
+      within(chain.querySelectorAll(".log-chain-step")[2]! as HTMLElement).getByText("#7"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /gpt-\*.*#7/ })).toBeInTheDocument();
     // The ingress hop names the client by its raw User-Agent rather than by the
     // coarse bucket: the bucket only covers clients the classifier was taught,
     // and the string is what identifies everyone else.

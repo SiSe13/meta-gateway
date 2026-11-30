@@ -118,7 +118,7 @@ describe("dashboard time range", () => {
   });
 
   it("drives the series, ranking and summary with the resolved window", async () => {
-    const { windowed } = renderDashboard();
+    const { windowed, container } = renderDashboard();
     await screen.findAllByText("gpt-image-2");
     const series = windowed.filter((r) => r.path === "/admin/usage/series");
     expect(series.length).toBeGreaterThan(0);
@@ -129,6 +129,7 @@ describe("dashboard time range", () => {
     // a truncated page of usage rows.
     expect(screen.getAllByText("gpt-image-2").length).toBeGreaterThan(0);
     expect(screen.getByText("gemini-flash")).toBeInTheDocument();
+    expect(container.querySelector(".endpoint-strip")).toBeNull();
   });
 
   it("re-anchors every windowed query when a preset is picked", async () => {

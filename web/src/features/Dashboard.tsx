@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Button as HeroButton } from "@heroui/react";
 import {
@@ -7,10 +7,8 @@ import {
   Activity,
   ArrowLeft,
   Boxes,
-  Check,
   CheckCircle2,
   Coins,
-  Copy,
   Database,
   ScrollText,
   Timer,
@@ -32,10 +30,11 @@ import { SetupGuide } from "./SetupGuide";
 import { TelemetrySecondary, TelemetryStrip } from "../components/TelemetryStrip";
 import { TimeRangePicker, describeRange, useUrlTimeRange } from "../components/TimeRangePicker";
 import { HourlyTrafficChart } from "../components/charts";
-import { Button, Page, Panel } from "../components/ui";
+import { Page, Panel } from "../components/ui";
 import { formatCost, formatLatency, formatTokens, relativeTime } from "../lib/format";
 import { channelHealthState } from "./channelHealth";
 import { SiteNewsPanel } from "./SiteNewsPanel";
+import { OwnAnnouncements } from "./OwnAnnouncements";
 
 /** Bucket labels are formatted here so they follow the viewer's timezone. */
 function seriesLabels(since: string, bucketSeconds: number, count: number): string[] {
@@ -63,51 +62,6 @@ function granularity(seconds: number): { key: string; n: number } {
   if (status >= 400 && status < 500) return "warn";
   if (status >= 500) return "danger";
   return "neutral";
-}
-
-function EndpointStrip() {
-  const { t } = useI18n();
-  const [copied, setCopied] = useState(false);
-  const ready = useQuery({
-    queryKey: ["ready"],
-    queryFn: async () => {
-      const response = await fetch("/readyz");
-      return response.ok;
-    },
-    refetchInterval: 30_000,
-  });
-  const endpoint =
-    typeof window !== "undefined"
-      ? `${window.location.origin}/v1/chat/completions`
-      : "/v1/chat/completions";
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(endpoint);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      // Clipboard unavailable
-    }
-  };
-  return (
-    <div className="endpoint-strip">
-      <span className="endpoint-mono" aria-hidden="true">
-        POST
-      </span>
-      <span className={`endpoint-dot${ready.data === true ? " is-healthy" : ""}`} />
-      <div className="endpoint-copy">
-        <strong>{t("dashboard.endpoint")}</strong>
-        <code>{endpoint}</code>
-      </div>
-      <Button
-        variant="secondary"
-        icon={copied ? <Check size={14} /> : <Copy size={14} />}
-        onClick={copy}
-      >
-        {copied ? t("dashboard.copied") : t("dashboard.copy")}
-      </Button>
-    </div>
-  );
 }
 
 function ResultDistribution({
@@ -288,6 +242,7 @@ export function Dashboard() {
       source={source}
       caps={member ? MEMBER_DASHBOARD_CAPS : ADMIN_DASHBOARD_CAPS}
       title={memberTitle}
+      ownAnnouncements={<OwnAnnouncements />}
     />
   );
 }
@@ -300,11 +255,13 @@ export function DashboardView({
   source,
   caps,
   title,
+  ownAnnouncements,
 }: {
   source: DashboardSource;
   caps: DashboardCapabilities;
   /** A host that knows who is reading may replace the page's own heading. */
   title?: string;
+  ownAnnouncements?: ReactNode;
 }) {
   const { t } = useI18n();
   const [params, setParams] = useSearchParams();
@@ -463,7 +420,7 @@ export function DashboardView({
         {/* 初始化向导和网关端点只对管理端显示，成员直接查看自己的用量。 */}
         {caps.setup ? <SetupGuide /> : null}
 
-        {caps.memberHome ? null : <EndpointStrip />}
+        {ownAnnouncements}
 
         {/* 2. 一体化遥测读数条 (Instrument Telemetry Band) */}
         <div className="telemetry-stack">

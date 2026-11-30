@@ -44,6 +44,7 @@ import type {
   SiteProbeRun,
   ThirdPartySync,
   SiteNewsFeed,
+  Announcement,
   SiteNewsRefresh,
   KeepaliveEvent,
   KeepaliveRound,
@@ -847,6 +848,13 @@ export const api = (client: ApiClient) => ({
   siteNews: (limit = 60, signal?: AbortSignal) =>
     client.get<SiteNewsFeed>(`/admin/site-news?limit=${limit}`, signal),
   refreshSiteNews: () => client.post<SiteNewsRefresh>("/admin/site-news/refresh", {}),
+  announcements: (signal?: AbortSignal) =>
+    client.get<Announcement[]>("/admin/announcements", signal),
+  publishedAnnouncements: (signal?: AbortSignal) =>
+    client.get<Announcement[]>("/announcements", signal),
+  saveAnnouncement: (announcement: Partial<Announcement>) =>
+    client.post<Announcement>("/admin/announcements", announcement),
+  deleteAnnouncement: (id: number) => client.delete(`/admin/announcements/${id}`),
   unifyApply: (groups: UnifyGroup[], deleteOriginals = true) =>
     client.post<UnifyApplyResult>("/admin/models/unify/apply", {
       // Removing the originals is what actually unifies a name: a parked

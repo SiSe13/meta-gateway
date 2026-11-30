@@ -91,12 +91,6 @@ function start(
     },
     {
       route: "/",
-      locate: () => document.querySelector(".endpoint-strip"),
-      title: t("tour.endpointTitle"),
-      description: t("tour.endpointDesc"),
-    },
-    {
-      route: "/",
       locate: () => document.querySelector(".setup-guide"),
       title: t("tour.guideTitle"),
       description: t("tour.guideDesc"),

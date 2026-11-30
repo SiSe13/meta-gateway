@@ -57,6 +57,9 @@ import { PasswordChangeDialog } from "./features/PasswordChangeDialog";
 const AccountPage = lazy(() =>
   import("./features/AccountPage").then((module) => ({ default: module.AccountPage })),
 );
+const AnnouncementsPage = lazy(() =>
+  import("./features/AnnouncementsPage").then((module) => ({ default: module.AnnouncementsPage })),
+);
 import { AppearanceProvider, useAppearance } from "./appearance";
 import { LoginShell } from "./components/LoginShell";
 // The multi-user module (its own area of the console) and the sign-in screen a
@@ -1108,6 +1111,7 @@ function AuthenticatedShell({ onUnauthorized }: { onUnauthorized: () => void }) 
               path="account"
               element={role === null ? <Navigate to="/settings" replace /> : <AccountPage />}
             />
+            <Route path="announcements" element={<AnnouncementsPage />} />
             <Route path="users" element={<UsersLayout request={usersRequest} />}>
               <Route index element={<Navigate to="members" replace />} />
               <Route path="overview" element={<Navigate to="/users/members" replace />} />
