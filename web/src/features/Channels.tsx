@@ -122,7 +122,7 @@ export function Channels() {
 
   const refresh = useAdminMutation({
     mutationFn: (id: number) => service.refreshChannel(id),
-    invalidateKeys: [...INVALIDATE],
+    invalidateKeys: [...INVALIDATE, ["credentials"]],
     pendingIdOf: (id) => id,
   });
 
@@ -202,7 +202,7 @@ export function Channels() {
   });
   const refreshAll = useAdminMutation({
     mutationFn: () => service.refreshAll(),
-    invalidateKeys: [...INVALIDATE],
+    invalidateKeys: [...INVALIDATE, ["credentials"]],
   });
 
   // Bulk selection over the connections table (current-page checkboxes).

@@ -97,6 +97,7 @@ function renderDrawer(
               channel={CHANNEL as never}
               apiKeys={keys as never}
               pending={false}
+              accountSyncSupported
               onToggleKey={() => {}}
               onUpdateKeyModels={() => {}}
               onUpdateKeyPriority={(id, priority) => {
@@ -105,6 +106,7 @@ function renderDrawer(
               onDeleteKey={() => {}}
               onAddApiKey={onAddApiKey}
               onSyncKeys={() => {}}
+              onSyncModels={() => {}}
               onClose={() => {}}
             />
           </SessionProvider>
@@ -151,6 +153,41 @@ describe("ChannelKeysDialog model allowlist", () => {
     expect(screen.queryByText(/default/)).not.toBeInTheDocument();
   });
 
+  it("disables account key import for platforms without token-list APIs", async () => {
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({
+            defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+          })
+        }
+      >
+        <I18nProvider>
+          <ToastProvider>
+            <SessionProvider>
+              <ChannelKeysDialog
+                channel={CHANNEL as never}
+                apiKeys={[GEMINI_KEY] as never}
+                pending={false}
+                accountSyncSupported={false}
+                onToggleKey={() => {}}
+                onUpdateKeyModels={() => {}}
+                onUpdateKeyPriority={() => {}}
+                onDeleteKey={() => {}}
+                onAddApiKey={() => {}}
+                onSyncKeys={() => {}}
+                onSyncModels={() => {}}
+                onClose={() => {}}
+              />
+            </SessionProvider>
+          </ToastProvider>
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByRole("button", { name: "同步 API Key" })).toBeDisabled();
+  });
+
   it("offers the key's own synced models, not the channel-wide union", async () => {
     renderDrawer();
     await expandAllowlist();
@@ -160,15 +197,15 @@ describe("ChannelKeysDialog model allowlist", () => {
     expect(candidates).not.toContain("deepseek-v4-flash");
   });
 
-  it("falls back to the channel list and says so while a key has no snapshot", async () => {
-    renderDrawer([{ ...GEMINI_KEY, model_count: -1, models: undefined }]);
-    await expandAllowlist();
-    expect(candidateModels()).toContain("deepseek-v4-flash");
-    expect(
-      screen.getByText(
-        "该 Key 还没有同步快照，先列出渠道上的全部模型；同步一次后这里只列它自己的模型。",
-      ),
-    ).toBeTruthy();
+  it("does not substitute the channel list when a key has no model record", async () => {
+    renderDrawer([
+      { ...GEMINI_KEY, model_count: -1, models: undefined, models_csv: "gemini-2.5-pro" },
+    ]);
+    fireEvent.click(await screen.findByRole("button", { name: "展开模型白名单" }));
+    expect(await screen.findByText(/^暂无该 Key 的模型记录/)).toBeInTheDocument();
+    expect(candidateModels()).toEqual([]);
+    // 已保存的规则仍可查看和调整，不会因缺少同步记录而丢失。
+    expect(screen.getByText("gemini-2.5-pro")).toBeInTheDocument();
   });
 
   it("warns about selections the key never synced", async () => {
@@ -303,12 +340,14 @@ describe("ChannelKeysDialog batch keys", () => {
                 channel={CHANNEL as never}
                 apiKeys={[GEMINI_KEY, DEAD_KEY] as never}
                 pending={false}
+                accountSyncSupported
                 onToggleKey={() => {}}
                 onUpdateKeyModels={() => {}}
                 onUpdateKeyPriority={() => {}}
                 onDeleteKey={() => {}}
                 onAddApiKey={() => {}}
                 onSyncKeys={() => {}}
+                onSyncModels={() => {}}
                 onClose={() => {}}
               />
             </SessionProvider>

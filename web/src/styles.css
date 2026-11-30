@@ -3211,12 +3211,18 @@ td.actions {
   margin-bottom: 10px;
 }
 .credential-key-panel-head p {
+  flex: 1;
   margin: 0;
   color: var(--muted);
   font-size: 12px;
   line-height: 1.45;
   max-width: none;
-  white-space: nowrap;
+}
+.credential-key-sync-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 .credential-key-list {
   list-style: none;
@@ -6261,7 +6267,9 @@ td.actions {
   max-height: min(320px, 48dvh);
 }
 .credential-key-model-editor .model-picker-selected {
-  max-height: 52px;
+  max-height: min(180px, 30dvh);
+  align-content: flex-start;
+  scrollbar-gutter: stable;
 }
 .channel-keys-dialog .button.credential-key-sync-button {
   border-color: color-mix(in srgb, var(--info) 42%, var(--line));

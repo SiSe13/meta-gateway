@@ -369,6 +369,17 @@ export const en: Dict = {
     "The download succeeded, but the file in your cloud folder is neither a Meta Gateway exchange package nor a recognizable All API Hub backup.",
   "error.webdavInvalidBackupFix":
     "Make sure the folder contains the AAH automatic backup (or a Meta Gateway export), then sync again.",
+  "error.webdavAuthFailed": "WebDAV authentication failed",
+  "error.webdavAuthFailedCause": "The cloud drive rejected the account or password.",
+  "error.webdavAuthFailedFix":
+    "For Nutstore, use the app password created under third-party app management, and check the account and WebDAV access.",
+  "error.webdavConnectionFailed": "WebDAV connection test failed",
+  "error.webdavConnectionFailedFix":
+    "Check the cloud address, folder access, and WebDAV service support.",
+  "error.webdavDownloadFailed": "Could not read the cloud backup",
+  "error.webdavDownloadFailedCause": "The gateway could not read the configured backup file.",
+  "error.webdavDownloadFailedFix":
+    "Check the import direction's cloud address, account, app password, and backup file path.",
   "error.importFormatUnsupported": "Unrecognized backup format",
   "error.importFormatUnsupportedCause":
     "This file is neither an All API Hub backup nor a Meta Gateway exchange package.",
@@ -1227,6 +1238,10 @@ export const en: Dict = {
   "channels.userToken": "User access token",
   "channels.userTokenHint":
     "Site account login token for account features such as check-in. Leave blank to keep current.",
+  "channels.sub2apiCheckinNeedsAccessToken":
+    "Sub2API check-in requires a user access token; Cookie is not used for check-in requests.",
+  "channels.sub2apiCheckinTokenHint":
+    "Sub2API check-in authenticates with a Bearer token. Enter the user's access token.",
   "channels.priorityHint":
     "Connection-level default order; higher numbers are tried first. A model with independent priority no longer follows this value.",
   "channels.weightHint":
@@ -1376,7 +1391,13 @@ export const en: Dict = {
   "channels.keyModelsHint":
     'Per-key model allowlist: comma-separated, * suffix wildcards. Empty = every model this key synced. Selecting models writes an explicit allowlist, which skips the "did this key list it?" check upstream of the relay — so do not pick models this key never synced.',
   "channels.keyModelsNoSnapshot":
-    "This key has no sync snapshot yet, so the channel's full model list is shown. After one sync this lists only the key's own models.",
+    "No model record for this key. Use Sync models to fetch each key's list. Only enabled keys with a secret are synced.",
+  "channels.keyModelsUnknown": "No model record yet",
+  "channels.keyImportHint": "Import API keys from the upstream account",
+  "channels.keyImportUnsupported":
+    "This site has no compatible account key-list API. You can manually add an API key.",
+  "channels.keySyncModels": "Sync models",
+  "channels.keySyncModelsHint": "Fetch the upstream model list separately for each enabled key",
   "channels.keyModelsOutOfScope":
     "{n} selected models are missing from this key's synced list; the upstream will most likely answer 404.",
   "channels.keyModelsSelected": "{n} models selected",
@@ -1525,6 +1546,8 @@ export const en: Dict = {
   "channels.userCookie": "User Cookie",
   "channels.userCookieHint":
     "Optional session Cookie for account GET endpoints when Access Token is unavailable.",
+  "channels.sub2apiCookieHint":
+    "Cookie is stored alongside the Access Token, but Sub2API check-in requests use only the Access Token.",
   "channels.userCookiePresentHint":
     "A Cookie is stored (shown masked). Type a new value to rotate it, or clear it to remove it.",
   "channels.userCookiePlaceholder": "Paste Cookie header value",

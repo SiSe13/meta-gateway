@@ -22,6 +22,8 @@ const DISCOVERY_INVALIDATE_KEYS: QueryKey[] = [
   ["models"],
   ["channels"],
   ["channel-overviews"],
+  ["credentials"],
+  ["discovered-models"],
   ["routes"],
   ["route-overviews"],
   ["members"],

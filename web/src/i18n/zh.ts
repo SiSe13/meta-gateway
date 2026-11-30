@@ -341,6 +341,15 @@ export const zh: Dict = {
     "下载成功了，但网盘里的这个文件不是 Meta Gateway 交换包，也认不出是 All API Hub 的备份。",
   "error.webdavInvalidBackupFix":
     "确认网盘文件夹里放的是 AAH 自动备份，或 Meta Gateway 导出的交换包，然后再同步。",
+  "error.webdavAuthFailed": "WebDAV 认证失败",
+  "error.webdavAuthFailedCause": "网盘拒绝了当前账号或密码。",
+  "error.webdavAuthFailedFix":
+    "坚果云请填写第三方应用管理中生成的应用密码，并确认账号和 WebDAV 权限正确。",
+  "error.webdavConnectionFailed": "WebDAV 连接测试失败",
+  "error.webdavConnectionFailedFix": "检查网盘地址、目录权限和 WebDAV 服务支持情况。",
+  "error.webdavDownloadFailed": "无法读取云端备份",
+  "error.webdavDownloadFailedCause": "网关没有成功读取配置的备份文件。",
+  "error.webdavDownloadFailedFix": "检查导入方向的网盘地址、账号、应用密码和备份文件路径。",
   "error.importFormatUnsupported": "无法识别的备份格式",
   "error.importFormatUnsupportedCause":
     "这份文件既不是 All API Hub 的备份，也不是 Meta Gateway 导出的交换包。",
@@ -1140,6 +1149,10 @@ export const zh: Dict = {
   "channels.editSecretPlaceholder": "输入新值替换;清空将删除",
   "channels.userToken": "用户 Access Token",
   "channels.userTokenHint": "站点账号登录令牌，用于账号相关功能（如签到）。留空表示保持原值。",
+  "channels.sub2apiCheckinNeedsAccessToken":
+    "Sub2API 签到必须配置用户 Access Token；Cookie 不会用于签到请求。",
+  "channels.sub2apiCheckinTokenHint":
+    "Sub2API 签到通过 Bearer Token 认证；请填写用户 Access Token。",
   "channels.priorityHint":
     "连接级默认顺序，数字越大越先尝试。模型页启用独立优先级后，当前模型不再跟随此值。",
   "channels.weightHint": "同优先级内的默认分流比例。模型页启用独立权重后，当前模型不再跟随此值。",
@@ -1280,7 +1293,13 @@ export const zh: Dict = {
   "channels.keyModelsHint":
     "每个 Key 的模型白名单，逗号分隔、支持 * 后缀通配符；留空 = 该 Key 同步到的全部模型。勾选会写成显式白名单，中继时跳过「该 Key 是否列过它」的校验，所以别勾它没同步到的模型。",
   "channels.keyModelsNoSnapshot":
-    "该 Key 还没有同步快照，先列出渠道上的全部模型；同步一次后这里只列它自己的模型。",
+    "暂无该 Key 的模型记录。点「同步模型」用各自的 Key 拉取；仅同步已启用且有密钥的 Key。",
+  "channels.keyModelsUnknown": "暂无模型记录",
+  "channels.keyImportHint": "从上游账户导入 API Key",
+  "channels.keyImportUnsupported":
+    "该站点没有兼容的账户密钥列表接口；可以手动添加已创建的 API Key。",
+  "channels.keySyncModels": "同步模型",
+  "channels.keySyncModelsHint": "用每个已启用的 Key 分别拉取上游模型列表",
   "channels.keyModelsOutOfScope": "有 {n} 个已选模型不在该 Key 的同步列表里，上游很可能直接 404。",
   "channels.keyModelsSelected": "已选择 {n} 个模型",
   "channels.keyModelsAll": "全部同步模型",
@@ -1412,6 +1431,8 @@ export const zh: Dict = {
   "channels.userTokenEmptyPlaceholder": "粘贴用于查询账号信息和余额的 access_token",
   "channels.userCookie": "用户 Cookie",
   "channels.userCookieHint": "可选的会话 Cookie；Access Token 不可用时，账户 GET 接口可使用它。",
+  "channels.sub2apiCookieHint":
+    "Cookie 会与 Access Token 一起保存，但 Sub2API 签到请求只使用 Access Token。",
   "channels.userCookiePresentHint": "已保存 Cookie（以掩码显示）。输入新值可轮换，清空可删除。",
   "channels.userCookiePlaceholder": "粘贴 Cookie Header 值",
   "channels.userID": "用户 ID",

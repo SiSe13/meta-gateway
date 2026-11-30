@@ -45,7 +45,7 @@ export function useChannelBulk({
 
   const sync = useAdminMutation({
     mutationFn: async (ids: number[]) => runBatch(ids, (id) => service.refreshChannel(id)),
-    invalidateKeys: [...invalidateKeys],
+    invalidateKeys: [...invalidateKeys, ["credentials"]],
     onSuccess: ({ ok, total, failures: failed }) => {
       report("channels.bulkSyncDone", ok, total);
       setSelected(new Set(failed.map((failure) => failure.item)));

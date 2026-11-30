@@ -199,6 +199,7 @@ export function ChannelDialogs(props: ChannelDialogsProps) {
         toast={toast}
         params={params}
         setParams={setParams}
+        overviews={overviews}
         credentials={credentials}
         createKeyChannel={createKeyChannel}
         setCreateKeyChannel={setCreateKeyChannel}
@@ -221,6 +222,7 @@ function ChannelAuxDialogs({
   toast,
   params,
   setParams,
+  overviews,
   credentials,
   createKeyChannel,
   setCreateKeyChannel,
@@ -238,6 +240,7 @@ function ChannelAuxDialogs({
   | "toast"
   | "params"
   | "setParams"
+  | "overviews"
   | "credentials"
   | "createKeyChannel"
   | "setCreateKeyChannel"
@@ -316,8 +319,12 @@ function ChannelAuxDialogs({
           pending={
             mutations.setCredentialStatus.isPending || mutations.deleteApiKeyCredential.isPending
           }
+          accountSyncSupported={Boolean(
+            overviews.find((item) => item.channel.id === keysChannel.id)?.account_supported,
+          )}
           addApiKeyPending={mutations.addApiKeyCredential.isPending}
           syncKeysPending={mutations.syncKeys.isPending}
+          syncModelsPending={mutations.refresh.isPending}
           onToggleKey={(id, enabled) =>
             mutations.setCredentialStatus.mutate({
               id,
@@ -337,6 +344,10 @@ function ChannelAuxDialogs({
           onSyncKeys={() => {
             mutations.syncKeys.reset();
             mutations.syncKeys.mutate(keysChannel.id);
+          }}
+          onSyncModels={() => {
+            mutations.refresh.reset();
+            mutations.refresh.mutate(keysChannel.id);
           }}
           onClose={() => {
             setKeysChannel(null);

@@ -1690,8 +1690,9 @@ describe("Channels key-pool deep-link", () => {
     };
   }
 
-  function stubTwoSites() {
+  function stubTwoSites(withModelSync = false) {
     const credentialFetches: string[] = [];
+    const modelSyncCalls: string[] = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -1706,6 +1707,17 @@ describe("Channels key-pool deep-link", () => {
         }
         if (path === "/admin/sites/1/credentials" && method === "GET") {
           credentialFetches.push(path);
+          if (withModelSync) {
+            return jsonResponse([
+              { ...apiKey(187, 1, "wb-key"), models: ["gpt-key-only"], model_count: 1 },
+              {
+                ...apiKey(188, 1, "gemini-key"),
+                ...(modelSyncCalls.length
+                  ? { models: ["gemini-key-only"], model_count: 1 }
+                  : { model_count: -1 }),
+              },
+            ]);
+          }
           return jsonResponse([apiKey(187, 1, "wb-key")]);
         }
         if (path === "/admin/sites/2/credentials" && method === "GET") {
@@ -1715,13 +1727,18 @@ describe("Channels key-pool deep-link", () => {
         if (path === "/admin/routes/overview" && method === "GET") {
           return jsonResponse([]);
         }
+        if (withModelSync && path === "/admin/discovery/channels/21/refresh" && method === "POST") {
+          modelSyncCalls.push(path);
+          return jsonResponse({ channel_id: 21, models: ["gpt-key-only", "gemini-key-only"] });
+        }
         if (path.startsWith("/admin/discovery/models")) {
+          if (withModelSync) return jsonResponse([{ model_name: "gpt-key-only" }]);
           return jsonResponse([]);
         }
         return jsonResponse({ error: `unexpected ${method} ${path}` }, 500);
       }),
     );
-    return credentialFetches;
+    return { credentialFetches, modelSyncCalls };
   }
 
   // The log chain's key hop links to /channels?keys=<channel>, and that channel
@@ -1729,7 +1746,7 @@ describe("Channels key-pool deep-link", () => {
   // selection pointed at, so a deep-link (which carries no ?id=) showed the
   // first row's keys under the linked channel's title.
   it("lists the deep-linked channel's pool, not the row the list happens to select", async () => {
-    const credentialFetches = stubTwoSites();
+    const { credentialFetches } = stubTwoSites();
 
     renderChannelsAt("/?keys=21");
 
@@ -1747,6 +1764,28 @@ describe("Channels key-pool deep-link", () => {
         row.textContent?.includes("WorkBuddy"),
       );
     await waitFor(() => expect(workBuddyRow()).toHaveClass("is-selected"));
+  });
+
+  it("keeps the second key separate before and after syncing models", async () => {
+    const { credentialFetches, modelSyncCalls } = stubTwoSites(true);
+    renderChannelsAt("/?keys=21");
+
+    const drawer = within(await screen.findByRole("dialog"));
+    const first = within((await drawer.findByText("wb-key")).closest("li")!);
+    const second = within((await drawer.findByText("gemini-key")).closest("li")!);
+    fireEvent.click(first.getByRole("button", { name: "Expand model allowlist" }));
+    fireEvent.click(second.getByRole("button", { name: "Expand model allowlist" }));
+    expect(await first.findByText("gpt-key-only")).toBeInTheDocument();
+    expect(second.getByText(/No model record for this key/)).toBeInTheDocument();
+    expect(second.queryByText("gpt-key-only")).toBeNull();
+
+    fireEvent.click(drawer.getByRole("button", { name: "Sync models" }));
+
+    expect(await second.findByText("gemini-key-only")).toBeInTheDocument();
+    expect(second.queryByText("gpt-key-only")).toBeNull();
+    expect(first.queryByText("gemini-key-only")).toBeNull();
+    expect(modelSyncCalls).toEqual(["/admin/discovery/channels/21/refresh"]);
+    expect(credentialFetches).toEqual(Array(2).fill("/admin/sites/1/credentials"));
   });
 
   // Selection lives in the tab (sessionStorage), so returning to the page must

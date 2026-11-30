@@ -1,5 +1,5 @@
-import { ChevronDown, ChevronUp, Eye, HeartPulse, Trash2 } from "lucide-react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronDown, ChevronUp, Eye, HeartPulse, RefreshCw, Trash2 } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
   Button as HeroButton,
@@ -59,27 +59,33 @@ export function ChannelKeysDialog({
   channel,
   apiKeys,
   pending,
+  accountSyncSupported,
   addApiKeyPending,
   syncKeysPending,
+  syncModelsPending,
   onToggleKey,
   onUpdateKeyModels,
   onUpdateKeyPriority,
   onDeleteKey,
   onAddApiKey,
   onSyncKeys,
+  onSyncModels,
   onClose,
 }: {
   channel: Channel;
   apiKeys: Credential[];
   pending: boolean;
+  accountSyncSupported: boolean;
   addApiKeyPending?: boolean;
   syncKeysPending?: boolean;
+  syncModelsPending?: boolean;
   onToggleKey: (id: number, enabled: boolean) => void;
   onUpdateKeyModels: (id: number, modelsCsv: string) => void;
   onUpdateKeyPriority: (id: number, priority: number) => void;
   onDeleteKey: (id: number) => void;
   onAddApiKey: (secret: string, name?: string) => void;
   onSyncKeys: () => void;
+  onSyncModels: () => void;
   onClose: () => void;
 }) {
   const { client } = useSession();
@@ -199,11 +205,7 @@ export function ChannelKeysDialog({
     },
   });
 
-  const discovered = useQuery({
-    queryKey: ["discovered-models", channel.id],
-    queryFn: ({ signal }) => service.discoveredModels(channel.id, signal),
-  });
-  const channelModelNames = (discovered.data ?? []).map((model) => model.model_name);
+  const canSyncModels = apiKeys.some((key) => key.status === "enabled" && key.has_secret);
 
   const toggleModelPicker = (id: number) => {
     setExpandedModelIds((previous) => {
@@ -238,14 +240,35 @@ export function ChannelKeysDialog({
       <section className="credential-key-panel">
         <div className="credential-key-panel-head">
           <p>{t("channels.apiKeysHint")}</p>
-          <Button
-            variant="secondary"
-            className="credential-key-sync-button"
-            disabled={pending || Boolean(syncKeysPending)}
-            onClick={onSyncKeys}
-          >
-            {syncKeysPending ? t("common.loading") : t("channels.syncKeys")}
-          </Button>
+          <div className="credential-key-sync-actions">
+            <Button
+              variant="secondary"
+              disabled={
+                pending || !accountSyncSupported || Boolean(syncKeysPending || syncModelsPending)
+              }
+              title={t(
+                accountSyncSupported ? "channels.keyImportHint" : "channels.keyImportUnsupported",
+              )}
+              onClick={onSyncKeys}
+            >
+              {syncKeysPending ? t("common.loading") : t("channels.syncKeys")}
+            </Button>
+            <Button
+              variant="secondary"
+              className="credential-key-sync-button"
+              icon={<RefreshCw size={14} />}
+              disabled={
+                pending ||
+                !canSyncModels ||
+                Boolean(syncKeysPending || syncModelsPending || addApiKeyPending) ||
+                testingIds.size > 0
+              }
+              title={t("channels.keySyncModelsHint")}
+              onClick={onSyncModels}
+            >
+              {syncModelsPending ? t("ops.refreshing") : t("channels.keySyncModels")}
+            </Button>
+          </div>
         </div>
 
         {apiKeys.length > 0 ? (
@@ -266,7 +289,12 @@ export function ChannelKeysDialog({
               variant="quiet"
               className="credential-key-test-button"
               icon={<HeartPulse size={14} />}
-              disabled={pending || testingIds.size > 0 || deleteSelected.isPending}
+              disabled={
+                pending ||
+                Boolean(syncModelsPending) ||
+                testingIds.size > 0 ||
+                deleteSelected.isPending
+              }
               title={t("channels.keyTestHint")}
               onClick={() =>
                 testKeys.mutate(selected.size > 0 ? [...selected] : apiKeys.map((key) => key.id))
@@ -319,15 +347,9 @@ export function ChannelKeysDialog({
               const modelsExpanded = expandedModelIds.has(item.id);
               const tier = item.priority ?? 0;
               const ownModels = item.models ?? [];
-              const scoped = ownModels.length > 0;
-              // Candidates are the models THIS key synced. Without a snapshot
-              // there is nothing to scope by, so fall back to the channel-wide
-              // list and say so above the picker.
-              const candidateModels = scoped ? ownModels : channelModelNames;
-              // Selections this key never listed: an explicit allowlist
-              // overrides the proxy's per-key discovered filter, so these are
-              // tried upstream and 404 instead of being skipped.
-              const outOfScope = scoped
+              // 只用当前 Key 的上游结果，避免把其他 Key 的模型写进显式白名单。
+              const hasSnapshot = ownModels.length > 0 || item.model_count === 0;
+              const outOfScope = hasSnapshot
                 ? selectedModels.filter(
                     (model) => !ownModels.some((own) => matchesModel(model, own)),
                   )
@@ -498,7 +520,9 @@ export function ChannelKeysDialog({
                             ? t("channels.keyModelsSelected", {
                                 n: selectedModels.length,
                               })
-                            : t("channels.keyModelsAll")}
+                            : t(
+                                hasSnapshot ? "channels.keyModelsAll" : "channels.keyModelsUnknown",
+                              )}
                         </span>
                         {modelsExpanded ? (
                           <ChevronUp size={16} aria-hidden="true" />
@@ -512,11 +536,13 @@ export function ChannelKeysDialog({
                         id={`credential-key-models-${item.id}`}
                         className="credential-key-model-editor"
                       >
-                        {scoped ? null : (
+                        {!hasSnapshot ? (
                           <p className="credential-key-model-note">
-                            {t("channels.keyModelsNoSnapshot")}
+                            {t(
+                              syncModelsPending ? "ops.refreshing" : "channels.keyModelsNoSnapshot",
+                            )}
                           </p>
-                        )}
+                        ) : null}
                         {outOfScope.length > 0 ? (
                           <p className="credential-key-model-note is-warning">
                             {t("channels.keyModelsOutOfScope", {
@@ -524,21 +550,23 @@ export function ChannelKeysDialog({
                             })}
                           </p>
                         ) : null}
-                        <ModelPicker
-                          options={candidateModels.map((name) => ({ name }))}
-                          selected={selectedModels}
-                          onChange={(selected) => {
-                            const next = selected.join(",");
-                            setKeyModelsDraft((prev) => ({
-                              ...prev,
-                              [item.id]: next,
-                            }));
-                            onUpdateKeyModels(item.id, next);
-                          }}
-                          placeholder={t("channels.keyModelsPlaceholder")}
-                          emptyLabel={t("channels.modelsEmpty")}
-                          className="credential-key-model-picker"
-                        />
+                        {hasSnapshot || selectedModels.length > 0 ? (
+                          <ModelPicker
+                            options={ownModels.map((name) => ({ name }))}
+                            selected={selectedModels}
+                            onChange={(selected) => {
+                              const next = selected.join(",");
+                              setKeyModelsDraft((prev) => ({
+                                ...prev,
+                                [item.id]: next,
+                              }));
+                              onUpdateKeyModels(item.id, next);
+                            }}
+                            placeholder={t("channels.keyModelsPlaceholder")}
+                            emptyLabel={t("channels.modelsEmpty")}
+                            className="credential-key-model-picker"
+                          />
+                        ) : null}
                       </div>
                     ) : null}
                   </div>
