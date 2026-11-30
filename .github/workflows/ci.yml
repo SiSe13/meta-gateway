@@ -109,6 +109,9 @@ jobs:
       # The fakes keep it hermetic (no Docker, no network).
       - name: Compose updater contract
         run: sh tools/compose-updater/update_test.sh
+      - name: Prepare Compose data directory
+        # Bind mount 会遮住镜像内目录的属主，E2E 需要让容器 UID 10001 可写。
+        run: mkdir -p data && sudo chown 10001:10001 data
       - name: Compose E2E
         env:
           ADMIN_TOKEN: ci-admin-token
