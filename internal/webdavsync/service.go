@@ -774,20 +774,14 @@ func (s *Service) testUploadTarget(ctx context.Context, result *SyncResult, conn
 		return result, Error{Category: result.Category, Message: result.Message}
 	}
 	result.TargetURL = RedactedURL(uploadURL)
-	if _, dErr := s.client.Download(ctx, uploadURL, conn.Username, conn.Password); dErr != nil {
+	if err := s.client.Probe(ctx, conn.URL, conn.Username, conn.Password); err != nil {
 		var syncErr Error
-		if errors.As(dErr, &syncErr) && syncErr.Category == CategoryNotFound {
-			result.Status = StatusSuccess
-			result.Message = "webdav reachable (backup file will be created on first upload)"
-			s.remember(result)
-			return result, nil
-		}
-		if errors.As(dErr, &syncErr) {
+		if errors.As(err, &syncErr) {
 			result.Category = syncErr.Category
 			result.Message = syncErr.Message
 		} else {
 			result.Category = CategoryUpstream
-			result.Message = "webdav download failed"
+			result.Message = "webdav connection test failed"
 		}
 		s.remember(result)
 		return result, Error{Category: result.Category, Message: result.Message}

@@ -116,6 +116,7 @@ type uploadRecorder struct {
 	mu          sync.Mutex
 	accepted    []byte
 	mkcols      []string
+	probes      []string
 	failPut     bool
 	putAttempts int
 	getBody     []byte
@@ -129,6 +130,11 @@ func (u *uploadRecorder) handler(t *testing.T) http.HandlerFunc {
 			return
 		}
 		switch {
+		case r.Method == "PROPFIND":
+			u.mu.Lock()
+			u.probes = append(u.probes, r.URL.Path)
+			u.mu.Unlock()
+			w.WriteHeader(http.StatusMultiStatus)
 		case r.Method == http.MethodGet:
 			u.mu.Lock()
 			body := append([]byte(nil), u.getBody...)
@@ -374,11 +380,14 @@ func TestServiceTestConnectionUploadOnlyProbesUploadTarget(t *testing.T) {
 	if err != nil || result.Status != StatusSuccess {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
-	if !strings.Contains(result.Message, "created on first upload") {
+	if result.Message != "webdav reachable" {
 		t.Fatalf("message=%q", result.Message)
 	}
 	if !strings.HasSuffix(result.TargetURL, "/webdav/meta-gateway-backup/meta-gateway-1-0.json") {
 		t.Fatalf("target=%s", result.TargetURL)
+	}
+	if len(recorder.probes) != 1 || recorder.probes[0] != "/webdav/" {
+		t.Fatalf("connection test must PROPFIND the configured folder: %v", recorder.probes)
 	}
 }
 

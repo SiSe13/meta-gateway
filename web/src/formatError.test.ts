@@ -109,3 +109,16 @@ describe("local gateway rate limiting", () => {
     expect(formatted.cause).toContain("上游");
   });
 });
+
+describe("WebDAV connection errors", () => {
+  it("distinguishes rejected cloud credentials from a failed WebDAV probe", () => {
+    const auth = formatErrorMessage("webdav authentication failed", t);
+    expect(auth).toContain("WebDAV 认证失败");
+    expect(auth).toContain("应用密码");
+
+    const probe = formatErrorMessage("webdav connection test failed (HTTP 405)", t);
+    expect(probe).toContain("WebDAV 连接测试失败");
+    expect(probe).toContain("HTTP 405");
+    expect(probe).not.toContain("应用密码");
+  });
+});

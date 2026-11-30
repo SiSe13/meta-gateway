@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -80,6 +81,51 @@ func (c *Client) Download(ctx context.Context, targetURL, username, password str
 		return nil, Error{Category: CategoryTooLarge, Message: "webdav backup exceeds size limit"}
 	}
 	return body, nil
+}
+
+// Probe 检查 WebDAV 资源可访问性，不要求目标备份文件已存在。
+func (c *Client) Probe(ctx context.Context, targetURL, username, password string) error {
+	if c == nil || c.HTTP == nil {
+		return Error{Category: CategoryInternal, Message: "http client required"}
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, downloadTimeout)
+	defer cancel()
+	body := strings.NewReader(`<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:allprop/></d:propfind>`)
+	request, err := http.NewRequestWithContext(probeCtx, "PROPFIND", targetURL, body)
+	if err != nil {
+		return Error{Category: CategoryValidation, Message: "invalid request"}
+	}
+	request.SetBasicAuth(username, password)
+	request.Header.Set("Depth", "0")
+	request.Header.Set("Content-Type", "application/xml; charset=utf-8")
+
+	response, err := c.HTTP.Do(request)
+	if err != nil {
+		if errors.Is(err, outbound.ErrBlocked) || strings.Contains(err.Error(), outbound.ErrBlocked.Error()) {
+			return Error{Category: CategoryOutboundBlocked, Message: "webdav host blocked by outbound policy"}
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return Error{Category: CategoryUpstream, Message: "webdav request canceled or timed out"}
+		}
+		return Error{Category: CategoryUpstream, Message: "webdav connection test failed"}
+	}
+	drainAndClose(response)
+	switch {
+	case response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden:
+		return Error{Category: CategoryAuthFailed, Message: "webdav authentication failed"}
+	case response.StatusCode == http.StatusNotFound:
+		// 网盘已响应请求但资源尚不存在，首次上传会创建对应目录和文件。
+		return nil
+	case response.StatusCode == http.StatusMultiStatus:
+		return nil
+	case response.StatusCode >= 200 && response.StatusCode < 300:
+		return nil
+	default:
+		return Error{
+			Category: CategoryUpstream,
+			Message:  "webdav connection test failed (HTTP " + strconv.Itoa(response.StatusCode) + ")",
+		}
+	}
 }
 
 // Upload PUTs the backup document, creating missing parent collections once

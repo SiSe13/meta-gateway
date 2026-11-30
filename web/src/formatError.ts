@@ -124,6 +124,33 @@ export function formatErrorObject(error: unknown, t: Translate): FormattedError 
       class: "config",
     };
   }
+  if (lower.includes("webdav authentication failed")) {
+    return {
+      title: t("error.webdavAuthFailed"),
+      cause: t("error.webdavAuthFailedCause"),
+      fix: t("error.webdavAuthFailedFix"),
+      raw,
+      class: "auth",
+    };
+  }
+  if (lower.includes("webdav connection test failed")) {
+    return {
+      title: t("error.webdavConnectionFailed"),
+      cause: raw,
+      fix: t("error.webdavConnectionFailedFix"),
+      raw,
+      class: "network",
+    };
+  }
+  if (lower.includes("webdav download failed")) {
+    return {
+      title: t("error.webdavDownloadFailed"),
+      cause: t("error.webdavDownloadFailedCause"),
+      fix: t("error.webdavDownloadFailedFix"),
+      raw,
+      class: "network",
+    };
+  }
   // The same failure through the file importer, which reports categories
   // rather than sentences.
   if (lower === "exchange_document_unsupported") {
