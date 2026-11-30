@@ -783,6 +783,8 @@ export const en: Dict = {
   "updates.noUpgrade":
     "No upgrade is available, update checks are disabled, or this is a development build.",
   "updates.dialogTitle": "Software update",
+  "updates.deploymentDetails": "Deployment details",
+  "updates.fullChangelog": "Full Changelog ↗",
   "updates.state.disabled": "Update checks are disabled.",
   "updates.state.unchecked": "No release version has been retrieved yet.",
   "updates.state.uncomparable":

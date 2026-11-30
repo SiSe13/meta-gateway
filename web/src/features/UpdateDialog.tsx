@@ -4,12 +4,13 @@ import { Download, ExternalLink, RefreshCw } from "lucide-react";
 import { api } from "../api/client";
 import { useSession } from "../session";
 import { useI18n } from "../i18n";
-import { Button, Dialog, Field, ErrorState } from "../components/ui";
+import { Button, Dialog, ErrorState } from "../components/ui";
 import { useOneClickUpdate } from "../hooks/useOneClickUpdate";
 import type { UpdateCheckStatus } from "../api/types";
 import { updateState } from "../lib/updateState";
 
 function ReleaseNotes({ notes }: { notes: string }) {
+  const { t } = useI18n();
   const lines = notes.split("\n");
   return (
     <pre className="update-notes">
@@ -18,12 +19,9 @@ function ReleaseNotes({ notes }: { notes: string }) {
         return (
           <span key={`${index}-${line}`}>
             {changelog ? (
-              <>
-                <strong>Full Changelog:</strong>{" "}
-                <a href={changelog[1]} target="_blank" rel="noreferrer">
-                  {changelog[1]}
-                </a>
-              </>
+              <a href={changelog[1]} target="_blank" rel="noreferrer">
+                {t("updates.fullChangelog")}
+              </a>
             ) : (
               line
             )}
@@ -150,43 +148,6 @@ export function UpdateDialog({
         {availability && !availability.available ? (
           <p role="status">{t("updates.manualRequired")}</p>
         ) : null}
-        {/* The channel the deployment receives, read from its image tag. Shown
-            rather than offered: only the deployment file can change it. */}
-        <Field label={t("updates.channel")}>
-          <span className="update-channel-fact">
-            {t(deployChannel === "beta" ? "updates.beta" : "updates.stable")}
-          </span>
-        </Field>
-        <p className="field-hint">
-          {trackedTag
-            ? t("updates.channelFromDeploy", { tag: trackedTag })
-            : t("updates.channelUnknown")}
-        </p>
-        {deployChannel === "beta" ? <p className="field-hint">{t("updates.betaWarning")}</p> : null}
-        {pinnedTag ? (
-          <p className="field-hint" role="status">
-            {t("updates.pinnedTag", { tag: trackedTag ?? "—" })}
-          </p>
-        ) : null}
-        {trackMismatch ? (
-          <p className="field-hint" role="status">
-            {t("updates.trackLocked", {
-              tag: trackedTag ?? "—",
-              channel: t(trackedChannel === "beta" ? "updates.beta" : "updates.stable"),
-            })}
-          </p>
-        ) : null}
-        {/* What the executor does with the deployment file — the one difference
-            an operator needs to know: only the compose updater re-reads it, so
-            only it brings env changes along. */}
-        {availability?.mode === "compose" ? (
-          <p className="field-hint">
-            {t("updates.modeCompose", { project: availability.updater_project || "—" })}
-          </p>
-        ) : null}
-        {availability?.mode === "watchtower" ? (
-          <p className="field-hint">{t("updates.modeWatchtower")}</p>
-        ) : null}
         {watch ? (
           <div className="update-progress" role="status">
             <RefreshCw size={16} className="is-spinning" />
@@ -212,14 +173,35 @@ export function UpdateDialog({
           </div>
         ) : (
           <>
-            <p className="muted update-current">
-              {t("updates.currentVersion", { version: status.current || "—" })}
-            </p>
+            <div className="update-version-row">
+              <p className="muted update-current">
+                {t("updates.currentVersion", { version: status.current || "—" })}
+              </p>
+              <span className="update-channel-fact">
+                {t(deployChannel === "beta" ? "updates.beta" : "updates.stable")}
+              </span>
+            </div>
             {notes ? (
               <ReleaseNotes notes={notes} />
             ) : (
               <p className="muted">{t("app.updateNoNotes")}</p>
             )}
+            {deployChannel === "beta" ? (
+              <p className="field-hint">{t("updates.betaWarning")}</p>
+            ) : null}
+            {pinnedTag ? (
+              <p className="field-hint" role="status">
+                {t("updates.pinnedTag", { tag: trackedTag ?? "—" })}
+              </p>
+            ) : null}
+            {trackMismatch ? (
+              <p className="field-hint" role="status">
+                {t("updates.trackLocked", {
+                  tag: trackedTag ?? "—",
+                  channel: t(trackedChannel === "beta" ? "updates.beta" : "updates.stable"),
+                })}
+              </p>
+            ) : null}
             {aheadOfChannel ? (
               <p className="field-hint" role="status">
                 {t("updates.channelIsNewer", {
@@ -231,12 +213,30 @@ export function UpdateDialog({
             ) : !status.has_update ? (
               <p className="muted">{t("updates.noUpgrade")}</p>
             ) : null}
-            <p className="muted update-restart-hint">{t("app.updateRestartHint")}</p>
+            {status.has_update ? (
+              <p className="muted update-restart-hint">{t("app.updateRestartHint")}</p>
+            ) : null}
             {/* Say it before the click, not after: this is why nobody has to
                 copy a volume by hand first. */}
             {status.has_update ? (
               <p className="field-hint">{t("updates.backupBeforeApply")}</p>
             ) : null}
+            <details className="update-deployment-details">
+              <summary>{t("updates.deploymentDetails")}</summary>
+              <div>
+                <p>
+                  {trackedTag
+                    ? t("updates.channelFromDeploy", { tag: trackedTag })
+                    : t("updates.channelUnknown")}
+                </p>
+                {availability?.mode === "compose" ? (
+                  <p>
+                    {t("updates.modeCompose", { project: availability.updater_project || "—" })}
+                  </p>
+                ) : null}
+                {availability?.mode === "watchtower" ? <p>{t("updates.modeWatchtower")}</p> : null}
+              </div>
+            </details>
           </>
         )}
       </div>

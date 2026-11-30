@@ -1287,6 +1287,11 @@
    upstream-authored markdown, and pretending we re-typeset it reliably would
    mean shipping a markdown renderer for one dialog. */
 .update-dialog-body { display: flex; flex-direction: column; gap: 10px; }
+.update-version-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .update-notes {
   margin: 0;
   max-height: 46vh;
@@ -1299,12 +1304,18 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
+.update-notes a {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+.update-notes a:hover { text-decoration: underline; }
 .update-restart-hint { margin: 0; font-size: 12px; }
 /* The channel is a fact read off the deployment's image tag, not a control: only
    the deployment file can change it, so it renders as text. */
 .update-channel-fact {
   display: inline-block;
-  padding: 7px 12px;
+  padding: 4px 9px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--surface-subtle);
@@ -1312,6 +1323,18 @@
   font-size: 12.5px;
   font-weight: 600;
 }
+.update-deployment-details {
+  color: var(--muted-strong);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+.update-deployment-details summary { cursor: pointer; }
+.update-deployment-details > div {
+  display: grid;
+  gap: 6px;
+  padding: 8px 0 0 10px;
+}
+.update-deployment-details p { margin: 0; }
 .update-progress {
   display: flex;
   align-items: flex-start;

@@ -72,12 +72,11 @@ it("renders the release changelog as a readable external link", async () => {
   );
   mount(<UpdateDialog update={noUpdate} onClose={() => {}} />);
 
-  expect(
-    await screen.findByRole("link", {
-      name: /github\.com\/SiSe13\/meta-gateway\/commits\/v1\.0\.0/,
-    }),
-  ).toHaveAttribute("href", "https://github.com/SiSe13/meta-gateway/commits/v1.0.0");
-  expect(screen.getByText("Full Changelog:")).toBeInTheDocument();
+  expect(await screen.findByRole("link", { name: "Full Changelog ↗" })).toHaveAttribute(
+    "href",
+    "https://github.com/SiSe13/meta-gateway/commits/v1.0.0",
+  );
+  expect(screen.getByRole("link", { name: "Full Changelog ↗" })).toBeInTheDocument();
 });
 
 function mount(children: ReactNode, locale = "en") {
@@ -158,6 +157,8 @@ it("shows a plain 'no upgrade' when the running build IS the channel's latest", 
 
   expect(await screen.findByText(/No upgrade is available/)).toBeInTheDocument();
   expect(screen.queryByText(/newer than the latest release/)).toBeNull();
+  expect(screen.getByText("Deployment details").closest("details")).not.toHaveAttribute("open");
+  expect(screen.queryByText(/Updating pulls the new image/)).toBeNull();
 });
 
 // The handoff can fail fast — a socket it cannot open, an image it cannot pull —

@@ -716,6 +716,8 @@ export const zh: Dict = {
     "更新未启动。请检查更新服务、版本和镜像渠道；部署的 IMAGE_TAG 必须是 latest 或 beta。",
   "updates.noUpgrade": "当前没有可升级版本（也可能关闭了更新检查，或当前为开发构建）。",
   "updates.dialogTitle": "软件更新",
+  "updates.deploymentDetails": "部署详情",
+  "updates.fullChangelog": "查看完整变更 ↗",
   "updates.state.disabled": "更新检查已关闭。",
   "updates.state.unchecked": "尚未获取到可比较的发布版本。",
   "updates.state.uncomparable": "当前构建无法与发布版本比较，请核对部署版本。",
