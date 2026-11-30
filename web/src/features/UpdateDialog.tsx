@@ -9,6 +9,32 @@ import { useOneClickUpdate } from "../hooks/useOneClickUpdate";
 import type { UpdateCheckStatus } from "../api/types";
 import { updateState } from "../lib/updateState";
 
+function ReleaseNotes({ notes }: { notes: string }) {
+  const lines = notes.split("\n");
+  return (
+    <pre className="update-notes">
+      {lines.map((line, index) => {
+        const changelog = line.match(/^\*\*Full Changelog\*\*:\s*(https:\/\/\S+)\s*$/);
+        return (
+          <span key={`${index}-${line}`}>
+            {changelog ? (
+              <>
+                <strong>Full Changelog:</strong>{" "}
+                <a href={changelog[1]} target="_blank" rel="noreferrer">
+                  {changelog[1]}
+                </a>
+              </>
+            ) : (
+              line
+            )}
+            {index < lines.length - 1 ? "\n" : ""}
+          </span>
+        );
+      })}
+    </pre>
+  );
+}
+
 /**
  * The one-click update dialog behind the top-bar version pill.
  *
@@ -86,6 +112,9 @@ export function UpdateDialog({
   // one that actually happens, and the raw message names neither the cause nor
   // the fix.
   const permissionFailure = /permission denied/i.test(lastFailure?.reason ?? "");
+  const timeoutDetail =
+    lastFailure?.reason ===
+    "update completion was not confirmed before the deadline; inspect the deployment before retrying";
   // Running a build that is NEWER than the selected channel's latest is the
   // trap: the dialog used to say "no upgrade available" and nothing else, so an
   // operator who had just switched to stable read that as "I am on stable".
@@ -187,7 +216,7 @@ export function UpdateDialog({
               {t("updates.currentVersion", { version: status.current || "—" })}
             </p>
             {notes ? (
-              <pre className="update-notes">{notes}</pre>
+              <ReleaseNotes notes={notes} />
             ) : (
               <p className="muted">{t("app.updateNoNotes")}</p>
             )}
@@ -222,7 +251,9 @@ export function UpdateDialog({
                 {" "}
                 {lastFailure.code === "notNewer"
                   ? t("updates.notNewer", { detail: lastFailure.reason })
-                  : lastFailure.reason}
+                  : timeoutDetail
+                    ? t("updates.timeout")
+                    : lastFailure.reason}
               </span>
             </>
           ) : (

@@ -45,8 +45,43 @@ it("shows the persisted failure when reopening without starting another update",
   );
 });
 
-function mount(children: ReactNode) {
-  localStorage.setItem("meta-gateway.locale", "en");
+it("translates the update deadline failure in Chinese", async () => {
+  const fetcher = stubFetch(
+    {},
+    {
+      phase: "failed",
+      error:
+        "update completion was not confirmed before the deadline; inspect the deployment before retrying",
+    },
+  );
+  vi.stubGlobal("fetch", fetcher);
+  mount(<UpdateDialog update={noUpdate} onClose={() => {}} />, "zh-CN");
+
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("更新未完成：");
+  expect(alert).toHaveTextContent("未在等待时间内确认更新完成");
+  expect(alert).not.toHaveTextContent("update completion was not confirmed");
+});
+
+it("renders the release changelog as a readable external link", async () => {
+  vi.stubGlobal(
+    "fetch",
+    stubFetch({
+      notes: "**Full Changelog**: https://github.com/SiSe13/meta-gateway/commits/v1.0.0",
+    }),
+  );
+  mount(<UpdateDialog update={noUpdate} onClose={() => {}} />);
+
+  expect(
+    await screen.findByRole("link", {
+      name: /github\.com\/SiSe13\/meta-gateway\/commits\/v1\.0\.0/,
+    }),
+  ).toHaveAttribute("href", "https://github.com/SiSe13/meta-gateway/commits/v1.0.0");
+  expect(screen.getByText("Full Changelog:")).toBeInTheDocument();
+});
+
+function mount(children: ReactNode, locale = "en") {
+  localStorage.setItem("meta-gateway.locale", locale);
   localStorage.setItem("meta-gateway.admin-token", "session-token");
   return render(
     <QueryClientProvider
