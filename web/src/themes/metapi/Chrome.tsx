@@ -78,6 +78,7 @@ function buildAvatarUrl({ seed, style }: AvatarPreference) {
 /** 用 MetaAPI 式的顶栏与侧栏承载现有导航和工作区控制。 */
 export function MetapiChrome({
   navigation,
+  announcements,
   topNavigation,
   activeTopNavigation,
   showAdminAccount,
@@ -157,6 +158,7 @@ export function MetapiChrome({
           </nav>
         ) : null}
         <div className="console-global-actions">
+          {announcements}
           {topBar.update && update ? (
             <HeroButton
               type="button"

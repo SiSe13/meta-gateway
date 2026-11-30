@@ -521,7 +521,7 @@ describe("channel-first shell", () => {
 
     renderApp(["/models"]);
     expect(await screen.findByRole("searchbox", { name: "Search models" })).toBeInTheDocument();
-    expect(navLabels()).toContain("Check-in");
+    expect(navLabels()).toContain("Site check-in");
     expect(navLabels()).not.toContain("Workbench");
 
     cleanup();
@@ -531,7 +531,7 @@ describe("channel-first shell", () => {
     );
     renderApp(["/models"]);
     expect(await screen.findByRole("searchbox", { name: "Search models" })).toBeInTheDocument();
-    expect(navLabels()).not.toContain("Check-in");
+    expect(navLabels()).not.toContain("Site check-in");
     expect(navLabels()).not.toContain("Workbench");
 
     // Hiding an entry is a display choice: the page itself still mounts, and

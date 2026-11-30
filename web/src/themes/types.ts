@@ -6,6 +6,7 @@ export type UIThemeId = "metapi";
 export type ThemeNavItem = { to: string; label: string; icon: LucideIcon };
 export type ThemeChromeProps = {
   navigation: ReactNode;
+  announcements?: ReactNode;
   topNavigation: { id: string; label: string; to: string }[];
   activeTopNavigation: string;
   showAdminAccount: boolean;

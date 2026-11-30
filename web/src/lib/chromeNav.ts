@@ -67,6 +67,20 @@ const OWNER: ConsoleRole[] = ["owner"];
 
 export const CHROME_NAV_ITEMS: ChromeNavItem[] = [
   { path: "/", labelKey: "app.nav.overview", icon: Activity, group: "console", roles: ALL },
+  {
+    path: "/channels",
+    labelKey: "app.nav.channels",
+    icon: Cable,
+    group: "console",
+    roles: STAFF,
+  },
+  {
+    path: "/checkins",
+    labelKey: "app.nav.checkins",
+    icon: CalendarCheck,
+    group: "console",
+    roles: STAFF,
+  },
   { path: "/keys", labelKey: "app.nav.keys", icon: KeyRound, group: "console", roles: ALL },
   { path: "/models", labelKey: "app.nav.models", icon: Boxes, group: "console", roles: ALL },
   {
@@ -77,12 +91,11 @@ export const CHROME_NAV_ITEMS: ChromeNavItem[] = [
     roles: ALL,
   },
   {
-    path: "/account",
-    labelKey: "app.nav.account",
-    icon: UserRound,
+    path: "/system-logs",
+    labelKey: "app.nav.systemLogs",
+    icon: FileClock,
     group: "console",
-    roles: ACCOUNT,
-    accountOnly: true,
+    roles: STAFF,
   },
   {
     path: "/announcements",
@@ -92,25 +105,12 @@ export const CHROME_NAV_ITEMS: ChromeNavItem[] = [
     roles: STAFF,
   },
   {
-    path: "/channels",
-    labelKey: "app.nav.channels",
-    icon: Cable,
+    path: "/account",
+    labelKey: "app.nav.account",
+    icon: UserRound,
     group: "console",
-    roles: STAFF,
-  },
-  {
-    path: "/system-logs",
-    labelKey: "app.nav.systemLogs",
-    icon: FileClock,
-    group: "console",
-    roles: STAFF,
-  },
-  {
-    path: "/checkins",
-    labelKey: "app.nav.checkins",
-    icon: CalendarCheck,
-    group: "console",
-    roles: STAFF,
+    roles: ACCOUNT,
+    accountOnly: true,
   },
   {
     path: "/exchange",

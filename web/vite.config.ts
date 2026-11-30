@@ -51,6 +51,7 @@ export default defineConfig(({ command }) => ({
       // default, which turned every login from the dev server into a 403
       // csrf_failed.
       "/admin/": { target: "http://127.0.0.1:4100", changeOrigin: false },
+      "/announcements": { target: "http://127.0.0.1:4100", changeOrigin: false },
       "/me": { target: "http://127.0.0.1:4100", changeOrigin: false },
       "/auth": { target: "http://127.0.0.1:4100", changeOrigin: false },
       "/healthz": { target: "http://127.0.0.1:4100", changeOrigin: false },

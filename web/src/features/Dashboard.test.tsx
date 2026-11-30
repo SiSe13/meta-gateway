@@ -203,6 +203,7 @@ describe("member overview", () => {
   });
 
   it("shows the member's own usage without operator controls", async () => {
+    localStorage.setItem("meta-gateway.admin-token", "test-token");
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
@@ -272,9 +273,11 @@ describe("member overview", () => {
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
         <I18nProvider>
-          <MemoryRouter initialEntries={["/"]}>
-            <DashboardView source={memberDashboardSource} caps={MEMBER_DASHBOARD_CAPS} />
-          </MemoryRouter>
+          <SessionProvider>
+            <MemoryRouter initialEntries={["/"]}>
+              <DashboardView source={memberDashboardSource} caps={MEMBER_DASHBOARD_CAPS} />
+            </MemoryRouter>
+          </SessionProvider>
         </I18nProvider>
       </QueryClientProvider>,
     );
@@ -285,7 +288,13 @@ describe("member overview", () => {
     expect(screen.queryByText("https://gw.example/v1")).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /New token/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Browse models/ })).not.toBeInTheDocument();
-    expect(vi.mocked(fetch).mock.calls.every(([url]) => String(url).startsWith("/me/"))).toBe(true);
+    expect(
+      vi.mocked(fetch).mock.calls.every(([url]) => {
+        const path = new URL(String(url), "http://localhost").pathname;
+        return path.startsWith("/me/") || path === "/me";
+      }),
+    ).toBe(true);
+    expect(screen.queryByText("维护通知")).not.toBeInTheDocument();
 
     // None of the operator's instrumentation, and none of the brand flourishes.
     expect(screen.queryByText("Channel health")).not.toBeInTheDocument();

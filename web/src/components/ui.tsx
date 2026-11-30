@@ -299,7 +299,7 @@ export function Page({
 }: {
   as?: "main" | "section";
   title: string;
-  description: string;
+  description?: string;
   hideHeading?: boolean;
   actions?: ReactNode;
   className?: string;
@@ -313,7 +313,7 @@ export function Page({
           {hideHeading ? null : (
             <div className="page-heading">
               <h1>{title}</h1>
-              <p>{description}</p>
+              {description ? <p>{description}</p> : null}
             </div>
           )}
           <div className="toolbar page-actions" ref={setActionHost}>

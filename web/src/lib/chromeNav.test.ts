@@ -1,14 +1,34 @@
 import { describe, expect, it } from "vitest";
-import { CHROME_NAV_GROUPS, CHROME_NAV_ITEMS } from "./chromeNav";
+import { canAccessNav, CHROME_NAV_GROUPS, CHROME_NAV_ITEMS } from "./chromeNav";
 import { MODE_GATED_NAV, modeHiddenNav } from "./topBar";
 import { RUNTIME_GROUPS, runtimeMenuEntries } from "../features/ops/runtimeNavigation";
 
 describe("console navigation registry", () => {
   it("keeps the main console pages in the requested order", () => {
     const paths = CHROME_NAV_ITEMS.filter((item) =>
-      ["/", "/keys", "/models", "/logs", "/account"].includes(item.path),
+      [
+        "/",
+        "/channels",
+        "/checkins",
+        "/keys",
+        "/models",
+        "/logs",
+        "/system-logs",
+        "/announcements",
+        "/account",
+      ].includes(item.path),
     ).map((item) => item.path);
-    expect(paths).toEqual(["/", "/keys", "/models", "/logs", "/account"]);
+    expect(paths).toEqual([
+      "/",
+      "/channels",
+      "/checkins",
+      "/keys",
+      "/models",
+      "/logs",
+      "/system-logs",
+      "/announcements",
+      "/account",
+    ]);
   });
 
   it("orders the top-level workspaces as requested", () => {
@@ -66,6 +86,18 @@ describe("console navigation registry", () => {
     // quietly protect nothing.
     for (const path of MODE_GATED_NAV)
       expect(CHROME_NAV_ITEMS.some((item) => item.path === path)).toBe(true);
+  });
+
+  it("keeps personal information last while limiting members to their pages", () => {
+    const memberPaths = CHROME_NAV_ITEMS.filter((item) => canAccessNav(item, "member")).map(
+      (item) => item.path,
+    );
+    expect(memberPaths).toEqual(["/", "/keys", "/models", "/logs", "/account"]);
+    expect(memberPaths.at(-1)).toBe("/account");
+    expect(memberPaths).not.toContain("/channels");
+    expect(memberPaths).not.toContain("/checkins");
+    expect(memberPaths).not.toContain("/system-logs");
+    expect(memberPaths).not.toContain("/announcements");
   });
 });
 

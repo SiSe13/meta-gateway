@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Button as HeroButton } from "@heroui/react";
 import {
@@ -34,7 +34,6 @@ import { Page, Panel } from "../components/ui";
 import { formatCost, formatLatency, formatTokens, relativeTime } from "../lib/format";
 import { channelHealthState } from "./channelHealth";
 import { SiteNewsPanel } from "./SiteNewsPanel";
-import { OwnAnnouncements } from "./OwnAnnouncements";
 
 /** Bucket labels are formatted here so they follow the viewer's timezone. */
 function seriesLabels(since: string, bucketSeconds: number, count: number): string[] {
@@ -242,7 +241,6 @@ export function Dashboard() {
       source={source}
       caps={member ? MEMBER_DASHBOARD_CAPS : ADMIN_DASHBOARD_CAPS}
       title={memberTitle}
-      ownAnnouncements={<OwnAnnouncements />}
     />
   );
 }
@@ -255,13 +253,11 @@ export function DashboardView({
   source,
   caps,
   title,
-  ownAnnouncements,
 }: {
   source: DashboardSource;
   caps: DashboardCapabilities;
   /** A host that knows who is reading may replace the page's own heading. */
   title?: string;
-  ownAnnouncements?: ReactNode;
 }) {
   const { t } = useI18n();
   const [params, setParams] = useSearchParams();
@@ -419,8 +415,6 @@ export function DashboardView({
       <div className="cockpit-stack">
         {/* 初始化向导和网关端点只对管理端显示，成员直接查看自己的用量。 */}
         {caps.setup ? <SetupGuide /> : null}
-
-        {ownAnnouncements}
 
         {/* 2. 一体化遥测读数条 (Instrument Telemetry Band) */}
         <div className="telemetry-stack">

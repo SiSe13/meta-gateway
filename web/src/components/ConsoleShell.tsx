@@ -21,6 +21,7 @@ type NavSection = { label: string; items: ConsoleNavItem[] };
 
 export function ConsoleShell({
   children,
+  announcements,
   sections,
   topNavigation = [],
   activeTopNavigation = "",
@@ -39,6 +40,7 @@ export function ConsoleShell({
   appearance = "metapi",
 }: {
   children: ReactNode;
+  announcements?: ReactNode;
   appearance?: UIThemeId;
   sections: NavSection[];
   topNavigation?: ConsoleTopNavItem[];
@@ -144,6 +146,7 @@ export function ConsoleShell({
       <div className="console-atmosphere" aria-hidden="true" />
       <Chrome
         navigation={navigation()}
+        announcements={announcements}
         topNavigation={topNavigation}
         activeTopNavigation={activeTopNavigation}
         showAdminAccount={showAdminAccount}

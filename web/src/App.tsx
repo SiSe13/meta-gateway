@@ -54,6 +54,7 @@ import { accountRequest, COOKIE_SESSION, refreshAnonymousCSRF } from "./team/tra
 import { teamText } from "./team/text";
 import { AcceptFlow } from "./features/AcceptFlow";
 import { PasswordChangeDialog } from "./features/PasswordChangeDialog";
+import { OwnAnnouncements } from "./features/OwnAnnouncements";
 const AccountPage = lazy(() =>
   import("./features/AccountPage").then((module) => ({ default: module.AccountPage })),
 );
@@ -1076,6 +1077,7 @@ function AuthenticatedShell({ onUnauthorized }: { onUnauthorized: () => void }) 
       ) : null}
       <ConsoleShell
         appearance={appearance}
+        announcements={<OwnAnnouncements client={client} />}
         sections={navSections}
         topNavigation={topNavigation}
         activeTopNavigation={activeTopNavigation}
