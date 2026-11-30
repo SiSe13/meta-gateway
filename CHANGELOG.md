@@ -2,7 +2,18 @@
 
 All notable changes to Meta Gateway are documented here. Versions follow
 [SemVer](https://semver.org/); each entry lands together with its git tag and
-Docker image (`zichuanlan/meta-gateway:<version>`).
+Docker image (`sise13/meta-gateway:<version>`).
+
+## [v1.1.1] - 2026-11-30
+
+### Fixed
+
+- **软件更新弹窗可手动检测新版本。** 新发布不再被服务端一小时缓存或控制台旧查询结果挡住；检查失败时不再同时显示「没有可升级版本」。
+- **更新失败状态显示中文排查提示。** 上次更新未完成时提示检查部署目录的 `IMAGE_TAG`、容器状态和更新器日志。
+
+### Tests
+
+- 覆盖从 `v1.0.0` 检测到 `v1.1.0`、手动检测按钮及持久化更新失败提示。
 
 ## [v1.1.0] - 2026-11-30
 

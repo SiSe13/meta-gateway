@@ -718,6 +718,10 @@ export const zh: Dict = {
   "updates.dialogTitle": "软件更新",
   "updates.deploymentDetails": "部署详情",
   "updates.fullChangelog": "查看完整变更 ↗",
+  "updates.checkNow": "检测更新",
+  "updates.checking": "检测中…",
+  "updates.previousFailure":
+    "上次更新未完成。请先检查部署目录中的 IMAGE_TAG、容器状态和更新器日志。",
   "updates.state.disabled": "更新检查已关闭。",
   "updates.state.unchecked": "尚未获取到可比较的发布版本。",
   "updates.state.uncomparable": "当前构建无法与发布版本比较，请核对部署版本。",

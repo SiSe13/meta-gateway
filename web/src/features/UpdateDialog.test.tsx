@@ -63,6 +63,22 @@ it("translates the update deadline failure in Chinese", async () => {
   expect(alert).not.toHaveTextContent("update completion was not confirmed");
 });
 
+it("explains the persisted previous update failure in Chinese", async () => {
+  vi.stubGlobal(
+    "fetch",
+    stubFetch(
+      {},
+      { phase: "failed", error: "the previous update failed; inspect the deployment logs" },
+    ),
+  );
+  mount(<UpdateDialog update={noUpdate} onClose={() => {}} />, "zh-CN");
+
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("上次更新未完成");
+  expect(alert).toHaveTextContent("IMAGE_TAG");
+  expect(alert).not.toHaveTextContent("the previous update failed");
+});
+
 it("renders the release changelog as a readable external link", async () => {
   vi.stubGlobal(
     "fetch",
@@ -77,6 +93,29 @@ it("renders the release changelog as a readable external link", async () => {
     "https://github.com/SiSe13/meta-gateway/commits/v1.0.0",
   );
   expect(screen.getByRole("link", { name: "Full Changelog ↗" })).toBeInTheDocument();
+});
+
+it("forces a fresh release check when opened and offers the newly published version", async () => {
+  const fetcher = stubFetch({
+    current: "v1.0.0",
+    latest: "v1.1.0",
+    has_update: true,
+  });
+  vi.stubGlobal("fetch", fetcher);
+  mount(<UpdateDialog update={noUpdate} onClose={() => {}} />);
+
+  expect(await screen.findByRole("button", { name: /Update to v1\.1\.0/ })).toBeInTheDocument();
+  expect(
+    fetcher.mock.calls.some(([path]) => String(path).includes("/admin/update-check/refresh")),
+  ).toBe(true);
+});
+
+it("adds a manual update check button and disables it when update checks are off", async () => {
+  const fetcher = stubFetch({ enabled: false });
+  vi.stubGlobal("fetch", fetcher);
+  mount(<UpdateDialog update={{ ...noUpdate, enabled: false }} onClose={() => {}} />, "zh-CN");
+
+  expect(await screen.findByRole("button", { name: "检测更新" })).toBeDisabled();
 });
 
 function mount(children: ReactNode, locale = "en") {
@@ -101,7 +140,7 @@ function mount(children: ReactNode, locale = "en") {
 function stubFetch(check: Partial<UpdateCheckStatus>, selfUpdate: Record<string, unknown> = {}) {
   return vi.fn(async (input: RequestInfo | URL) => {
     const path = String(input).split("?")[0];
-    if (path === "/admin/update-check")
+    if (path === "/admin/update-check" || path === "/admin/update-check/refresh")
       return new Response(
         JSON.stringify({
           channel: "stable",

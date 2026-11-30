@@ -64,17 +64,20 @@ export function UpdateDialog({
   const { watch, apply, failure, stalled, availability } = useOneClickUpdate();
   const [applyError, setApplyError] = useState<unknown>(null);
   const [pending, setPending] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [backup, setBackup] = useState<string | undefined>(undefined);
 
-  // Refetch on open: the pill may have been rendered from a cache that is
-  // hours old, and the notes shown here are the whole point of the dialog.
+  // Open the dialog with a forced server refresh so a newly published release
+  // cannot stay hidden behind the hourly server cache or the top-bar query.
   const fresh = useQuery({
     queryKey: ["update-check"],
-    queryFn: ({ signal }) => service!.updateCheck(signal),
+    queryFn: () => service!.refreshUpdateCheck(),
     enabled: Boolean(service),
-    staleTime: 5 * 60_000,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
   const status = fresh.data ?? update;
+  const checkingUpdate = checking || fresh.isFetching;
   const notes = (status.notes ?? "").trim();
   // What the executor can actually install. A tag-following executor (the
   // compose updater, or the watchtower companion) installs whatever the
@@ -106,6 +109,8 @@ export function UpdateDialog({
     (!watch && !applyError && availability?.phase === "failed" && availability.error
       ? { target: availability.target ?? status.latest, reason: availability.error }
       : null);
+  const previousUpdateFailure =
+    lastFailure?.reason === "the previous update failed; inspect the deployment logs";
   // A failed handoff says why. "Permission denied" on the Docker socket is the
   // one that actually happens, and the raw message names neither the cause nor
   // the fix.
@@ -210,9 +215,34 @@ export function UpdateDialog({
                   latest: status.latest,
                 })}
               </p>
-            ) : !status.has_update ? (
+            ) : state === "current" ? (
               <p className="muted">{t("updates.noUpgrade")}</p>
             ) : null}
+            <div className="update-check-row">
+              <Button
+                variant="secondary"
+                icon={
+                  <RefreshCw size={14} className={checkingUpdate ? "is-spinning" : undefined} />
+                }
+                loading={checkingUpdate}
+                disabled={checkingUpdate || !service || !status.enabled}
+                onClick={async () => {
+                  setChecking(true);
+                  try {
+                    await fresh.refetch();
+                  } finally {
+                    setChecking(false);
+                  }
+                }}
+              >
+                {t(checkingUpdate ? "updates.checking" : "updates.checkNow")}
+              </Button>
+              {fresh.isError || status.error ? (
+                <span role="alert" className="muted">
+                  {t("updates.state.checkFailed")}
+                </span>
+              ) : null}
+            </div>
             {status.has_update ? (
               <p className="muted update-restart-hint">{t("app.updateRestartHint")}</p>
             ) : null}
@@ -249,11 +279,13 @@ export function UpdateDialog({
               <strong>{t("updates.failedReason")}</strong>
               <span>
                 {" "}
-                {lastFailure.code === "notNewer"
-                  ? t("updates.notNewer", { detail: lastFailure.reason })
-                  : timeoutDetail
-                    ? t("updates.timeout")
-                    : lastFailure.reason}
+                {previousUpdateFailure
+                  ? t("updates.previousFailure")
+                  : lastFailure.code === "notNewer"
+                    ? t("updates.notNewer", { detail: lastFailure.reason })
+                    : timeoutDetail
+                      ? t("updates.timeout")
+                      : lastFailure.reason}
               </span>
             </>
           ) : (

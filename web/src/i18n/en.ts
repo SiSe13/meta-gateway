@@ -785,6 +785,10 @@ export const en: Dict = {
   "updates.dialogTitle": "Software update",
   "updates.deploymentDetails": "Deployment details",
   "updates.fullChangelog": "Full Changelog ↗",
+  "updates.checkNow": "Check for updates",
+  "updates.checking": "Checking…",
+  "updates.previousFailure":
+    "The previous update did not finish. Check IMAGE_TAG in the deployment directory, the container status and updater logs.",
   "updates.state.disabled": "Update checks are disabled.",
   "updates.state.unchecked": "No release version has been retrieved yet.",
   "updates.state.uncomparable":
