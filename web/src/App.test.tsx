@@ -275,7 +275,7 @@ describe("channel-first shell", () => {
     expect(screen.queryByLabelText("Admin token")).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Username"), { target: { value: "member" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "member-password" } });
-    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await flushAsyncWork();
     expect(document.querySelector(".gateway-transition")).toBeNull();
     expect(
@@ -311,15 +311,27 @@ describe("channel-first shell", () => {
     expect(fetcher.mock.calls.some(([path]) => String(path) === "/me")).toBe(false);
   });
 
-  it("shows the product logo and alternate sign-in action inside the welcome card", async () => {
-    vi.stubGlobal("fetch", stubAdminFetch());
+  it("shows registration and configured providers directly below the sign-in form", async () => {
+    vi.stubGlobal("fetch", stubAdminFetch({ oauth: [{ id: "github", label: "GitHub" }] }));
     renderApp();
 
-    const moreWays = await screen.findByRole("button", { name: "More sign-in options" });
-    const card = moreWays.closest(".login-card");
+    const register = await screen.findByRole("button", { name: "Register" });
+    const card = register.closest(".login-card");
 
     expect(card).not.toBeNull();
     expect(card?.querySelector(".login-card-mark img")).toHaveAttribute("alt", "Balbo AI");
+    expect(screen.getByRole("heading", { name: /One place to connect/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(card?.querySelector(".login-alternatives")).not.toHaveStyle({
+      borderTop: "1px solid var(--line)",
+    });
+    expect(document.querySelector(".login-footer")?.textContent).toBe("Balbo AI");
+    expect(screen.queryByText("Account-based access. Your data stays isolated.")).toBeNull();
+    expect(register.parentElement).toHaveTextContent("Register");
+    expect(screen.getByRole("link", { name: "Continue with GitHub" })).toHaveAttribute(
+      "href",
+      "/auth/oauth/github/start",
+    );
   });
 
   it("keeps the language switcher and ignores a saved custom login background", () => {
@@ -334,15 +346,10 @@ describe("channel-first shell", () => {
     expect(localStorage.getItem("mg.login.bg")).toBeNull();
   });
 
-  it("lists the configured third-party providers on the second layer", async () => {
+  it("lists configured third-party providers directly on the sign-in page", async () => {
     const fetcher = stubAdminFetch({ oauth: [{ id: "linuxdo", label: "Linux.do" }] });
     vi.stubGlobal("fetch", fetcher);
     renderApp();
-    fireEvent.click(screen.getByRole("button", { name: "More sign-in options" }));
-    const otherOptions = await screen.findByRole("heading", { name: "Other sign-in options" });
-    expect(
-      otherOptions.closest(".login-card")?.querySelector(".login-card-mark img"),
-    ).toHaveAttribute("alt", "Balbo AI");
     // The backend has always exposed the configured providers; nothing used to
     // render them, so a member had no button to sign in with one.
     expect(await screen.findByRole("link", { name: /Continue with Linux\.do/ })).toHaveAttribute(
@@ -407,7 +414,7 @@ describe("channel-first shell", () => {
   it("hides the upgrade entry once the gateway has an owner account", async () => {
     vi.stubGlobal("fetch", stubAdminFetch({ upgradeLogin: false }));
     renderApp();
-    await screen.findByRole("button", { name: "More sign-in options" });
+    await screen.findByRole("button", { name: "Sign in" });
     expect(screen.queryByRole("button", { name: "Upgrading from an older version" })).toBeNull();
   });
 
@@ -433,7 +440,7 @@ describe("channel-first shell", () => {
     renderApp();
     fireEvent.change(screen.getByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "transition-token" } });
-    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await flushAsyncWork();
     expect(localStorage.getItem("meta-gateway.admin-token")).toBe("mg-sess.test");
     expect(document.querySelector(".gateway-transition")).toBeNull();
@@ -457,7 +464,7 @@ describe("channel-first shell", () => {
     fireEvent.change(screen.getByLabelText("Password"), {
       target: { value: "bad-token" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
     expect(await screen.findByText("invalid token")).toBeInTheDocument();
     expect(document.querySelector(".gateway-transition")).not.toBeInTheDocument();
@@ -471,7 +478,7 @@ describe("channel-first shell", () => {
     renderApp();
     fireEvent.change(screen.getByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "skip-token" } });
-    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await flushAsyncWork();
     expect(localStorage.getItem("meta-gateway.admin-token")).toBe("mg-sess.test");
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();

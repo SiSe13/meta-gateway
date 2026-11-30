@@ -41,7 +41,7 @@ export function AcceptFlow({
   const [error, setError] = useState<unknown>(null);
   const redeeming = !recovery && !invite && manual;
   const signingUp = Boolean(invite) || redeeming;
-  const title = t(recovery ? "recover" : "accept");
+  const title = t(recovery ? "recover" : "register");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

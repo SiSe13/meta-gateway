@@ -71,15 +71,20 @@ export function LoginShell({
           <h1>{title}</h1>
           <p>{description}</p>
           <div className="login-sculpture" aria-hidden="true">
-            <span className="login-poster-code">01 / CONNECT</span>
-            <span className="login-orbit" />
-            <span className="login-tile is-back" />
-            <span className="login-tile is-middle" />
-            <span className="login-tile is-front">
-              <BrandMark size={46} />
+            <span className="login-orbit login-orbit-outer" />
+            <span className="login-orbit login-orbit-inner" />
+            <span className="login-orbit-core">
+              <svg className="login-core-glyph" viewBox="0 0 48 48" focusable="false">
+                <path className="login-core-glyph-outer" d="M10 38V21a14 14 0 0 1 28 0v17" />
+                <path className="login-core-glyph-inner" d="M18 38V22a6 6 0 0 1 12 0v16" />
+                <path className="login-core-glyph-base" d="M8 38h32" />
+                <circle className="login-core-glyph-point" cx="24" cy="29" r="2.5" />
+              </svg>
+              <span className="login-core-sweep" />
             </span>
-            <span className="login-orbit-point" />
-            <span className="login-poster-axis">META / GATEWAY</span>
+            <span className="login-orbit-node login-orbit-node-a" />
+            <span className="login-orbit-node login-orbit-node-b" />
+            <span className="login-orbit-node login-orbit-node-c" />
           </div>
         </section>
         <div className={cardFocused ? "login-card-slot is-focused" : "login-card-slot"}>

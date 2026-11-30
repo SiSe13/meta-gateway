@@ -718,6 +718,13 @@
   color: var(--success-ink, #18794e);
   font-size: 12px;
 }
+.system-logs-page .system-logs-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .system-logs-page .table-wrap td small {
   display: block;
   margin-top: 4px;

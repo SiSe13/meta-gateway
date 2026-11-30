@@ -2,13 +2,11 @@ import { TextInput, CheckboxControl } from "./components/ui";
 import { OperatorUpgradePrompt } from "./features/OperatorProfilePanel";
 import { DeploymentStepPrompt } from "./features/DeploymentStepPrompt";
 import {
-  ArrowLeft,
   ArrowRight,
   ChevronRight,
+  Github,
   HelpCircle,
-  LogIn,
   Puzzle,
-  ShieldCheck,
   Ticket,
   Moon,
   Sun,
@@ -241,7 +239,6 @@ function Connect({
   // The second layer of the sign-in card: registration, third-party sign-in and
   // the upgrade guide. Collapsed by default so the form stays the only thing
   // asking for attention.
-  const [otherOpen, setOtherOpen] = useState(false);
   const [providers, setProviders] = useState<{ id: string; label: string }[]>([]);
   // Whether this deployment still accepts the admin token as a password, i.e.
   // no owner account has been claimed yet. Answered by the public /auth/options
@@ -442,7 +439,7 @@ function Connect({
           motionTarget={loginRef}
         />
       }
-      edition={t("shell.workspace")}
+      edition={t("login.edition")}
       title={
         <>
           {t("login.titleFirst")}
@@ -451,7 +448,6 @@ function Connect({
         </>
       }
       description={t("login.description")}
-      footerRight={t("login.foundation")}
       tools={
         <>
           <IconButton
@@ -464,18 +460,14 @@ function Connect({
         </>
       }
     >
-      <div className="login-card-stack" data-layer={accepting || otherOpen ? "other" : "signin"}>
+      <div className="login-card-stack" data-layer={accepting ? "other" : "signin"}>
         {accepting ? (
           <section
             className={"login-card" + (isFocused ? " is-focused" : "")}
             aria-labelledby="login-card-title"
           >
             <div className="login-card-heading">
-              <span className="login-card-mark">
-                <ShieldCheck size={22} strokeWidth={1.4} />
-              </span>
-              <h2 id="login-card-title">{team(recoveryToken ? "recover" : "accept")}</h2>
-              <p>{team("loginHint")}</p>
+              <h2 id="login-card-title">{recoveryToken ? team("recover") : team("register")}</h2>
             </div>
             <AcceptFlow
               invite={inviteToken}
@@ -488,60 +480,6 @@ function Connect({
                 history.replaceState(null, "", "/console");
               }}
             />
-            <p className="login-private">
-              <ShieldCheck size={13} />
-              {t("login.private")}
-            </p>
-          </section>
-        ) : otherOpen ? (
-          <section className="login-card is-other" aria-labelledby="login-card-title">
-            <div className="login-card-heading">
-              <span className="login-card-mark">
-                <BrandMark size={25} />
-              </span>
-              <h2 id="login-card-title">{t("login.otherTitle")}</h2>
-              <p>{t("login.otherHint")}</p>
-            </div>
-            <div className="login-other-list">
-              {/* Registration is the same flow as arriving through an invite link:
-						    only where the code came from differs. */}
-              <HeroButton
-                type="button"
-                variant="ghost"
-                className="login-other-item"
-                isDisabled={pending}
-                onPress={() => setManualCode(true)}
-              >
-                <Ticket size={16} />
-                <span>{t("login.register")}</span>
-                <ChevronRight size={15} />
-              </HeroButton>
-              {providers.map((provider) => (
-                <a
-                  key={provider.id}
-                  className="login-other-item"
-                  href={"/auth/oauth/" + provider.id + "/start"}
-                >
-                  <LogIn size={16} />
-                  <span>{t("login.viaProvider", { provider: provider.label })}</span>
-                  <ChevronRight size={15} />
-                </a>
-              ))}
-            </div>
-            <HeroButton
-              type="button"
-              variant="ghost"
-              className="login-back"
-              isDisabled={pending}
-              onPress={() => setOtherOpen(false)}
-            >
-              <ArrowLeft size={14} />
-              {t("login.backToSignIn")}
-            </HeroButton>
-            <p className="login-private">
-              <ShieldCheck size={13} />
-              {t("login.private")}
-            </p>
           </section>
         ) : (
           <>
@@ -554,7 +492,6 @@ function Connect({
                   <BrandMark size={25} />
                 </span>
                 <h2 id="login-card-title">{t("login.welcome")}</h2>
-                <p>{t("login.hint")}</p>
               </div>
               {setupRequired ? (
                 <form onSubmit={submitSetup} aria-busy={pending}>
@@ -690,32 +627,55 @@ function Connect({
                   >
                     <span className="btn-content">
                       <ArrowRight size={16} />
-                      {pending ? t("app.connect.connecting") : t("app.connect.submit")}
+                      {pending ? t("login.submitting") : t("login.submit")}
                     </span>
                   </Button>
                 </form>
               )}
-              <HeroButton
-                type="button"
-                variant="ghost"
-                className="login-card-more"
-                isDisabled={pending}
-                onPress={() => setOtherOpen(true)}
-              >
-                <LogIn size={16} />
-                <span>{t("login.moreWays")}</span>
-                <ChevronRight size={15} />
-              </HeroButton>
-              <p className="login-private">
-                <ShieldCheck size={13} />
-                {t("login.private")}
-              </p>
+              <div className="login-alternatives">
+                <div className="login-alternatives-divider">
+                  <span>{t("login.otherTitle")}</span>
+                </div>
+                <div className="login-provider-list">
+                  <div className="login-provider-option">
+                    <HeroButton
+                      type="button"
+                      variant="ghost"
+                      className="login-provider-link"
+                      aria-label={t("login.register")}
+                      isDisabled={pending}
+                      onPress={() => setManualCode(true)}
+                    >
+                      <Ticket size={20} aria-hidden="true" />
+                    </HeroButton>
+                    <span>{t("login.register")}</span>
+                  </div>
+                  {providers.map((provider) => (
+                    <div className="login-provider-option" key={provider.id}>
+                      <a
+                        className="login-provider-link"
+                        data-provider={provider.id}
+                        href={"/auth/oauth/" + provider.id + "/start"}
+                        aria-label={t("login.viaProvider", { provider: provider.label })}
+                        title={t("login.viaProvider", { provider: provider.label })}
+                      >
+                        {provider.id === "github" ? (
+                          <Github size={20} aria-hidden="true" />
+                        ) : (
+                          <span aria-hidden="true">{provider.label.slice(0, 2).toUpperCase()}</span>
+                        )}
+                      </a>
+                      <span>{provider.label}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </section>
           </>
         )}
       </div>
       {/* 将旧版本升级提示放在登录卡片下方，避免与登录操作争抢注意力。 */}
-      {!accepting && !otherOpen && upgradeLogin ? (
+      {!accepting && upgradeLogin ? (
         <HeroButton
           type="button"
           variant="ghost"

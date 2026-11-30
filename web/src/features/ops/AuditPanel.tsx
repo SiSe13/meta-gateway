@@ -97,16 +97,28 @@ export function AuditPanel() {
   return (
     <Panel
       actions={
-        <Button
-          variant="secondary"
-          icon={<Trash2 size={16} />}
-          onClick={() => {
-            setCleanedCount(null);
-            setConfirm(true);
-          }}
-        >
-          {t("systemLogs.cleanupButton")}
-        </Button>
+        <div className="system-logs-actions">
+          <Button
+            variant="secondary"
+            icon={<Trash2 size={16} />}
+            onClick={() => {
+              setCleanedCount(null);
+              setConfirm(true);
+            }}
+          >
+            {t("systemLogs.cleanupButton")}
+          </Button>
+          {q.data?.length === 100 && (
+            <Button variant="secondary" onClick={() => setBefore(q.data?.at(-1)?.id)}>
+              {t("ops.olderEvents")}
+            </Button>
+          )}
+          {before && (
+            <Button variant="quiet" onClick={() => setBefore(undefined)}>
+              {t("ops.newestEvents")}
+            </Button>
+          )}
+        </div>
       }
     >
       {cleanedCount !== null ? (
@@ -163,16 +175,6 @@ export function AuditPanel() {
             onPageChange={auditPagination.setPage}
             onPageSizeChange={auditPagination.setPageSize}
           />
-          {q.data.length === 100 && (
-            <Button variant="secondary" onClick={() => setBefore(q.data.at(-1)?.id)}>
-              {t("ops.olderEvents")}
-            </Button>
-          )}
-          {before && (
-            <Button variant="quiet" onClick={() => setBefore(undefined)}>
-              {t("ops.newestEvents")}
-            </Button>
-          )}
         </>
       )}
       {confirm && (

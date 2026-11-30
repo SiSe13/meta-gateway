@@ -613,11 +613,15 @@ export const en: Dict = {
   "appearance.chrome.reset": "Reset to defaults",
   "appearance.localHint":
     "Theme and brightness preferences are saved in this browser and do not affect other administrators. Switching keeps your current page and form input.",
-  "login.titleFirst": "One gateway.",
-  "login.titleSecond": "Your AI, connected.",
+  "login.edition": "AI SERVICE WORKSPACE",
+  "login.poster": "CONNECT · ROUTE · OBSERVE",
+  "login.titleFirst": "One place to connect,",
+  "login.titleSecond": "manage every AI service.",
   "login.description":
-    "Bring connections, model routing, and every request into one considered workspace.",
-  "login.welcome": "Welcome back",
+    "Manage providers, models and request usage from one workspace, with every call in view.",
+  "login.welcome": "Sign in",
+  "login.submit": "Sign in",
+  "login.submitting": "Signing in…",
   "app.connect.invalidCredentials": "Incorrect username or password",
   "modelsPage.noMatches": "No matching models",
   "modelsPage.noMatchesHint": "Try another search or clear the filters.",
@@ -693,13 +697,9 @@ export const en: Dict = {
     "Personal mode is enabled by default. Switch to team mode when you need member accounts and quotas.",
   "login.upgradeHelp": "Upgrading from an older version?",
   "login.upgradeEntry": "Upgrading from an older version",
-  "login.moreWays": "More sign-in options",
   "login.otherTitle": "Other sign-in options",
-  "login.otherHint":
-    "Register a new account, sign in with a linked provider, or read the upgrade guide.",
-  "login.register": "Register with a code",
+  "login.register": "Register",
   "login.viaProvider": "Continue with {provider}",
-  "login.backToSignIn": "Back to sign-in",
   "login.upgradeCredentials":
     'This gateway has no administrator account yet, so sign-in is still "deployment token as password". Sign in with the value of ADMIN_TOKEN and the console will ask you to set your own username and password; after that the token can no longer be used as a password.',
   "login.upgradeCollision":
@@ -787,9 +787,6 @@ export const en: Dict = {
   "updates.failedReason": "Update did not complete:",
   "updates.socketPermission":
     "The container cannot open the Docker socket (permission denied). It needs the host's docker group as a supplementary group: read the GID with stat -c '%g' /var/run/docker.sock, add group_add: [\"<GID>\"] to the service, and recreate the container.",
-  "login.hint": "Sign in with your username and password. Your account determines access.",
-  "login.private": "Account-based access. Your data stays isolated.",
-  "login.foundation": "Self-hosted · Multi-provider · Transparent relay",
   "shell.search": "Search & commands",
   "shell.gatewayStatus": "Gateway status",
   "shell.expandNav": "Expand sidebar",
