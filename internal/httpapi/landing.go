@@ -333,13 +333,9 @@ const landingPageHTML = `<!doctype html>
 </html>
 `
 
-// handleLanding 提供无需执行 JavaScript 即可读取的公开产品页。
+// handleLanding 将根路径导向控制台，与本地开发首页保持一致。
 func handleLanding(w http.ResponseWriter, request *http.Request) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "public, max-age=300")
-	if request.Method != http.MethodHead {
-		_, _ = w.Write([]byte(landingPageHTML))
-	}
+	http.Redirect(w, request, "/console", http.StatusTemporaryRedirect)
 }
 
 // handleRobots 限制 API 抓取；控制台允许抓取以便读取其 noindex 标记。
@@ -351,11 +347,11 @@ func handleRobots(w http.ResponseWriter, request *http.Request) {
 	}
 }
 
-// handleSitemap 仅列出允许收录的公开页面，并使用正式域名。
+// handleSitemap 返回空站点地图，因为当前没有公开收录页面。
 func handleSitemap(w http.ResponseWriter, request *http.Request) {
 	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=3600")
 	if request.Method != http.MethodHead {
-		_, _ = w.Write([]byte("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>https://balbo.cn/</loc></url></urlset>\n"))
+		_, _ = w.Write([]byte("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"></urlset>\n"))
 	}
 }

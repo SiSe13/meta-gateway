@@ -243,12 +243,10 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 		http.Redirect(w, request, target, http.StatusPermanentRedirect)
 	}))
 	teamHandler := NewTeamHandler(db, enc)
-	// 公开首页供搜索收录，控制台自身通过 noindex 排除收录。
+	// 根路径与开发环境保持一致，直接进入控制台首页。
 	r.Get("/", handleLanding)
 	r.Head("/", handleLanding)
-	r.Get("/landing", func(w http.ResponseWriter, request *http.Request) {
-		http.Redirect(w, request, "/", http.StatusPermanentRedirect)
-	})
+	r.Get("/landing", handleLanding)
 	r.Get("/robots.txt", handleRobots)
 	r.Head("/robots.txt", handleRobots)
 	r.Get("/sitemap.xml", handleSitemap)
