@@ -7,39 +7,18 @@ on:
 permissions:
   contents: read
 
+# 同一分支或 PR 只测最新提交；标签运行关系到发布，不主动取消。
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref_type == 'tag' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
 jobs:
-  verify:
+  web:
     runs-on: ubuntu-latest
-    # `-race` is the long pole, not the frontend or the E2E job. It instruments
-    # pure-Go SQLite (modernc.org/sqlite), so every SQLite call is instrumented.
-    #
-    # Both budgets have been hit for real, so they are sized against
-    # measurements rather than guesses:
-    #
-    #   step `go test -race` wall time
-    #     baseline (754afa1 and earlier)   863s - 1,112s   all green
-    #     1cb754b (the V4 commit)         1,304s / 1,720s  both RED
-    #     budget raised to 30m, no other   1,959s          still RED
-    #     change
-    #     after store.OpenTest (local)        472s          green
-    #
-    # The old per-package `-timeout` was 20m (1,200s), which the baseline was
-    # already eating 72%-93% of; the V4 commit pushed one package past it. A
-    # package timeout is reported as a plain failure, so the step went red on a
-    # suite that reported no DATA RACE — a real race fails in seconds.
-    #
-    # Raising the limit did not help, and that is the lesson: the cost was
-    # per-test migration replay (~300 tests x 3.4s under -race), and the fix was
-    # to remove it (store.OpenTest copies a once-per-process template). The
-    # budget is now a safety net again, not a workaround.
-    timeout-minutes: 45
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -59,6 +38,17 @@ jobs:
           npm run typecheck
           npm test -- --run
           npm run build
+
+  # Go 测试用仓库已提交的嵌入产物，无需等待 npm；Compose E2E 会从源码重建实际镜像。
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
       - name: Check formatting
         run: test -z "$(gofmt -l .)"
       - name: Verify generated docs are current
@@ -85,24 +75,39 @@ jobs:
           fi
       - name: Test
         run: go test ./...
-      - name: Race test
-        # -timeout applies per package. 20m is roughly 3x the slowest package
-        # measured after store.OpenTest (internal/httpapi, 413s locally), which
-        # absorbs run-to-run variance on shared runners while still bounding a
-        # genuine deadlock. It is a ceiling, not a cost: wall time is decided by
-        # the tests, so the number only matters when something hangs.
-        #
-        # Keep tests off the per-test migration replay (store.OpenTest); that is
-        # what turned this step into a 30-minute one and then into a red one.
-        run: go test -race -timeout 20m ./...
       - name: Build
         run: go build -trimpath ./cmd/server
+
+  race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Race test
+        # 20m 是单包上限。保持 store.OpenTest 复用迁移模板，避免重放迁移拖到超时。
+        run: go test -race -timeout 20m ./...
+
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ADMIN_TOKEN: ci-admin-token
+      MASTER_KEY: ci-master-key-at-least-32-characters
+      METRICS_TOKEN: ci-metrics-token
+    steps:
+      - uses: actions/checkout@v7
       - name: Validate Compose
-        env:
-          ADMIN_TOKEN: ci-admin-token
-          MASTER_KEY: ci-master-key-at-least-32-characters
-          METRICS_TOKEN: ci-metrics-token
-        run: docker compose config --quiet
+        run: |
+          docker compose config --quiet
+          # 侧车从不同目录执行 Compose 时，数据必须仍指向同一个宿主机项目。
+          host_dir="$RUNNER_TEMP/meta gateway"
+          META_GATEWAY_UPDATER_HOST_PROJECT_DIR="$host_dir" docker compose config --format json \
+            | jq -e --arg source "$host_dir/data" \
+              'any(.services["meta-gateway"].volumes[]; .type == "bind" and .target == "/data" and .source == $source)'
       # The update executor is a shell script, so it needs its own gate: it is the
       # component that runs `docker compose up` against a real deployment, and a
       # bug there is only visible after an operator has already clicked update.
@@ -111,12 +116,8 @@ jobs:
         run: sh tools/compose-updater/update_test.sh
       - name: Prepare Compose data directory
         # Bind mount 会遮住镜像内目录的属主，E2E 需要让容器 UID 10001 可写。
-        run: mkdir -p data && sudo chown 10001:10001 data
+        run: sudo install -d -m 0700 -o 10001 -g 10001 data
       - name: Compose E2E
-        env:
-          ADMIN_TOKEN: ci-admin-token
-          MASTER_KEY: ci-master-key-at-least-32-characters
-          METRICS_TOKEN: ci-metrics-token
         run: |
           docker compose -f docker-compose.yml -f docker-compose.e2e.yml \
             up --build --detach --wait --wait-timeout 90 meta-gateway mock-upstream
@@ -135,15 +136,7 @@ jobs:
             run --rm e2e verify
       - name: Compose diagnostics
         if: failure()
-        env:
-          ADMIN_TOKEN: ci-admin-token
-          MASTER_KEY: ci-master-key-at-least-32-characters
-          METRICS_TOKEN: ci-metrics-token
         run: docker compose -f docker-compose.yml -f docker-compose.e2e.yml logs --no-color
       - name: Compose cleanup
         if: always()
-        env:
-          ADMIN_TOKEN: ci-admin-token
-          MASTER_KEY: ci-master-key-at-least-32-characters
-          METRICS_TOKEN: ci-metrics-token
         run: docker compose -f docker-compose.yml -f docker-compose.e2e.yml down --volumes
