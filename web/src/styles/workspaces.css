@@ -568,8 +568,12 @@
 }
 .theme-metapi .ops-list-panel:not(.model-directory) > .state { flex: 1 1 auto; min-height: 0; }
 .theme-metapi .ops-list-panel:not(.model-directory) .entity-state-fill,
-.theme-metapi .ops-list-panel:not(.model-directory) .list-shell,
-.theme-metapi .ops-list-panel:not(.model-directory) .list-shell-body { min-height: 0; overflow: visible; }
+.theme-metapi .ops-list-panel:not(.model-directory) .list-shell { min-height: 0; overflow: hidden; }
+.theme-metapi .ops-list-panel:not(.model-directory) .list-shell-body {
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
 .theme-metapi .ops-list-panel:not(.model-directory) > .entity-state-fill { display: flex; flex: 1 1 auto; flex-direction: column; }
 .theme-metapi .ops-list-panel:not(.model-directory) .list-shell { flex: 1 1 auto; }
 .theme-metapi .ops-list-panel:not(.model-directory) .table-wrap { max-height: none; overflow-x: auto; overflow-y: visible; }
