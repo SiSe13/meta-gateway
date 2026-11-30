@@ -1658,10 +1658,11 @@ func (s *Service) resolveUserTarget(channelID int64) (*resolvedTarget, error) {
 	if err != nil {
 		return nil, err
 	}
-	adapter, ok := s.registry.ResolveAccount(firstNonEmpty(channel.TypeHint, site.Platform))
-	if !ok {
-		adapter, ok = s.registry.ResolveAccount(site.Platform)
+	profile := adapters.SiteProfileFor(site.Platform, channel.TypeHint)
+	if !profile.Account {
+		return nil, unavailable("unsupported_adapter")
 	}
+	adapter, ok := s.registry.ResolveAccount(site.Platform)
 	if !ok {
 		return nil, unavailable("unsupported_adapter")
 	}

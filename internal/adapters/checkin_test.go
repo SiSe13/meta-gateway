@@ -134,6 +134,64 @@ func TestJSONCheckinNormalizationAndErrors(t *testing.T) {
 	}
 }
 
+func TestJSONCheckinExplainsForbiddenResponsesWithoutLeakingBody(t *testing.T) {
+	tests := []struct {
+		name       string
+		contentType string
+		headers    map[string]string
+		body       string
+		want       string
+	}{
+		{
+			name:        "cloudflare html challenge",
+			contentType: "text/html",
+			headers:     map[string]string{"Server": "cloudflare", "CF-Ray": "abc123"},
+			body:        "<html>challenge session-secret</html>",
+			want:        "Cloudflare HTML challenge",
+		},
+		{
+			name:        "application json detail",
+			contentType: "application/json",
+			body:        `{"message":"account lacks permission"}`,
+			want:        "upstream says: account lacks permission",
+		},
+		{
+			name:        "ambiguous empty response",
+			contentType: "application/json",
+			body:        "",
+			want:        "status alone cannot distinguish",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				for key, value := range tc.headers {
+					w.Header().Set(key, value)
+				}
+				w.Header().Set("Content-Type", tc.contentType)
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer server.Close()
+
+			_, err := NewJSONCheckinAdapter("new-api", server.Client(), true).Checkin(
+				t.Context(),
+				CheckinInput{BaseURL: server.URL, Secret: "session-secret"},
+			)
+			var checkinErr *CheckinError
+			if !errors.As(err, &checkinErr) {
+				t.Fatalf("expected CheckinError, got %v", err)
+			}
+			if !strings.Contains(checkinErr.Message, tc.want) {
+				t.Fatalf("message=%q, want substring %q", checkinErr.Message, tc.want)
+			}
+			if strings.Contains(checkinErr.Message, "session-secret") {
+				t.Fatalf("response leaked credential: %q", checkinErr.Message)
+			}
+		})
+	}
+}
+
 func TestJSONCheckinAdapterReadsQuotaAwardedReward(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"success":true,"data":{"quota_awarded":1250}}`)

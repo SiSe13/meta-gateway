@@ -34,9 +34,10 @@ func (h *AdminHandler) listChannelOverviews(w http.ResponseWriter, r *http.Reque
 	}
 	// Site-family capability flags (AAH-derived profile table).
 	for index := range channels {
-		profile := adapters.SiteProfileFor(channels[index].Channel.TypeHint, channels[index].SitePlatform)
+		profile := adapters.SiteProfileFor(channels[index].SitePlatform, channels[index].Channel.TypeHint)
 		channels[index].CheckinSupported = profile.Checkin
-		channels[index].AccountSupported = profile.Family != adapters.FamilyUnsupported
+		channels[index].CheckinNeedsUserID = profile.Checkin && profile.Family == adapters.FamilyNewAPI
+		channels[index].AccountSupported = profile.Account
 	}
 	writeJSON(w, http.StatusOK, channels)
 }

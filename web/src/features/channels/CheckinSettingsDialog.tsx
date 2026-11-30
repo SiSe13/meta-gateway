@@ -47,7 +47,9 @@ export function CheckinSettingsDialog({
   const storedUserID = credentialMeta.platform_user_id;
   const storedCheckinPath = credentialMeta.checkin_path;
   const storedCheckinMethod = credentialMeta.checkin_method;
-  const defaultCheckinPath = defaultCheckinPathFor(overview.channel.type_hint ?? "");
+  const siteType = overview.site_platform || overview.channel.type_hint || "";
+  const isSub2API = siteType.trim().toLowerCase() === "sub2api";
+  const defaultCheckinPath = defaultCheckinPathFor(siteType);
 
   useEffect(() => {
     if (credentials.isPending) return;
@@ -72,7 +74,12 @@ export function CheckinSettingsDialog({
   const save = useAdminMutation({
     mutationFn: async () => {
       const normalizedID = userID.trim();
-      if (manageCheckin && enabled && !/^[1-9][0-9]*$/.test(normalizedID)) {
+      if (
+        manageCheckin &&
+        enabled &&
+        (overview.checkin_needs_user_id ?? overview.checkin_supported) &&
+        !/^[1-9][0-9]*$/.test(normalizedID)
+      ) {
         throw new Error(t("channels.userIDInvalid"));
       }
       const nextID = normalizedID ? Number(normalizedID) : undefined;
@@ -87,6 +94,10 @@ export function CheckinSettingsDialog({
       const cookieKept = cookieRaw === SECRET_MASK;
       const token = tokenKept ? "" : tokenRaw;
       const cookie = cookieKept ? "" : cookieRaw;
+      const hasUserAccessToken = tokenKept ? Boolean(credential?.has_secret) : Boolean(token);
+      if (manageCheckin && enabled && isSub2API && !hasUserAccessToken) {
+        throw new Error(t("channels.sub2apiCheckinNeedsAccessToken"));
+      }
       const authMode = cookieKept
         ? credential?.auth_mode || (token ? "access_token" : "cookie")
         : cookie
@@ -194,7 +205,7 @@ export function CheckinSettingsDialog({
   const checkinPathInvalid = checkinPath.trim() !== "" && !isValidCheckinPath(checkinPath.trim());
   const loading = credentials.isPending;
   const busy = save.isPending;
-  const authFields = userAuthFieldsFor(overview.channel.type_hint ?? "");
+  const authFields = userAuthFieldsFor(siteType);
   const showToken = authFields === "both" || authFields === "none";
   const showCookie = authFields === "both" || authFields === "cookie";
   const hasCredentialMaterial =
@@ -202,6 +213,8 @@ export function CheckinSettingsDialog({
     (userCookie === SECRET_MASK && Boolean(credential?.has_cookie)) ||
     (userToken.trim() !== "" && userToken !== SECRET_MASK) ||
     (userCookie.trim() !== "" && userCookie !== SECRET_MASK);
+  const hasUserAccessToken =
+    userToken === SECRET_MASK ? Boolean(credential?.has_secret) : userToken.trim() !== "";
 
   return (
     <Dialog
@@ -220,7 +233,10 @@ export function CheckinSettingsDialog({
               loading ||
               (manageCheckin &&
                 enabled &&
-                (!userID.trim() || userIDInvalid || !hasCredentialMaterial))
+                (overview.checkin_needs_user_id ?? overview.checkin_supported) &&
+                (!userID.trim() || userIDInvalid)) ||
+              (manageCheckin && enabled && isSub2API && !hasUserAccessToken) ||
+              !hasCredentialMaterial
             }
             onClick={() => save.mutate()}
           >
@@ -238,10 +254,13 @@ export function CheckinSettingsDialog({
           {showToken ? (
             <Field
               label={t("channels.userToken")}
+              required={manageCheckin && enabled && isSub2API}
               hint={
-                credential?.has_secret
-                  ? t("channels.userTokenPresentHint")
-                  : t("channels.userTokenHint")
+                manageCheckin && enabled && isSub2API
+                  ? t("channels.sub2apiCheckinTokenHint")
+                  : credential?.has_secret
+                    ? t("channels.userTokenPresentHint")
+                    : t("channels.userTokenHint")
               }
             >
               <TextInput
@@ -262,9 +281,11 @@ export function CheckinSettingsDialog({
             <Field
               label={t("channels.userCookie")}
               hint={
-                credential?.has_cookie
-                  ? t("channels.userCookiePresentHint")
-                  : t("channels.userCookieHint")
+                isSub2API
+                  ? t("channels.sub2apiCookieHint")
+                  : credential?.has_cookie
+                    ? t("channels.userCookiePresentHint")
+                    : t("channels.userCookieHint")
               }
             >
               <TextInput
@@ -315,7 +336,7 @@ export function CheckinSettingsDialog({
             <Field
               label={t("channels.userID")}
               hint={t("channels.userIDHint")}
-              required={enabled}
+              required={enabled && (overview.checkin_needs_user_id ?? overview.checkin_supported)}
               error={userIDInvalid ? t("channels.userIDInvalid") : undefined}
             >
               <TextInput
@@ -334,11 +355,16 @@ export function CheckinSettingsDialog({
   );
 }
 
-/** 外部签到站默认使用活动接口，New-API 系使用标准用户签到接口。 */
+/** 根据站点协议选择默认签到接口，允许操作员按部署版本覆盖。 */
 function defaultCheckinPathFor(typeHint: string): string {
-  return typeHint.trim().toLowerCase() === "external-checkin"
-    ? "/api/checkin/spin"
-    : "/api/user/checkin";
+  switch (typeHint.trim().toLowerCase()) {
+    case "external-checkin":
+      return "/api/checkin/spin";
+    case "sub2api":
+      return "/api/checkin";
+    default:
+      return "/api/user/checkin";
+  }
 }
 
 /** 签到路径只允许站点内的绝对路径，避免覆盖站点域名或 URL 参数。 */

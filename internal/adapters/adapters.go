@@ -32,6 +32,7 @@ func NewRegistry(client *http.Client) *Registry {
 	newAPICheckin := NewJSONCheckinAdapter("new-api", client, true)
 	oneAPICheckin := NewJSONCheckinAdapter("one-api", client, false)
 	externalCheckin := NewExternalCheckinAdapter("external-checkin", client)
+	sub2APICheckin := NewSub2APICheckinAdapter(client)
 	newAPIAccount := NewNewAPIAccountAdapter("new-api", client, true)
 	oneAPIAccount := NewNewAPIAccountAdapter("one-api", client, false)
 
@@ -62,26 +63,24 @@ func NewRegistry(client *http.Client) *Registry {
 		"oneapi":  oneAPICheckin,
 		// Generic external check-in sites (薄荷公益站 etc.): cookie auth + configurable path.
 		"external-checkin": externalCheckin,
-		// Many New-API forks share the same check-in / account family.
-		"anyrouter":   newAPICheckin,
-		"done-hub":    newAPICheckin,
-		"one-hub":     newAPICheckin,
-		"veloera":     newAPICheckin,
-		"v-api":       newAPICheckin,
-		"voapi":       newAPICheckin,
-		"super-api":   newAPICheckin,
-		"rix-api":     newAPICheckin,
-		"neo-api":     newAPICheckin,
-		"sub2api":     newAPICheckin,
-		"wong-gongyi": newAPICheckin,
-		// AxonHub is NOT a New-API family site: it has its own JWT/OAuth
-		// account system (Gin + GraphQL) and no /api/token or /api/user/self,
-		// so check-in / account sync must not be offered for it.
-		"metapi":          newAPICheckin,
-		"aihubmix":        newAPICheckin,
-		"sharedchat":      newAPICheckin,
-		"octopus":         newAPICheckin,
-		"claude-code-hub": newAPICheckin,
+		"sub2api":          sub2APICheckin,
+	}
+	// 仅显式声明签到能力的品牌共用 New-API 签到协议。
+	for brand, profile := range siteProfiles {
+		if !profile.Checkin {
+			continue
+		}
+		if brand == "external-checkin" {
+			continue
+		}
+		if brand == "sub2api" {
+			continue
+		}
+		if brand == "one-api" {
+			checkinMap[brand] = oneAPICheckin
+			continue
+		}
+		checkinMap[brand] = newAPICheckin
 	}
 	accountMap := map[string]AccountAdapter{
 		"new-api": newAPIAccount,
@@ -89,19 +88,15 @@ func NewRegistry(client *http.Client) *Registry {
 		"one-api": oneAPIAccount,
 		"oneapi":  oneAPIAccount,
 	}
-	for brand := range checkinMap {
-		if brand == "external-checkin" {
-			// Generic external sites have no New-API account surface; the
-			// account adapter must never be advertised or resolved for them.
+	for brand, profile := range siteProfiles {
+		if !profile.Account {
 			continue
 		}
-		if brand == "one-api" || brand == "oneapi" {
-			accountMap[brand] = oneAPIAccount
-			continue
+		adapter := newAPIAccount
+		if brand == "one-api" {
+			adapter = oneAPIAccount
 		}
-		if _, exists := accountMap[brand]; !exists {
-			accountMap[brand] = newAPIAccount
-		}
+		accountMap[brand] = adapter
 	}
 	return &Registry{
 		adapters:        modelAdapters,

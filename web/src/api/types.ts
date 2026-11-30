@@ -111,9 +111,11 @@ export interface ConnectionCreateResponse {
 }
 export interface ChannelOverview {
   channel: Channel;
+  site_platform?: string;
   credential_kind?: string;
   checkin_enabled: boolean;
   checkin_supported: boolean;
+  checkin_needs_user_id?: boolean;
   account_supported: boolean;
   has_user_credential: boolean;
   has_platform_user_id: boolean;
@@ -1297,9 +1299,11 @@ export interface AuditEvent {
   request_id?: string;
   actor_kind: string;
   actor_id?: number;
+  actor_name?: string;
   action: string;
   resource_kind?: string;
   resource_id?: number;
+  resource_name?: string;
   outcome: string;
   status_code: number;
   category?: string;

@@ -392,6 +392,7 @@ type ChannelOverview struct {
 	// CheckinSupported / AccountSupported come from the site family profile
 	// (AAH-derived capability table), filled by the admin API layer.
 	CheckinSupported  bool   `json:"checkin_supported"`
+	CheckinNeedsUserID bool   `json:"checkin_needs_user_id"`
 	AccountSupported  bool   `json:"account_supported"`
 	CredentialKind    string `json:"credential_kind,omitempty"`
 	CheckinEnabled    bool   `json:"checkin_enabled"`

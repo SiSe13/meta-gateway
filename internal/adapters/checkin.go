@@ -291,8 +291,20 @@ func (a *JSONCheckinAdapter) checkinRequest(ctx context.Context, endpoint, metho
 		return CheckinResult{Outcome: CheckinSkipped, Category: "unsupported", Message: "check-in is not supported"}, nil
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		message := explainCheckinHTTPStatus(resp.StatusCode)
+		if resp.StatusCode == http.StatusForbidden {
+			limited := io.LimitReader(resp.Body, maxCheckinResponseBytes+1)
+			responseBody, readErr := io.ReadAll(limited)
+			if readErr != nil {
+				return CheckinResult{}, &CheckinError{Kind: ErrorTransport}
+			}
+			if len(responseBody) > maxCheckinResponseBytes {
+				return CheckinResult{}, &CheckinError{Kind: ErrorTooLarge}
+			}
+			message = explainCheckinForbidden(resp, responseBody)
+		}
 		return CheckinResult{}, &CheckinError{
-			Kind: ErrorStatus, Status: resp.StatusCode, Message: explainCheckinHTTPStatus(resp.StatusCode),
+			Kind: ErrorStatus, Status: resp.StatusCode, Message: message,
 		}
 	}
 	limited := io.LimitReader(resp.Body, maxCheckinResponseBytes+1)
@@ -344,6 +356,38 @@ func (a *JSONCheckinAdapter) checkinRequest(ctx context.Context, endpoint, metho
 		Kind:    ErrorPayload,
 		Message: redactCheckinDetail(detail),
 	}
+}
+
+// explainCheckinForbidden 根据安全的响应信息区分边缘拦截与应用权限错误，不暴露完整响应体。
+func explainCheckinForbidden(resp *http.Response, body []byte) string {
+	server := strings.ToLower(resp.Header.Get("Server"))
+	cloudflareRay := strings.TrimSpace(resp.Header.Get("CF-Ray")) != ""
+	cloudflareChallenge := strings.EqualFold(strings.TrimSpace(resp.Header.Get("CF-Mitigated")), "challenge")
+	if wafChallengeBody(resp.Header.Get("Content-Type"), body) {
+		if cloudflareRay || cloudflareChallenge || strings.Contains(server, "cloudflare") {
+			return "HTTP 403 forbidden — response is a Cloudflare HTML challenge; this server-side request cannot complete the browser challenge. Allow the gateway IP or use the site's supported API/check-in method."
+		}
+		return "HTTP 403 forbidden — upstream returned an HTML page instead of check-in JSON; likely a login page or WAF challenge. Refresh the session cookie and check the site's IP/WAF rules."
+	}
+	if cloudflareRay || cloudflareChallenge || strings.Contains(server, "cloudflare") {
+		return "HTTP 403 forbidden — response headers identify Cloudflare/edge protection. Check the gateway IP allowlist and challenge rules; a browser-only challenge cannot be completed by this server-side request."
+	}
+	var payload struct {
+		Message string `json:"message"`
+		Error   string `json:"error"`
+	}
+	detail := ""
+	if json.Unmarshal(body, &payload) == nil {
+		detail = strings.TrimSpace(payload.Message)
+		if detail == "" {
+			detail = strings.TrimSpace(payload.Error)
+		}
+	}
+	if detail != "" {
+		return "HTTP 403 forbidden — upstream says: " + redactCheckinDetail(detail) +
+			". Check the account permission, session/token, and site access policy."
+	}
+	return "HTTP 403 forbidden — the status alone cannot distinguish account permission, expired session, IP allowlist, or WAF rejection. Verify the credential and check-in path, then compare with the site's browser check-in and gateway IP rules."
 }
 
 const defaultCheckinUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"

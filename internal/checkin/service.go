@@ -138,10 +138,8 @@ func (s *Service) RunCredential(ctx context.Context, credentialID int64, source 
 	if kind != "session" && kind != "access_token" {
 		return s.persist(started, site.ID, credential.ID, source, StatusSkipped, "unsupported_credential_kind", "credential kind does not support check-in", "")
 	}
-	// Site-family gate (All API Hub profile table): known families such as
-	// sub2api / aihubmix / sharedchat do not expose the New-API check-in API.
-	// Unknown/custom platforms may opt into the same scheduler by registering
-	// an adapter under their canonical platform name.
+	// Only site families explicitly declared by the capability table may run
+	// automated check-in; an unlisted platform must not inherit New-API calls.
 	profile := adapters.SiteProfileFor("", site.Platform)
 	if !profile.Checkin {
 		return s.persist(started, site.ID, credential.ID, source, StatusSkipped, "checkin_not_supported", "this site family does not support check-in", "")

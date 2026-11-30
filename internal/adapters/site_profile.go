@@ -20,6 +20,9 @@ const (
 // SiteProfile describes the account/check-in capabilities of a site family.
 type SiteProfile struct {
 	Family SiteBackendFamily
+	// Account reports whether the site exposes the New-API account endpoints
+	// used to list, reveal, and create API keys.
+	Account bool
 	// CheckinAdapter identifies the request/response shape used by the
 	// check-in endpoint. Empty means the default New-API JSON adapter.
 	CheckinAdapter string
@@ -40,49 +43,49 @@ type SiteProfile struct {
 // a server-side gateway: check-in support, forced token auth, one-time keys).
 var siteProfiles = map[string]SiteProfile{
 	"new-api": {
-		Family: FamilyNewAPI, Checkin: true,
+		Family: FamilyNewAPI, Account: true, Checkin: true,
 		UsagePath: "/console/log", CheckinPath: "/console/personal",
 	},
 	"one-api": {
-		Family: FamilyNewAPI, Checkin: true,
+		Family: FamilyNewAPI, Account: true, Checkin: true,
 		UsagePath: "/console/log",
 	},
 	"anyrouter": {
-		Family: FamilyNewAPI, Checkin: true,
+		Family: FamilyNewAPI, Account: true, Checkin: true,
 		CheckinPath: "/console/topup",
 	},
 	"veloera": {
-		Family: FamilyNewAPI, Checkin: true,
+		Family: FamilyNewAPI, Account: true, Checkin: true,
 		UsagePath: "/app/logs/api-usage", CheckinPath: "/app/me", RedeemPath: "/app/wallet",
 	},
 	"done-hub": {
-		Family: FamilyNewAPI, Checkin: true,
+		Family: FamilyNewAPI, Account: true, Checkin: true,
 		UsagePath: "/panel/log", RedeemPath: "/panel/topup",
 	},
 	"one-hub": {
-		Family: FamilyNewAPI, Checkin: true,
+		Family: FamilyNewAPI, Account: true, Checkin: true,
 		UsagePath: "/panel/log", RedeemPath: "/panel/topup",
 	},
 	"v-api": {
-		Family: FamilyNewAPI, Checkin: true,
+		Family: FamilyNewAPI, Account: true, Checkin: true,
 		UsagePath: "/panel/log", CheckinPath: "/panel/profile", RedeemPath: "/panel/topup",
 	},
 	"voapi": {
-		Family: FamilyNewAPI, Checkin: true,
+		Family: FamilyNewAPI, Account: true, Checkin: true,
 		UsagePath: "/console/log", RedeemPath: "/wallet",
 	},
-	"super-api": {Family: FamilyNewAPI, Checkin: true},
+	"super-api": {Family: FamilyNewAPI, Account: true, Checkin: true},
 	"rix-api": {
-		Family: FamilyNewAPI, Checkin: true,
+		Family: FamilyNewAPI, Account: true, Checkin: true,
 		UsagePath: "/log", CheckinPath: "/panel", RedeemPath: "/topup",
 	},
-	"neo-api": {Family: FamilyNewAPI, Checkin: true},
+	"neo-api": {Family: FamilyNewAPI, Account: true, Checkin: true},
 	"wong-gongyi": {
-		Family: FamilyNewAPI, Checkin: true,
+		Family: FamilyNewAPI, Account: true, Checkin: true,
 		CheckinPath: "/console/topup",
 	},
 	"sub2api": {
-		Family: FamilySub2API, Checkin: false, ForceToken: true,
+		Family: FamilySub2API, Checkin: true, ForceToken: true, CheckinAdapter: "sub2api",
 		UsagePath: "/usage", RedeemPath: "/redeem",
 	},
 	"aihubmix": {
@@ -96,23 +99,23 @@ var siteProfiles = map[string]SiteProfile{
 	"octopus":         {Family: FamilyUnsupported},
 	"axonhub":         {Family: FamilyUnsupported},
 	"claude-code-hub": {Family: FamilyUnsupported},
-	"unknown":         {Family: FamilyNewAPI, Checkin: true},
+	"metapi":          {Family: FamilyUnsupported},
+	"unknown":         {Family: FamilyUnsupported},
 	// Generic external check-in sites (non-New-API): cookie-authenticated
 	// daily check-in with a configurable path, scheduled by the same runner.
 	"external-checkin": {Family: FamilyExternal, Checkin: true},
 }
 
 // SiteProfileFor returns the capability profile for a site/channel family.
-// Unknown families default to the New-API profile (historical behavior).
+// 未明确登记的站点默认不开放账户或签到接口，避免把第三方站点误当成 New-API。
 func SiteProfileFor(typeHint, platform string) SiteProfile {
 	key := canonical(firstNonEmpty(typeHint, platform))
 	if profile, ok := siteProfiles[key]; ok {
 		return profile
 	}
-	// Known OpenAI-compatible relay brands with no explicit entry keep the
-	// New-API family defaults.
+	// OpenAI protocol labels support model discovery, not site account APIs.
 	if key == "openai-compatible" || key == "openai" || key == "openaicompat" {
-		return SiteProfile{Family: FamilyNewAPI}
+		return SiteProfile{Family: FamilyUnsupported}
 	}
 	return siteProfiles["unknown"]
 }

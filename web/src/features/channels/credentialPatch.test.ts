@@ -4,6 +4,7 @@ import {
   credentialShouldBeRemoved,
   type PatchableCredential,
 } from "./credentialPatch";
+import { userAuthFieldsFor } from "./helpers";
 
 const stored: PatchableCredential = {
   id: 5,
@@ -26,6 +27,11 @@ const unchanged = {
 };
 
 describe("credentialPatch", () => {
+  it("keeps both account credential fields available for Sub2API", () => {
+    expect(userAuthFieldsFor("sub2api")).toBe("both");
+    expect(userAuthFieldsFor("Sub2API")).toBe("both");
+  });
+
   it("sends nothing when the operator changed nothing", () => {
     expect(credentialPatch(unchanged)).toEqual({});
   });

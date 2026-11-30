@@ -16,13 +16,14 @@ export const TYPE_GROUPS = ["core", "relay", "other"];
 
 /**
  * Which user-account credential fields a channel type can make use of.
- * "both" = 用户 Access Token + 用户 Cookie (New-API-family account surfaces),
+ * "both" = 用户 Access Token + 用户 Cookie (New-API-family 与 Sub2API 凭据),
  * "cookie" = cookie-only (generic external check-in sites), "none" = the type
  * has no user-account system (plain OpenAI-compatible relays, official
  * provider APIs, unsupported families) — the fields would be dead weight.
  */
 export type UserAuthFields = "both" | "cookie" | "none";
 
+const TOKEN_AND_COOKIE_USER_AUTH_TYPES = new Set(["sub2api"]);
 const COOKIE_ONLY_USER_AUTH_TYPES = new Set(["external-checkin"]);
 
 /** Type ids the picker offers by name. Anything else is hand-typed. */
@@ -75,6 +76,7 @@ const NO_USER_AUTH_TYPES = new Set([
 export function userAuthFieldsFor(typeHint: string): UserAuthFields {
   const key = (typeHint || "").trim().toLowerCase();
   if (!key) return "both";
+  if (TOKEN_AND_COOKIE_USER_AUTH_TYPES.has(key)) return "both";
   if (COOKIE_ONLY_USER_AUTH_TYPES.has(key)) return "cookie";
   if (NO_USER_AUTH_TYPES.has(key)) return "none";
   // New-API-family brands and unknown/custom brands: the backend defaults
@@ -133,14 +135,12 @@ export function capabilityFlags(overview: ChannelOverview) {
   const hasAPIKey = Boolean(overview.has_api_key);
   const modelsReady = overview.model_count > 0;
   const checkinScheduled = Boolean(overview.checkin_enabled);
-  // Site-family capabilities (AAH-derived profile): sub2api/aihubmix/
-  // sharedchat do not support check-in; unsupported families have no
-  // account APIs at all.
+  // Site-family capabilities gate account management and check-in independently.
   const checkinSupported = Boolean(overview.checkin_supported);
   const accountSupported = Boolean(overview.account_supported);
-  // New-API family check-in needs user token + numeric user id (may be filled on first run).
-  const checkinReady = hasUser && hasPlatformUserID && checkinSupported;
-  const checkinNeedsUserID = hasUser && !hasPlatformUserID && checkinSupported;
+  const requiresUserID = overview.checkin_needs_user_id ?? checkinSupported;
+  const checkinReady = hasUser && (!requiresUserID || hasPlatformUserID) && checkinSupported;
+  const checkinNeedsUserID = hasUser && !hasPlatformUserID && requiresUserID;
   return {
     hasUser,
     hasPlatformUserID,
