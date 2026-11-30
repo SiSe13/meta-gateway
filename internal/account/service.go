@@ -1907,15 +1907,6 @@ func accountAuthMode(mode string, hasSecret, hasCookie bool) adapters.AuthMode {
 	return adapters.AuthCookie
 }
 
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return value
-		}
-	}
-	return ""
-}
-
 func unavailable(category string) error {
 	return &Error{Kind: ErrorUnavailable, Category: category}
 }
