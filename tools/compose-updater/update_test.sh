@@ -26,14 +26,20 @@ fail() {
 echo 0 >"$WORK/up_exit"
 echo 'sise13/meta-gateway:latest' >"$WORK/running_image"
 echo 'sise13/meta-gateway:latest' >"$WORK/config_image"
+HOST_PROJECT='/srv/meta gateway'
+printf '%s\n' "$HOST_PROJECT" >"$WORK/host_project"
 cat >"$BIN/docker" <<EOF
 #!/bin/sh
 echo "docker \$*" >>"$CALLS"
 case "\$*" in
+  *".Mounts"*) cat "$WORK/host_project"; exit 0 ;;
   *"ps -q meta-gateway"*) echo "gateway-container"; exit 0 ;;
   *".Config.Image"*) cat "$WORK/running_image"; exit 0 ;;
   *"config --images"*) cat "$WORK/config_image"; exit 0 ;;
-  *"up -d"*) echo "recreating meta-gateway"; exit \$(cat "$WORK/up_exit") ;;
+  *"up -d"*)
+    printf '%s\n' "\${META_GATEWAY_UPDATER_HOST_PROJECT_DIR:-}" >"$WORK/applied_project"
+    echo "recreating meta-gateway"
+    exit \$(cat "$WORK/up_exit") ;;
   *"pull"*) echo "pulled image"; exit 0 ;;
 esac
 exit 0
@@ -77,6 +83,7 @@ grep -q '"target":"v4.0.0"' "$STATE/result.json" || fail "result lost the target
 # situation, so the fallback name is what the calls must carry.
 grep -q 'compose -p project pull meta-gateway' "$CALLS" || fail "compose pull was not run with the project pinned: $(cat "$CALLS")"
 grep -q 'compose -p project up -d --no-build --no-deps meta-gateway' "$CALLS" || fail "compose up was not run with the service scope: $(cat "$CALLS")"
+[ "$(cat "$WORK/applied_project")" = "$HOST_PROJECT" ] || fail "compose up did not resolve /data from the host project"
 
 # --- failure path -----------------------------------------------------------
 rm -f "$STATE/result.json"
@@ -107,4 +114,17 @@ for mismatch in running_image config_image; do
   echo 'sise13/meta-gateway:latest' >"$WORK/$mismatch"
 done
 
-echo "PASS: compose-updater contract (heartbeat, request/result, failure reporting, image source)"
+# 侧车找不到宿主机绑定目录时，不得让 Compose 用侧车路径启动新空库。
+rm -f "$STATE/result.json"
+: >"$CALLS"
+: >"$WORK/host_project"
+printf '{"target":"v4.0.3","requested_at":%s}\n' "$(date +%s)" >"$STATE/request.json.tmp"
+mv "$STATE/request.json.tmp" "$STATE/request.json"
+wait_for "$STATE/result.json" 30 || fail "no result.json after missing host bind source"
+grep -q '"exit_code":1' "$STATE/result.json" || fail "missing host bind source reported success"
+grep -q 'cannot resolve the host bind source' "$STATE/result.json" || fail "missing host bind source was not explained"
+if grep -Eq 'compose .* (pull|up) ' "$CALLS"; then
+  fail "missing host bind source invoked pull or up: $(cat "$CALLS")"
+fi
+
+echo "PASS: compose-updater contract (heartbeat, request/result, failure reporting, image source, host bind source)"

@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useLayoutEffect } from "react";
 import { useBeforeUnload, useLocation } from "react-router-dom";
 import { useI18n } from "../i18n";
 import { useConfirm } from "../components/ConfirmProvider";
@@ -81,7 +81,8 @@ export function useUnsavedChanges(dirty: boolean) {
   const confirm = useConfirm();
   const { pathname } = useLocation();
 
-  useEffect(() => {
+  // 导航可在提交后立即发生，布局 effect 让守卫及时看到最新的脏状态。
+  useLayoutEffect(() => {
     if (!dirty) return;
     const zone: DirtyZone = { pathname };
     dirtyZones.add(zone);

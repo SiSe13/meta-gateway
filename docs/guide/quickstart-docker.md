@@ -24,6 +24,8 @@ services:
 
 ```bash
 export MASTER_KEY=$(openssl rand -hex 16)   # 32 字符加密主密钥
+# 在 Linux 上首次部署时，先让容器用户可以写入绑定目录。
+sudo install -d -m 0700 -o 10001 -g 10001 ./data
 docker compose up -d
 ```
 
@@ -63,7 +65,8 @@ docker run -d --name meta-gateway \
 镜像以 UID/GID `10001` 运行，数据库与备份都在 `/data`。
 
 - 新建的**命名卷**会自动继承正确属主，无需干预。
-- 升级已有的 **bind mount 或旧卷**之前，先停服务，再把数据目录改成 UID/GID `10001` 可写，否则容器起不来。
+- 升级已有的 **bind mount 或旧卷**之前，先停服务，再确保数据目录对 UID/GID `10001` 可写，否则容器起不来。
+- 从原来的命名卷切换到仓库 Compose 文件的 `./data` 时，先备份并迁移数据，再启动。直接换挂载会让网关从空目录初始化，原卷里的配置不会自动迁移。
 
 ## 健康检查
 

@@ -81,6 +81,13 @@ compose() {
   docker compose -p "$PROJECT_NAME" "$@"
 }
 
+# 将侧车里可读的工程目录映射回 Docker 守护进程所用的宿主机路径。
+resolve_host_project_dir() {
+  docker inspect "$(hostname)" \
+    --format '{{range .Mounts}}{{if and (eq .Type "bind") (eq .Destination "'"$PROJECT_DIR"'")}}{{.Source}}{{end}}{{end}}' \
+    2>>"$LOG"
+}
+
 # atomic_write <path> <content> — a reader must never see a half-written file.
 atomic_write() {
   _tmp="$1.$$"
@@ -127,20 +134,28 @@ run_update() {
 
   _pull="failed"
   _up="failed"
-  if validate_image_source; then
-    if (cd "$PROJECT_DIR" && compose pull "$SERVICE" >>"$LOG" 2>&1); then
-      _pull="ok"
-    else
-      log "docker compose pull failed"
-    fi
-
-    if [ "$_pull" = "ok" ] && (cd "$PROJECT_DIR" && compose up -d --no-build --no-deps "$SERVICE" >>"$LOG" 2>&1); then
-      _up="ok"
-    else
-      log "docker compose up skipped or failed"
-    fi
+  _host_project_dir=$(resolve_host_project_dir) || _host_project_dir=""
+  if [ -z "$_host_project_dir" ]; then
+    # 无法确认 /data 的实际来源时，不能让 Compose 在宿主机上创建空库。
+    log "update refused: cannot resolve the host bind source for $PROJECT_DIR"
   else
-    log "update refused: deployment image is not from $EXPECTED_IMAGE_REPOSITORY"
+    META_GATEWAY_UPDATER_HOST_PROJECT_DIR="$_host_project_dir"
+    export META_GATEWAY_UPDATER_HOST_PROJECT_DIR
+    if validate_image_source; then
+      if (cd "$PROJECT_DIR" && compose pull "$SERVICE" >>"$LOG" 2>&1); then
+        _pull="ok"
+      else
+        log "docker compose pull failed"
+      fi
+
+      if [ "$_pull" = "ok" ] && (cd "$PROJECT_DIR" && compose up -d --no-build --no-deps "$SERVICE" >>"$LOG" 2>&1); then
+        _up="ok"
+      else
+        log "docker compose up skipped or failed"
+      fi
+    else
+      log "update refused: deployment image is not from $EXPECTED_IMAGE_REPOSITORY"
+    fi
   fi
 
   _exit=1

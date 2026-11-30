@@ -174,7 +174,8 @@ services:
       ROUTING_CONCURRENCY_LIMIT: "${ROUTING_CONCURRENCY_LIMIT:-64}"
       WEBDAV_UPLOAD_ENABLED: "${WEBDAV_UPLOAD_ENABLED:-false}"
     volumes:
-      - ./data:/data
+      # 宿主机直接运行时用 ./data；侧车更新时传入 Docker 守护进程看到的工程路径。
+      - ${META_GATEWAY_UPDATER_HOST_PROJECT_DIR:-.}/data:/data
       # 一键更新的状态卷：与 compose-updater 共享。网关只写 request.json、读
       # result.json；套接字在侧车那边，不在网关。
       - meta-gateway-update:/update
@@ -226,9 +227,8 @@ services:
   #      当成一个叫 work 的新项目：新网络、**新建的空数据卷**、第二个网关容器。2026-10-07
   #      生产实测撞上，只因真容器占着 4100 才没起来——端口空着的时候操作员会得到一个
   #      空库网关，看起来就是「更新把我的配置全清了」。
-  #   2. 相对宿主路径（`./certs:/certs` 这类）在侧车里会解析成 /work/…，而守护进程按
-  #      宿主机解释——那是个宿主机上不存在的路径。要加这类挂载，就把本服务也改成挂到与
-  #      宿主机相同的绝对路径，并同步改 PROJECT_DIR 与 entrypoint。
+  #   2. 相对挂载路径会在侧车里解析为 /work/…，Docker 守护进程却按宿主机解释。
+  #      /data 通过侧车查询到的宿主机项目路径还原；新增相对挂载时也要处理路径转换。
   compose-updater:
     image: docker:27-cli
     container_name: meta-gateway-compose-updater
