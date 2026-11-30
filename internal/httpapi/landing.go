@@ -334,8 +334,9 @@ const landingPageHTML = `<!doctype html>
 `
 
 // handleLanding 将根路径导向控制台，与本地开发首页保持一致。
-func handleLanding(w http.ResponseWriter, request *http.Request) {
-	http.Redirect(w, request, "/console", http.StatusTemporaryRedirect)
+func handleLanding(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Location", "/console")
+	w.WriteHeader(http.StatusTemporaryRedirect)
 }
 
 // handleRobots 限制 API 抓取；控制台允许抓取以便读取其 noindex 标记。

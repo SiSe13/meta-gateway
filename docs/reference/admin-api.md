@@ -259,7 +259,7 @@
 
 | 方法 | 路径 | handler |
 | --- | --- | --- |
-| `Get` | `/admin/landing` | — |
+| `Get` | `/admin/landing` | handleLanding |
 
 ## /admin/metrics · 1 条
 

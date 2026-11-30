@@ -136,11 +136,11 @@ func TestJSONCheckinNormalizationAndErrors(t *testing.T) {
 
 func TestJSONCheckinExplainsForbiddenResponsesWithoutLeakingBody(t *testing.T) {
 	tests := []struct {
-		name       string
+		name        string
 		contentType string
-		headers    map[string]string
-		body       string
-		want       string
+		headers     map[string]string
+		body        string
+		want        string
 	}{
 		{
 			name:        "cloudflare html challenge",

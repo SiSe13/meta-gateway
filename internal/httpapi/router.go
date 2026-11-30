@@ -247,6 +247,7 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 	r.Get("/", handleLanding)
 	r.Head("/", handleLanding)
 	r.Get("/landing", handleLanding)
+	r.Head("/landing", handleLanding)
 	r.Get("/robots.txt", handleRobots)
 	r.Head("/robots.txt", handleRobots)
 	r.Get("/sitemap.xml", handleSitemap)

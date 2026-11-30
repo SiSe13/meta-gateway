@@ -391,17 +391,17 @@ type ChannelOverview struct {
 	SitePlatform string  `json:"site_platform,omitempty"`
 	// CheckinSupported / AccountSupported come from the site family profile
 	// (AAH-derived capability table), filled by the admin API layer.
-	CheckinSupported  bool   `json:"checkin_supported"`
+	CheckinSupported   bool   `json:"checkin_supported"`
 	CheckinNeedsUserID bool   `json:"checkin_needs_user_id"`
-	AccountSupported  bool   `json:"account_supported"`
-	CredentialKind    string `json:"credential_kind,omitempty"`
-	CheckinEnabled    bool   `json:"checkin_enabled"`
-	HasUserCredential bool   `json:"has_user_credential"`
-	HasPlatformUserID bool   `json:"has_platform_user_id"`
-	HasAPIKey         bool   `json:"has_api_key"`
-	SiteUsable        bool   `json:"site_usable"`
-	CredentialUsable  bool   `json:"credential_usable"`
-	ModelCount        int    `json:"model_count"`
+	AccountSupported   bool   `json:"account_supported"`
+	CredentialKind     string `json:"credential_kind,omitempty"`
+	CheckinEnabled     bool   `json:"checkin_enabled"`
+	HasUserCredential  bool   `json:"has_user_credential"`
+	HasPlatformUserID  bool   `json:"has_platform_user_id"`
+	HasAPIKey          bool   `json:"has_api_key"`
+	SiteUsable         bool   `json:"site_usable"`
+	CredentialUsable   bool   `json:"credential_usable"`
+	ModelCount         int    `json:"model_count"`
 	// DiscoveredModelCount is how many models the last sync found on the
 	// upstream (available rows in discovered_models) — the full candidate
 	// list, of which ModelCount (adopted into routing) is the subset.
