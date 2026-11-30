@@ -174,7 +174,7 @@ services:
       ROUTING_CONCURRENCY_LIMIT: "${ROUTING_CONCURRENCY_LIMIT:-64}"
       WEBDAV_UPLOAD_ENABLED: "${WEBDAV_UPLOAD_ENABLED:-false}"
     volumes:
-      - meta-gateway-data:/data
+      - ./data:/data
       # 一键更新的状态卷：与 compose-updater 共享。网关只写 request.json、读
       # result.json；套接字在侧车那边，不在网关。
       - meta-gateway-update:/update
@@ -247,5 +247,4 @@ services:
     restart: unless-stopped
 
 volumes:
-  meta-gateway-data:
   meta-gateway-update:
