@@ -174,13 +174,57 @@ func (s *SiteStore) Update(site *domain.Site) error {
 }
 
 func (s *SiteStore) Delete(id int64) error {
-	// Channels cascade from sites (ON DELETE CASCADE).
-	// Empty routes without remaining members are cleaned to avoid ghost models.
+	// 站点与渠道的部分历史表没有外键，必须在级联删除渠道前主动清理。
 	tx, err := s.db.Begin()
 	if err != nil {
 		return fmt.Errorf("site delete begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	// 清理通过渠道归属的记录；site_id=0 的全局规则与其他站点数据保留。
+	channelRecords := []struct {
+		table string
+		query string
+		args  []any
+	}{
+		{"proxy_logs", `DELETE FROM proxy_logs WHERE channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id}},
+		{"usage_records", `DELETE FROM usage_records WHERE channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id}},
+		{"balance_history", `DELETE FROM balance_history WHERE channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id}},
+		{"channel_health_history", `DELETE FROM channel_health_history WHERE channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id}},
+		{"channel_model_blocks", `DELETE FROM channel_model_blocks WHERE channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id}},
+		{"probe_results", `DELETE FROM probe_results WHERE channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id}},
+		{"model_health", `DELETE FROM model_health WHERE channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id}},
+		{"finance_snapshots", `DELETE FROM finance_snapshots WHERE channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id}},
+		{"error_passthrough_rules", `DELETE FROM error_passthrough_rules WHERE channel_id != 0 AND channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id}},
+		{"decision_snapshots", `DELETE FROM decision_snapshots WHERE selected_channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id}},
+		{"route_request_outcomes", `DELETE FROM route_request_outcomes WHERE channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id}},
+		{"keepalive_events", `DELETE FROM keepalive_events WHERE site_id = ? OR channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id, id}},
+	}
+	for _, record := range channelRecords {
+		if _, err := tx.Exec(record.query, record.args...); err != nil {
+			return fmt.Errorf("site delete %s: %w", record.table, err)
+		}
+	}
+
+	// 这些表只保存 site_id / run_id 普通列，不会随站点外键自动删除。
+	siteRecords := []struct {
+		table string
+		query string
+		args  []any
+	}{
+		{"site_probe_samples", `DELETE FROM site_probe_samples WHERE site_id = ? OR run_id IN (SELECT id FROM site_probe_runs WHERE site_id = ?)`, []any{id, id}},
+		{"site_probe_runs", `DELETE FROM site_probe_runs WHERE site_id = ?`, []any{id}},
+		{"site_probe_heartbeats", `DELETE FROM site_probe_heartbeats WHERE site_id = ?`, []any{id}},
+		{"site_announcements", `DELETE FROM site_announcements WHERE site_id = ?`, []any{id}},
+		{"price_quotes", `DELETE FROM price_quotes WHERE site_id = ?
+			AND id NOT IN (SELECT COALESCE(json_extract(payload, '$.quote_id'), 0) FROM billing_rules)`, []any{id}},
+	}
+	for _, record := range siteRecords {
+		if _, err := tx.Exec(record.query, record.args...); err != nil {
+			return fmt.Errorf("site delete %s: %w", record.table, err)
+		}
+	}
+
 	if _, err := tx.Exec(`DELETE FROM sites WHERE id = ?`, id); err != nil {
 		return fmt.Errorf("site delete: %w", err)
 	}
