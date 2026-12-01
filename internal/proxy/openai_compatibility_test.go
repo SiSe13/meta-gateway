@@ -121,6 +121,9 @@ func TestOpenAICompatibleHTTPFailover(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				seen := make(chan string, 8)
 				errorBody := `{"error":{"message":"upstream unavailable","type":"compatibility_fixture"}}`
+				if status == http.StatusServiceUnavailable {
+					errorBody = `{"error":{"message":"upstream overloaded","type":"overloaded_error"}}`
+				}
 				primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					checkCompatibilityRequest(t, r, compatibilityToolRequest, "secret")
 					seen <- "primary"

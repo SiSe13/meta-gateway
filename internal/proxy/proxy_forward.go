@@ -217,16 +217,31 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 	// a native /v1/responses, the client needs this reason instead of the
 	// upstream's "404 page not found".
 	var responsesRefusal error
-	retrySafe := retrySafeRequest(req)
+	finalizeResponsesRefusal := func(result *relay.Result) *relay.Result {
+		if responsesRefusal == nil || result == nil || result.Err != nil ||
+			(result.StatusCode != http.StatusNotFound && result.StatusCode != http.StatusMethodNotAllowed) {
+			return result
+		}
+		if result.Body != nil {
+			_ = result.Body.Close()
+		}
+		return preserve(&relay.Result{
+			StatusCode: adapterErrorStatus(responsesRefusal, http.StatusNotImplemented),
+			LatencyMs:  result.LatencyMs,
+			Err:        responsesRefusal,
+		})
+	}
+	var requestRisk replayRisk
+	var retrySafe bool
+	var imagesReplayOnReject bool
+	var imagesReplayAmbiguous bool
+	var imagesReplayUncertain bool
 	// The opt-in escape hatch for image mutations: images are the one family
 	// the retry matrix never re-opens (an idempotency header cannot de-duplicate
 	// a generation across keys or channels), so an operator who accepts that risk
 	// can turn the walk back on. It is still not a blank cheque — the per-answer
 	// gate below re-checks every failure and only continues when the upstream
 	// provably rejected the request before generating anything.
-	imagesReplayOnReject := !retrySafe && !pinnedUpstream(req) && s.imagesFailoverEnabled.Load() && imageMutation(req)
-	imagesReplayAmbiguous := imagesReplayOnReject && s.imagesFailoverIncludeAmbiguous.Load()
-	imagesReplayUncertain := imagesReplayOnReject && s.imagesFailoverIncludeUncertain.Load()
 	// Route-level retry overrides tune the round counts (retry_times /
 	// channel_retry_times) but cannot re-enable cross-channel failover when
 	// the process default is off, bypass an admin channel pin, or skip the
@@ -258,8 +273,6 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 	var channelRetryOverride *int
 	canTryNextChannel := true
 	for attempt := 0; attempt <= maxAttempts && canTryNextChannel; attempt++ {
-		// 每次重新判断：一个通道明确拒绝解码，不代表下个通道超时也可以重发。
-		canTryNextChannel = retrySafe || imagesReplayOnReject
 		// refreshed tracks whether a 401 triggered a credential refresh for
 		// this request; a successful replay is logged as refresh_retry.
 		refreshed := false
@@ -293,6 +306,14 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 				}
 			}
 		}
+		requestRisk = replayRiskForRequest(req)
+		retrySafe = retrySafeRequest(req) && requestRisk != accountRequest
+		imagesReplayOnReject = !retrySafe && !pinnedUpstream(req) && s.imagesFailoverEnabled.Load() && imageMutation(req)
+		imagesReplayAmbiguous = imagesReplayOnReject && s.imagesFailoverIncludeAmbiguous.Load()
+		imagesReplayUncertain = imagesReplayOnReject && s.imagesFailoverIncludeUncertain.Load()
+		// 工具请求先进入一次故障转移候选；本轮实际响应只有在明确拒绝时
+		// 才会保留下一渠道资格。
+		canTryNextChannel = retrySafe || imagesReplayOnReject || requestRisk == toolRequest
 		if !req.TeamAccess.AllowsModel(req.Model) {
 			return &relay.Result{StatusCode: http.StatusForbidden, Err: errors.New("model not authorized")}, nil
 		}
@@ -303,7 +324,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 		// Persist a decision snapshot for audit: the full explanation
 		// (candidates, scores, reasons, sticky/stable-first state) survives
 		// even when the request later fails or the UI is long gone.
-		s.insertDecisionSnapshot(req, decision, attempt+1)
+		snapshotID := s.insertDecisionSnapshot(req, decision, attempt+1)
 		if err != nil {
 			if last != nil {
 				return last, lastMeta
@@ -322,6 +343,12 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 			channelRetryOverride = decision.ChannelRetryTimesOverride
 		}
 		candidate := decision.Selected
+		var replayDecisions []ReplayDecision
+		finishReplayAudit := func() {
+			if len(replayDecisions) > 0 {
+				s.updateDecisionSnapshotReplay(req, decision, snapshotID, replayDecisions)
+			}
+		}
 		req.RouteID = decision.RouteID
 		if pinnedUpstream(req) {
 			pinned, ok := pickPreferred(decision, req.PreferChannelID, req.PreferMemberID)
@@ -435,10 +462,27 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 		// rejection comes back already recorded, so it is simply returned.
 		plan, rejected := s.prepareAttempt(ctx, &req, candidate, effectiveModel, mappingJSON, requestBody, attempt+1)
 		if rejected != nil {
+			replayDecision := newReplayDecision(requestRisk, rejected, false)
+			replayDecision.Stage = "local_rejection"
+			replayDecision.ErrorClass = adapterErrorCategory(rejected.Err)
+			replayDecision.ReasonCode = "local_prepare_rejection"
+			replayDecisions = append(replayDecisions, replayDecision)
+			finishReplayAudit()
 			return rejected, meta
 		}
 		adapter, channelMap, effectivePath := plan.adapter, plan.channelMap, plan.effectivePath
 		upstreamURL, requestBody, requestSource := plan.upstreamURL, plan.requestBody, plan.requestSource
+		// Channel maps and the request hook run after requestSource is built.
+		// Classify the body that will actually go over the wire so those rewrites
+		// cannot turn an ordinary request into a replayable tool/account request.
+		attemptRisk := stricterReplayRisk(requestRisk, requestReplayRisk(req.OpenAIPath, requestBody))
+		if !isWriteMethod(req.Method) {
+			attemptRisk = ordinaryRequest
+		}
+		if attemptRisk == accountRequest {
+			retrySafe = false
+			canTryNextChannel = false
+		}
 		hookHeaders := plan.hookHeaders
 		upstreamStream, aggregateUpstreamStream, synthesizeClientStream := plan.upstreamStream, plan.aggregateUpstreamStream, plan.synthesizeClientStream
 		registryTranslation, responsesPassthroughFallback := plan.protocol.translation, plan.protocol.nativeFallback
@@ -453,6 +497,12 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 			result = &relay.Result{Err: ErrCredential}
 			category = "no_credential"
 			retryable = true
+			replayDecision := newReplayDecision(attemptRisk, result, false)
+			replayDecision.Stage = "local_rejection"
+			replayDecision.ErrorClass = category
+			replayDecision.ReasonCode = "no_credential"
+			replayDecisions = append(replayDecisions, replayDecision)
+			finishReplayAudit()
 			s.recordAttempt(req, candidate, attempt+1, result, category, "", 0)
 			// Health bookkeeping keys on the name the upstream actually saw
 			// (req.UpstreamModel), not the client-facing alias: an alias route
@@ -476,6 +526,8 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 		// is not on the image whitelist would otherwise cool the member down and
 		// move on).
 		stopWalk := false
+		errorRulePassthrough := false
+		errorRuleName := ""
 
 	restartKeyPool:
 		// No key has been re-sent yet in this channel attempt: the same-key counter
@@ -488,10 +540,11 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 		// credential refresh replaces the pool before jumping back here. The
 		// image opt-in lifts the cap here; the per-answer gate below keeps the
 		// ambiguous failures single-shot.
-		if !retrySafe && !imagesReplayOnReject && len(apiKeys) > 1 {
+		if !retrySafe && !imagesReplayOnReject && attemptRisk != toolRequest && len(apiKeys) > 1 {
 			apiKeys = apiKeys[:1]
 		}
 		for keyIndex, apiKey := range apiKeys {
+			toolKeyFailover := false
 			keyRetries := int(s.channelRetryTimes.Load())
 			if channelRetryOverride != nil {
 				keyRetries = clampInt(*channelRetryOverride, 0, 5)
@@ -507,10 +560,13 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 			// key or channel to walk to. Without this the tier would be a no-op
 			// there. The budget is the same same-key budget ordinary requests get
 			// (CHANNEL_RETRY_TIMES, or the route's override).
-			if !retrySafe && !imagesReplayAmbiguous && !imagesReplayUncertain {
+			if attemptRisk == toolRequest || (!retrySafe && !imagesReplayAmbiguous && !imagesReplayUncertain) {
 				keyRetries = 0
 			}
 			for keyAttempt := 0; ; keyAttempt++ {
+				// Monitor rules describe the final response for this channel
+				// attempt. A retry may produce a different response and rule match.
+				monitorSkipped = false
 				// What the log will say about this attempt: the first send on this key
 				// is 0, the CHANNEL_RETRY_TIMES re-sends are 1, 2, … A 200 with a
 				// non-zero value is a request the re-send budget rescued; a log full of
@@ -565,6 +621,19 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 				if proxyURL := strings.TrimSpace(candidate.Channel.ProxyURL); proxyURL != "" {
 					fwdCtx = outbound.WithChannelProxy(fwdCtx, proxyURL)
 				}
+				sendUpstream := func(path, targetURL string, body []byte) *relay.Result {
+					sendRisk := stricterReplayRisk(attemptRisk, requestReplayRisk(path, body))
+					if !isWriteMethod(req.Method) {
+						sendRisk = ordinaryRequest
+					}
+					sendCtx := fwdCtx
+					if isWriteMethod(req.Method) && (!retrySafe || sendRisk != ordinaryRequest) {
+						sendCtx = relay.WithSingleSend(sendCtx)
+					}
+					sent := s.upstreamFor(req.OpenAIPath).ForwardWithHeaders(sendCtx, req.Method, targetURL, headers, body)
+					replayDecisions = append(replayDecisions, newReplayDecision(sendRisk, sent, false))
+					return sent
+				}
 				// Responses passthrough fallback: an OpenAI-compatible channel that
 				// lacks a native /v1/responses surface answers 404/405 (endpoint
 				// missing). Replay ONCE with the request pivoted to chat/completions;
@@ -581,14 +650,38 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 				if responsesPassthroughFallback && !responsesFallbackTried && s.nativeResponsesUnsupported(candidate.Channel.ID) {
 					nativeAttempted = false
 					result = &relay.Result{StatusCode: http.StatusNotFound}
+					knownMiss := newReplayDecision(attemptRisk, result, false)
+					knownMiss.Stage = "known_endpoint_miss"
+					knownMiss.ErrorClass = "responses_endpoint_unavailable"
+					knownMiss.AllowSameKeyRetry = true
+					knownMiss.ReasonCode = "cached_native_responses_miss"
+					replayDecisions = append(replayDecisions, knownMiss)
 				} else {
-					result = s.upstreamFor(req.OpenAIPath).ForwardWithHeaders(fwdCtx, req.Method, upstreamURL, headers, requestBody)
+					result = sendUpstream(req.OpenAIPath, upstreamURL, requestBody)
 				}
-				if responsesPassthroughFallback && !responsesRepairTried {
-					if repaired, ok := s.repairResponsesFunctionOutputs(req, requestBody, candidate.Channel.ID, result); ok {
-						responsesRepairTried = true
-						requestBody = repaired
-						result = s.upstreamFor(req.OpenAIPath).ForwardWithHeaders(fwdCtx, req.Method, upstreamURL, headers, requestBody)
+				if req.OpenAIPath == "responses" && !responsesRepairTried &&
+					attemptRisk != accountRequest && isMissingResponsesCallIDRejection(result) {
+					terminalErrorRule := false
+					if result.Err == nil && result.StatusCode >= 400 && result.StatusCode < 500 {
+						errorText := modelNotFoundText(result)
+						rule, matchErr := s.db.ErrorRule.MatchErrorRule(result.StatusCode, errorText, req.Model, candidate.Channel.ID)
+						terminalErrorRule = matchErr == nil && rule != nil &&
+							(rule.Action == store.ErrorRulePassthrough || rule.Action == store.ErrorRuleRewrite)
+					}
+					if !terminalErrorRule {
+						if repaired, ok := repairResponsesFunctionOutputs(requestBody); ok {
+							responsesRepairTried = true
+							if len(replayDecisions) > 0 {
+								refusal := &replayDecisions[len(replayDecisions)-1]
+								refusal.AllowSameKeyRetry = true
+								refusal.ReasonCode = "codex_page_context_repair"
+							}
+							if result.Body != nil {
+								_ = result.Body.Close()
+							}
+							requestBody = repaired
+							result = sendUpstream(req.OpenAIPath, upstreamURL, requestBody)
+						}
 					}
 				}
 				if responsesPassthroughFallback && !responsesFallbackTried {
@@ -628,9 +721,14 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 						translated = injectSystemPrompt(translated, prompt)
 					}
 					chatURL, urlErr := s.resolveUpstreamURL(candidate.Channel, "chat/completions", adapter, effectiveModel)
-					if translateErr == nil && urlErr == nil {
+					if translateErr == nil && urlErr == nil && attemptRisk != accountRequest {
 						fallbackTranslation, fallbackOK := s.registry.Translations.Lookup("responses", "openai")
 						if fallbackOK && fallbackTranslation.Response != nil {
+							if len(replayDecisions) > 0 {
+								lastDecision := &replayDecisions[len(replayDecisions)-1]
+								lastDecision.AllowSameKeyRetry = true
+								lastDecision.ReasonCode = "responses_protocol_fallback"
+							}
 							if result.Body != nil {
 								_ = result.Body.Close()
 							}
@@ -642,7 +740,11 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 							upstreamURL, requestBody = chatURL, translated
 							req.UpstreamURLActual = adapters.SafeURL(upstreamURL)
 							responsesDroppedTools = strings.Join(droppedTools, ",")
-							result = s.upstreamFor(req.OpenAIPath).ForwardWithHeaders(fwdCtx, req.Method, upstreamURL, headers, requestBody)
+							result = sendUpstream("chat/completions", upstreamURL, requestBody)
+							// 后续跨渠道判断必须依据这次 Chat 请求的结果，不能沿用
+							// 最初的 Responses 输入拒绝。
+							responsesInputMismatch = s.responsesInputFallback(req, candidate.Channel.ID, result) ||
+								responsesFallbackRejection(result)
 						} else {
 							log.Printf("proxy: responses fallback translation missing (request_id=%s)", req.RequestID)
 						}
@@ -731,6 +833,28 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 					attemptCancel = nil
 				}
 				category, retryable = classifyForChannel(result, domain.ParseRetryConfig(candidate.Channel.RetryConfig))
+				// Match passthrough rules before credential refresh, same-key retry,
+				// key rotation, or channel failover can replay this request.
+				// Ignore-monitor keeps the retry policy and only suppresses health
+				// bookkeeping for this response.
+				if result.Err == nil && result.StatusCode >= 400 && result.StatusCode < 500 {
+					errorText := modelNotFoundText(result)
+					rule, matchErr := s.db.ErrorRule.MatchErrorRule(result.StatusCode, errorText, req.Model, candidate.Channel.ID)
+					if matchErr == nil && rule != nil {
+						switch rule.Action {
+						case store.ErrorRulePassthrough, store.ErrorRuleRewrite:
+							if rule.Action == store.ErrorRuleRewrite && rule.RewriteTo >= 100 && rule.RewriteTo <= 599 {
+								result.StatusCode = rule.RewriteTo
+							}
+							category = "error_rule_" + rule.Action
+							errorRulePassthrough = true
+							errorRuleName = rule.Name
+						case store.ErrorRuleIgnoreMonitor:
+							monitorSkipped = true
+							log.Printf("proxy: error rule %q ignore-monitor status=%d model=%s channel=%d (request_id=%s)", rule.Name, result.StatusCode, req.Model, candidate.Channel.ID, req.RequestID)
+						}
+					}
+				}
 				// A successful Responses→chat fallback retry carries its own
 				// category so logs show the protocol pivot instead of a plain 200.
 				if responsesFallbackCategory != "" && result != nil && result.Err == nil &&
@@ -752,7 +876,8 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 				// re-established through the check-in machinery exactly once per
 				// request, then the request is replayed from the first key in the
 				// refreshed pool. A successful replay is logged as refresh_retry.
-				if retrySafe && !refreshed && !localAdapterFailure && result.Err == nil && result.StatusCode == http.StatusUnauthorized && s.credentialRefresher != nil {
+				if retrySafe && !errorRulePassthrough && !refreshed && !localAdapterFailure &&
+					result.Err == nil && result.StatusCode == http.StatusUnauthorized && s.credentialRefresher != nil {
 					if s.refreshCredentialAndReplay(ctx, &candidate, &apiKeys, effectiveModel) {
 						if result.Body != nil {
 							_ = result.Body.Close()
@@ -787,14 +912,84 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 					stopWalk = true
 					retryable = false
 				}
+				imageReplayStopReason := ""
+				if imageMutation(req) && !retrySafe &&
+					!(result.Err == nil && result.StatusCode >= 200 && result.StatusCode < 300) {
+					if !imagesReplayOnReject {
+						imageReplayStopReason = "image_failover_disabled"
+					} else if !imageFailureMayReplay(result, imagesReplayAmbiguous, imagesReplayUncertain) {
+						imageReplayStopReason = "image_failure_not_replayable"
+					}
+				}
+				responsesEndpointRejected := responsesPassthroughFallback && !responsesFallbackTried &&
+					result != nil && result.Err == nil &&
+					(result.StatusCode == http.StatusNotFound || result.StatusCode == http.StatusMethodNotAllowed)
+				replayStopReason := attemptRisk.stopReason(result, responsesInputMismatch || responsesEndpointRejected)
+				if replayStopReason != "" && !(result.Err == nil && result.StatusCode >= 200 && result.StatusCode < 300) {
+					stopWalk = true
+					retryable = false
+					category = "replay_stopped_" + replayStopReason
+				}
+				toolKeyFailover = attemptRisk == toolRequest && replayStopReason == "" &&
+					result.Err == nil && (result.StatusCode == http.StatusUnauthorized || result.StatusCode == http.StatusForbidden)
+				if attemptRisk == toolRequest && replayStopReason == "" && result.Err == nil &&
+					(result.StatusCode == http.StatusUnauthorized || result.StatusCode == http.StatusForbidden ||
+						result.StatusCode == http.StatusTooManyRequests || result.StatusCode == http.StatusServiceUnavailable ||
+						responsesInputMismatch || responsesEndpointRejected) {
+					canTryNextChannel = true
+				}
+				if len(replayDecisions) > 0 {
+					audit := &replayDecisions[len(replayDecisions)-1]
+					audit.ErrorClass = category
+					imageSameKeyAllowed := !imageMutation(req) || !imagesReplayOnReject || imagesReplayUncertain ||
+						(imagesReplayAmbiguous && result.Err == nil && result.StatusCode >= 500)
+					audit.AllowSameKeyRetry = replayStopReason == "" && imageSameKeyAllowed && retryable && keyAttempt < keyRetries &&
+						ctx.Err() == nil && !attemptDeadlineFired
+					audit.AllowKeyRotation = replayStopReason == "" && keyIndex+1 < len(apiKeys) &&
+						(retryable || toolKeyFailover)
+					audit.AllowCrossChannelFailover = replayStopReason == "" && canTryNextChannel &&
+						!pinnedUpstream(req) && attempt < maxAttempts &&
+						(retryable || result.Err == nil && result.StatusCode >= 400 && result.StatusCode < 500)
+					switch {
+					case replayStopReason != "":
+						audit.ReasonCode = replayStopReason
+					case imageReplayStopReason != "":
+						audit.ReasonCode = imageReplayStopReason
+					case attemptRisk == toolRequest && (toolKeyFailover || result.Err == nil &&
+						(result.StatusCode == http.StatusTooManyRequests || result.StatusCode == http.StatusServiceUnavailable ||
+							responsesInputMismatch || responsesEndpointRejected)):
+						audit.ReasonCode = "explicit_refusal"
+					case result.Err == nil && result.StatusCode >= 200 && result.StatusCode < 300:
+						audit.ReasonCode = "upstream_succeeded"
+					case audit.AllowSameKeyRetry:
+						audit.ReasonCode = "existing_retry_policy"
+					case audit.AllowKeyRotation:
+						audit.ReasonCode = "key_rotation_after_refusal"
+					case audit.AllowCrossChannelFailover:
+						audit.ReasonCode = "cross_channel_retry_allowed"
+					case retryable && keyAttempt >= keyRetries:
+						audit.ReasonCode = "same_key_retry_budget_exhausted"
+					default:
+						audit.ReasonCode = "retry_policy_terminal"
+					}
+					if errorRulePassthrough {
+						audit.AllowSameKeyRetry = false
+						audit.AllowKeyRotation = false
+						audit.AllowCrossChannelFailover = false
+						audit.ReasonCode = "error_rule_passthrough"
+					}
+				}
+				if errorRulePassthrough {
+					break
+				}
 				// The channel consecutive-failure counter is incremented exactly once
 				// per failed attempt (inside recordMemberFailure below); counting here
 				// too would over-count a multi-key pool (3 keys + member = 4) and
 				// trip auto-disable prematurely.
-				if result.Err == nil && !retryable {
+				if result.Err == nil && !retryable && !toolKeyFailover {
 					break
 				}
-				if !retryable {
+				if !retryable && !toolKeyFailover {
 					// Local adapter/configuration errors do not heal by re-sending;
 					// move to the next key (the channel-level branch decides failover).
 					break
@@ -836,10 +1031,11 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 			if refreshed && result.Err == nil && result.StatusCode >= 200 && result.StatusCode < 300 {
 				category = "refresh_retry"
 			}
-			if keyIndex == len(apiKeys)-1 || stopWalk || (result.Err == nil && !retryable) {
+			if keyIndex == len(apiKeys)-1 || stopWalk || errorRulePassthrough || (result.Err == nil && !retryable) ||
+				(attemptRisk == toolRequest && (retryable || toolKeyFailover) && keyIndex+1 < len(apiKeys)) {
 				s.recordAttempt(req, candidate, attempt+1, result, category, keyFingerprint(apiKey.Secret), apiKey.CredentialID)
 			}
-			if stopWalk || (result.Err == nil && !retryable) {
+			if stopWalk || errorRulePassthrough || (!retryable && !toolKeyFailover) {
 				break
 			}
 			if errors.Is(result.Err, context.Canceled) || errors.Is(result.Err, context.DeadlineExceeded) || ctx.Err() != nil {
@@ -853,7 +1049,13 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 		// release only after the complete channel attempt has been exhausted.
 		releaseAttempt()
 		if result == nil {
+			finishReplayAudit()
 			return &relay.Result{Err: ErrCredential}, meta
+		}
+		if errorRulePassthrough {
+			log.Printf("proxy: error rule %q passthrough status=%d model=%s channel=%d (request_id=%s)", errorRuleName, result.StatusCode, req.Model, candidate.Channel.ID, req.RequestID)
+			finishReplayAudit()
+			return result, meta
 		}
 
 		// Success is a 2xx upstream result. A 4xx client error is NOT success:
@@ -923,39 +1125,17 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 				}
 				result.Header.Set(UpstreamURLEchoHeader, req.UpstreamURLActual)
 			}
+			finishReplayAudit()
 			return result, meta
 		}
 		// A dead request context (client gone, request deadline) or our own
 		// per-attempt patience cap ends the walk. Transport-level timeouts with
 		// a still-waiting client were reclassified above and keep failing over.
 		if ctx.Err() != nil || errors.Is(result.Err, context.Canceled) || attemptDeadlineFired {
+			finishReplayAudit()
 			return result, meta
 		}
-		// Configurable error passthrough rules (error_passthrough_rules)
-		// override the default 4xx behavior for ALL 4xx responses — including
-		// retryable ones (429 rate limits are the classic case). Rules are
-		// read live on every request so edits apply instantly.
-		//   passthrough     → return the upstream error, no failover/cooldown
-		//   rewrite         → passthrough with a rewritten status code
-		//   ignore_monitor  → keep failover, skip breaker/cooldown/counters
 		if result.Err == nil && result.StatusCode >= 400 && result.StatusCode < 500 {
-			errorText := modelNotFoundText(result)
-			rule, mErr := s.db.ErrorRule.MatchErrorRule(result.StatusCode, errorText, req.Model, candidate.Channel.ID)
-			if mErr == nil && rule != nil {
-				switch rule.Action {
-				case store.ErrorRulePassthrough, store.ErrorRuleRewrite:
-					if rule.Action == store.ErrorRuleRewrite && rule.RewriteTo >= 100 && rule.RewriteTo <= 599 {
-						result.StatusCode = rule.RewriteTo
-					}
-					category = "error_rule_" + rule.Action
-					s.recordAttempt(req, candidate, attempt+1, result, category, "", 0)
-					log.Printf("proxy: error rule %q passthrough status=%d model=%s channel=%d (request_id=%s)", rule.Name, result.StatusCode, req.Model, candidate.Channel.ID, req.RequestID)
-					return result, meta
-				case store.ErrorRuleIgnoreMonitor:
-					monitorSkipped = true
-					log.Printf("proxy: error rule %q ignore-monitor status=%d model=%s channel=%d (request_id=%s)", rule.Name, result.StatusCode, req.Model, candidate.Channel.ID, req.RequestID)
-				}
-			}
 			if responsesInputMismatch && !retrySafe {
 				// 如果又发出了 Chat 请求，只能根据这次的结果决定是否可以换渠道。
 				switch result.StatusCode {
@@ -965,6 +1145,9 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 				case http.StatusTooManyRequests:
 					canTryNextChannel = true
 				}
+			}
+			if responsesFallbackTried && result.StatusCode == http.StatusTooManyRequests && attemptRisk != accountRequest {
+				canTryNextChannel = true
 			}
 		}
 		if retryable {
@@ -1000,7 +1183,8 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 				memberScopedFailure = true
 			}
 			if pinnedUpstream(req) {
-				return result, meta
+				finishReplayAudit()
+				return finalizeResponsesRefusal(result), meta
 			}
 		} else if !stopWalk && result.Err == nil && result.StatusCode >= 400 && result.StatusCode < 500 {
 			// A model_not_found / unknown-model response is permanent for this
@@ -1044,6 +1228,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 				}
 			}
 			if pinnedUpstream(req) {
+				finishReplayAudit()
 				return result, meta
 			}
 			goto nextCandidate
@@ -1051,10 +1236,12 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 			// Local adapter/configuration errors and non-4xx client errors are
 			// returned directly: the same adapter logic would fail identically
 			// on every channel, so failover cannot help.
-			return result, meta
+			finishReplayAudit()
+			return finalizeResponsesRefusal(result), meta
 		}
 
 	nextCandidate:
+		finishReplayAudit()
 		if memberScopedFailure {
 			excludedMembers[candidate.Member.ID] = struct{}{}
 			constraint.PreferChannel = candidate.Channel.ID
@@ -1081,14 +1268,8 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 		// the real reason is a capability the request needs. The routing decision
 		// above is untouched (the 404 still drove the walk); only the final
 		// message changes, and only when every channel said the same thing.
-		if responsesRefusal != nil && last.StatusCode == http.StatusNotFound {
-			if last.Body != nil {
-				_ = last.Body.Close()
-			}
-			return preserve(&relay.Result{
-				StatusCode: adapterErrorStatus(responsesRefusal, http.StatusNotImplemented),
-				Err:        responsesRefusal,
-			}), lastMeta
+		if finalized := finalizeResponsesRefusal(last); finalized != last {
+			return finalized, lastMeta
 		}
 		return last, lastMeta
 	}
@@ -1310,7 +1491,7 @@ func hasPathPrefix(path string, prefixes ...string) bool {
 // always replayable, so the retry matrix only ever reasons about these.
 func isWriteMethod(method string) bool {
 	switch strings.ToUpper(strings.TrimSpace(method)) {
-	case http.MethodPost, http.MethodPut, http.MethodPatch:
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
 		return true
 	}
 	return false

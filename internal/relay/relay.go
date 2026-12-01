@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/lan/meta-gateway/internal/usage"
@@ -57,11 +59,13 @@ func NewWithClient(client *http.Client) *Relay {
 
 // Result captures the outcome of a relayed request.
 type Result struct {
-	AttemptLogID int64
-	StatusCode   int
-	Body         io.ReadCloser
-	Header       http.Header
-	LatencyMs    int
+	// WrittenWithoutReply 仅表示本机完成写出；无法从中推断上游是否已执行。
+	WrittenWithoutReply bool
+	AttemptLogID        int64
+	StatusCode          int
+	Body                io.ReadCloser
+	Header              http.Header
+	LatencyMs           int
 	// FirstByteMs is the time from relay start to the first streamed byte
 	// (stream responses only; 0 when unknown). Populated by the proxy after
 	// its first-chunk peek.
@@ -70,6 +74,13 @@ type Result struct {
 	// MeteredUsage reads the original upstream usage before protocol/field
 	// conversion. It is transient and never changes the response sent onward.
 	MeteredUsage func() usage.Tokens
+}
+
+type singleSendKey struct{}
+
+// WithSingleSend 要求有副作用的请求只能由代理显式重发，保留发给上游的幂等键。
+func WithSingleSend(ctx context.Context) context.Context {
+	return context.WithValue(ctx, singleSendKey{}, true)
 }
 
 // ChatCompletions forwards a /v1/chat/completions request to the given upstream.
@@ -115,10 +126,34 @@ func (r *Relay) ForwardWithHeaders(ctx context.Context, method, upstreamURL stri
 		}
 	}
 
-	resp, err := r.client.Do(httpReq)
+	singleSend, _ := ctx.Value(singleSendKey{}).(bool)
+	client := r.client
+	if singleSend {
+		if httpReq.Body == nil || httpReq.Body == http.NoBody {
+			// 空 POST 也必须带一个不可回放的 Body，避免 Idempotency-Key
+			// 让 net/http 在复用连接失败时自动重发。
+			httpReq.Body = io.NopCloser(bytes.NewReader(nil))
+			httpReq.ContentLength = 0
+		}
+		httpReq.GetBody = nil // 禁止 Transport 或 307/308 重定向自行重放正文。
+		// 有副作用的请求不跟随重定向，否则 301/302 可能把请求改成 GET，
+		// 307/308 则会尝试把同一正文发送到另一个端点。
+		copy := *r.client
+		copy.CheckRedirect = func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}
+		client = &copy
+	}
+	var written atomic.Bool
+	trace := &httptrace.ClientTrace{WroteRequest: func(info httptrace.WroteRequestInfo) {
+		if info.Err == nil {
+			written.Store(true)
+		}
+	}}
+	resp, err := client.Do(httpReq.WithContext(httptrace.WithClientTrace(ctx, trace)))
 	latency := int(time.Since(start).Milliseconds())
 	if err != nil {
-		return &Result{LatencyMs: latency, Err: fmt.Errorf("relay: do: %w", err)}
+		return &Result{LatencyMs: latency, WrittenWithoutReply: written.Load(), Err: fmt.Errorf("relay: do: %w", err)}
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {

@@ -21,18 +21,36 @@ type DecisionSnapshot struct {
 	CreatedAt         time.Time       `json:"created_at"`
 }
 
-// InsertDecisionSnapshot stores one routing decision. payload must be the
-// serialized routing explanation; it is stored verbatim.
-func (s *DB) InsertDecisionSnapshot(requestID, model string, routeID, selectedChannelID int64, attempt int, payload []byte, at time.Time) error {
+// InsertDecisionSnapshot 写入一次选路决策，并返回该行的唯一 ID。
+func (s *DB) InsertDecisionSnapshot(requestID, model string, routeID, selectedChannelID int64, attempt int, payload []byte, at time.Time) (int64, error) {
 	if requestID == "" {
-		return nil
+		return 0, nil
 	}
-	_, err := s.Exec(
+	result, err := s.Exec(
 		`INSERT INTO decision_snapshots (request_id, model, route_id, selected_channel_id, attempt, payload, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		requestID, model, routeID, selectedChannelID, attempt, string(payload), at.UTC().Format(time.RFC3339Nano),
 	)
 	if err != nil {
-		return fmt.Errorf("decision snapshot insert: %w", err)
+		return 0, fmt.Errorf("decision snapshot insert: %w", err)
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		return 0, fmt.Errorf("decision snapshot insert id: %w", err)
+	}
+	return id, nil
+}
+
+// UpdateDecisionSnapshotPayload 补充指定选路记录的上游重试决策。
+func (s *DB) UpdateDecisionSnapshotPayload(snapshotID int64, payload []byte) error {
+	if snapshotID <= 0 || len(payload) == 0 {
+		return nil
+	}
+	_, err := s.Exec(
+		`UPDATE decision_snapshots SET payload = ? WHERE id = ?`,
+		string(payload), snapshotID,
+	)
+	if err != nil {
+		return fmt.Errorf("decision snapshot update: %w", err)
 	}
 	return nil
 }

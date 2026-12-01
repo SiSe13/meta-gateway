@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -38,6 +39,120 @@ func TestErrorBodyDeadlineAfterHeaders(t *testing.T) {
 	case <-disconnected:
 	case <-ctx.Done():
 		t.Fatal("upstream connection still held")
+	}
+}
+
+func TestWithSingleSendStopsRedirectReplay(t *testing.T) {
+	var redirected atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		redirected.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer target.Close()
+
+	for _, status := range []int{
+		http.StatusMovedPermanently,
+		http.StatusFound,
+		http.StatusTemporaryRedirect,
+		http.StatusPermanentRedirect,
+	} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			var original atomic.Int32
+			source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				original.Add(1)
+				w.Header().Set("Location", target.URL)
+				w.WriteHeader(status)
+			}))
+			defer source.Close()
+
+			ctx := relay.WithSingleSend(context.Background())
+			result := relay.NewWithClient(source.Client()).ForwardWithHeaders(
+				ctx,
+				http.MethodPost,
+				source.URL,
+				http.Header{"Idempotency-Key": []string{"caller-key"}},
+				[]byte(`{"operation":"mutate"}`),
+			)
+			if result.Err != nil || result.StatusCode != status {
+				t.Fatalf("result = %+v, want original redirect status %d", result, status)
+			}
+			if result.Body != nil {
+				_ = result.Body.Close()
+			}
+			if original.Load() != 1 || redirected.Load() != 0 {
+				t.Fatalf("original requests=%d redirected requests=%d, want 1 and 0", original.Load(), redirected.Load())
+			}
+		})
+	}
+}
+
+func TestSingleSendRecordsWrittenRequestWithoutReply(t *testing.T) {
+	requestRead := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		close(requestRead)
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err == nil {
+			_ = conn.Close()
+		}
+	}))
+	defer server.Close()
+
+	result := relay.NewWithClient(server.Client()).ForwardWithHeaders(
+		relay.WithSingleSend(context.Background()),
+		http.MethodPost,
+		server.URL,
+		http.Header{"Idempotency-Key": []string{"caller-key"}},
+		[]byte(`{"operation":"mutate"}`),
+	)
+	select {
+	case <-requestRead:
+	case <-time.After(2 * time.Second):
+		t.Fatal("upstream did not receive the request")
+	}
+	if result.Err == nil || !result.WrittenWithoutReply {
+		t.Fatalf("result = %+v, want a written request with no response", result)
+	}
+}
+
+func TestSingleSendDoesNotRetryEmptyIdempotentBodyOnReusedConnection(t *testing.T) {
+	var postRequests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		if postRequests.Add(1) == 1 {
+			conn, _, err := w.(http.Hijacker).Hijack()
+			if err == nil {
+				_ = conn.Close()
+			}
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	client := server.Client()
+	warmup, err := client.Get(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, warmup.Body)
+	_ = warmup.Body.Close()
+
+	result := relay.NewWithClient(client).ForwardWithHeaders(
+		relay.WithSingleSend(context.Background()),
+		http.MethodPost,
+		server.URL,
+		http.Header{"Idempotency-Key": []string{"caller-key"}},
+		nil,
+	)
+	if postRequests.Load() != 1 {
+		t.Fatalf("upstream received %d POST requests, want exactly one", postRequests.Load())
+	}
+	if result.Err == nil || !result.WrittenWithoutReply {
+		t.Fatalf("result = %+v, want one written request with no response", result)
 	}
 }
 

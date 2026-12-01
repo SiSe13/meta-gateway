@@ -23,23 +23,44 @@ import (
 //
 // round is 1-based and matches the proxy_logs row this selection produces, so
 // the log UI can show the decision behind EACH attempt.
-func (s *Service) insertDecisionSnapshot(req Request, decision routing.Decision, round int) {
-	snapshot := struct {
-		routing.Explanation
-		HookDecisions []HookDecision `json:"hook_decisions,omitempty"`
-	}{Explanation: decision.Explanation}
+func (s *Service) insertDecisionSnapshot(req Request, decision routing.Decision, round int) int64 {
+	snapshot := decisionSnapshotPayload{Explanation: decision.Explanation}
 	if len(req.HookDecisions) > 0 {
 		snapshot.HookDecisions = req.HookDecisions
 	}
 	payload, err := json.Marshal(snapshot)
 	if err != nil || len(payload) == 0 {
-		return
+		return 0
 	}
 	selectedID := int64(0)
 	if decision.Selected.Channel.ID > 0 {
 		selectedID = decision.Selected.Channel.ID
 	}
-	if err := s.db.InsertDecisionSnapshot(req.RequestID, req.Model, decision.RouteID, selectedID, round, payload, s.now()); err != nil {
+	snapshotID, err := s.db.InsertDecisionSnapshot(req.RequestID, req.Model, decision.RouteID, selectedID, round, payload, s.now())
+	if err != nil {
 		log.Printf("proxy: decision snapshot request_id=%s: %v", req.RequestID, err)
+		return 0
 	}
+	return snapshotID
+}
+
+func (s *Service) updateDecisionSnapshotReplay(req Request, decision routing.Decision, snapshotID int64, attempts []ReplayDecision) {
+	snapshot := decisionSnapshotPayload{
+		Explanation:     decision.Explanation,
+		HookDecisions:   req.HookDecisions,
+		ReplayDecisions: attempts,
+	}
+	payload, err := json.Marshal(snapshot)
+	if err != nil || len(payload) == 0 {
+		return
+	}
+	if err := s.db.UpdateDecisionSnapshotPayload(snapshotID, payload); err != nil {
+		log.Printf("proxy: replay decision snapshot request_id=%s: %v", req.RequestID, err)
+	}
+}
+
+type decisionSnapshotPayload struct {
+	routing.Explanation
+	HookDecisions   []HookDecision   `json:"hook_decisions,omitempty"`
+	ReplayDecisions []ReplayDecision `json:"replay_decisions,omitempty"`
 }

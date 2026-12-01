@@ -9,15 +9,15 @@ func TestDecisionSnapshotInsertListPrune(t *testing.T) {
 	db := openTestDB(t)
 	now := time.Now().UTC()
 
-	if err := db.InsertDecisionSnapshot("req-1", "gpt-4o", 7, 3, 1, []byte(`{"model":"gpt-4o","candidates":[]}`), now); err != nil {
+	if _, err := db.InsertDecisionSnapshot("req-1", "gpt-4o", 7, 3, 1, []byte(`{"model":"gpt-4o","candidates":[]}`), now); err != nil {
 		t.Fatal(err)
 	}
 	// A second snapshot for the same request (a retry attempt) must keep the
 	// latest as the query winner.
-	if err := db.InsertDecisionSnapshot("req-1", "gpt-4o", 7, 5, 2, []byte(`{"model":"gpt-4o","candidates":[{"eligible":true}]}`), now.Add(time.Second)); err != nil {
+	if _, err := db.InsertDecisionSnapshot("req-1", "gpt-4o", 7, 5, 2, []byte(`{"model":"gpt-4o","candidates":[{"eligible":true}]}`), now.Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.InsertDecisionSnapshot("req-2", "claude-3", 8, 9, 0, []byte(`{"model":"claude-3"}`), now); err != nil {
+	if _, err := db.InsertDecisionSnapshot("req-2", "claude-3", 8, 9, 0, []byte(`{"model":"claude-3"}`), now); err != nil {
 		t.Fatal(err)
 	}
 
@@ -63,11 +63,50 @@ func TestDecisionSnapshotInsertListPrune(t *testing.T) {
 		t.Fatalf("prune fresh: n=%d err=%v", n, err)
 	}
 	// Age one snapshot beyond retention and prune again.
-	if err := db.InsertDecisionSnapshot("req-old", "m", 0, 0, 1, []byte(`{}`), now.AddDate(0, 0, -30)); err != nil {
+	if _, err := db.InsertDecisionSnapshot("req-old", "m", 0, 0, 1, []byte(`{}`), now.AddDate(0, 0, -30)); err != nil {
 		t.Fatal(err)
 	}
 	n, err = db.PruneDecisionSnapshots(7)
 	if err != nil || n != 1 {
 		t.Fatalf("prune old: n=%d err=%v", n, err)
+	}
+}
+
+func TestDecisionSnapshotPayloadUpdateUsesInsertedRowID(t *testing.T) {
+	db := openTestDB(t)
+	now := time.Now().UTC()
+
+	firstID, err := db.InsertDecisionSnapshot("duplicate", "m", 1, 1, 1, []byte(`{"source":"first"}`), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondID, err := db.InsertDecisionSnapshot("duplicate", "m", 2, 2, 1, []byte(`{"source":"second"}`), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if firstID == secondID {
+		t.Fatalf("insert IDs = %d and %d, want unique row IDs", firstID, secondID)
+	}
+	if err := db.UpdateDecisionSnapshotPayload(firstID, []byte(`{"replay":"first"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpdateDecisionSnapshotPayload(secondID, []byte(`{"replay":"second"}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		id   int64
+		want string
+	}{
+		{firstID, `{"replay":"first"}`},
+		{secondID, `{"replay":"second"}`},
+	} {
+		var got string
+		if err := db.QueryRow(`SELECT payload FROM decision_snapshots WHERE id = ?`, tc.id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != tc.want {
+			t.Fatalf("snapshot %d payload = %s, want %s", tc.id, got, tc.want)
+		}
 	}
 }

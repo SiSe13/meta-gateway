@@ -38,6 +38,7 @@ print(response.choices[0].message.content)
 | --- | --- |
 | [鉴权与下游令牌](./auth) | 令牌、作用域（scopes）、配额与限流如何影响接入 |
 | [流式与 SSE 语义](./streaming) | 保活帧、超时、断流处理与取消 |
+| [协议兼容矩阵](./compatibility) | 输入、上游、输出协议转换范围与能力边界 |
 | [图像生成与编辑](./image-editing) | 生成 / 编辑协议、体积上限、非幂等不重试 |
 | 下游端点全表 | 见[参考 / 公开接口](/reference/)（由代码生成） |
 | 错误语义与错误码 | 见[参考 / 错误码](/reference/)（由代码生成） |

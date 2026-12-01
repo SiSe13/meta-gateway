@@ -2,8 +2,10 @@ package proxy
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/lan/meta-gateway/internal/adapters"
@@ -11,6 +13,422 @@ import (
 	"github.com/lan/meta-gateway/internal/relay"
 	"github.com/lan/meta-gateway/internal/store"
 )
+
+func TestRequestReplayRiskMatrix(t *testing.T) {
+	cases := []struct {
+		name string
+		path string
+		body string
+		want replayRisk
+	}{
+		{"plain chat", "chat/completions", `{"messages":[{"role":"user","content":"tool_use is just text"}]}`, ordinaryRequest},
+		{"tool definition", "chat/completions", `{"tools":[{"type":"function","function":{"name":"lookup"}}]}`, toolRequest},
+		{"tool call history", "chat/completions", `{"messages":[{"role":"assistant","tool_calls":[{"id":"call_1"}]}]}`, toolRequest},
+		{"anthropic tool result", "messages", `{"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"call_1"}]}]}`, toolRequest},
+		{"responses tool call", "responses", `{"input":[{"type":"function_call","call_id":"call_1"}]}`, toolRequest},
+		{"stored response", "responses", `{"previous_response_id":"resp_1","input":"next"}`, accountRequest},
+		{"stored conversation", "responses", `{"conversation":"conv_1","input":"next"}`, accountRequest},
+		{"background response", "responses", `{"background":true,"input":"next"}`, accountRequest},
+		{"stored item reference", "responses", `{"input":[{"type":"item_reference","id":"msg_1"}]}`, accountRequest},
+		{"stored file", "responses", `{"input":[{"type":"input_file","file_id":"file_1"}]}`, accountRequest},
+		{"malformed stateful protocol body", "responses", `not-json`, accountRequest},
+		{"unrelated custom path", "systemone", `not-json`, ordinaryRequest},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := requestReplayRisk(tc.path, []byte(tc.body)); got != tc.want {
+				t.Fatalf("requestReplayRisk(%q, %s) = %v, want %v", tc.path, tc.body, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestReplayRiskStopReasonMatrix(t *testing.T) {
+	cases := []struct {
+		name          string
+		risk          replayRisk
+		result        *relay.Result
+		inputMismatch bool
+		want          string
+	}{
+		{"missing result", toolRequest, nil, false, "missing_result"},
+		{"account bound regardless of refusal", accountRequest, response(http.StatusTooManyRequests, ""), false, "account_bound"},
+		{"tool transport ambiguity", toolRequest, &relay.Result{Err: io.ErrUnexpectedEOF, WrittenWithoutReply: true}, false, "tool_execution_uncertain"},
+		{"tool 500 ambiguity", toolRequest, response(http.StatusInternalServerError, ""), false, "tool_execution_uncertain"},
+		{"tool timeout ambiguity", toolRequest, response(http.StatusGatewayTimeout, ""), false, "tool_execution_uncertain"},
+		{"tool 429 refusal", toolRequest, response(http.StatusTooManyRequests, ""), false, ""},
+		{"tool auth refusal", toolRequest, response(http.StatusUnauthorized, ""), false, ""},
+		{"tool structured overload refusal", toolRequest, response(http.StatusServiceUnavailable, `{"error":{"type":"overloaded_error"}}`), false, ""},
+		{"tool generic 503 ambiguity", toolRequest, response(http.StatusServiceUnavailable, `{"error":{"message":"unavailable"}}`), false, "tool_execution_uncertain"},
+		{"tool recognized format refusal", toolRequest, response(http.StatusBadRequest, ""), true, ""},
+		{"tool generic 400 ambiguity", toolRequest, response(http.StatusBadRequest, ""), false, "tool_execution_uncertain"},
+		{"ordinary requests retain existing retry policy", ordinaryRequest, &relay.Result{Err: io.ErrUnexpectedEOF}, false, ""},
+		{"successful response needs no refusal", toolRequest, response(http.StatusOK, "{}"), false, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := tc.risk.stopReason(tc.result, tc.inputMismatch)
+			if got != tc.want {
+				t.Fatalf("stopReason() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	body := `{"error":{"type":"overloaded_error"}}`
+	result := response(http.StatusServiceUnavailable, body)
+	if got := toolRequest.stopReason(result, false); got != "" {
+		t.Fatalf("structured overload refusal returned %q", got)
+	}
+	if got, err := io.ReadAll(result.Body); err != nil || string(got) != body {
+		t.Fatalf("body after policy check = %q, err=%v", got, err)
+	}
+}
+
+func TestToolRequestDoesNotReplayAmbiguousFailureWithIdempotencyKey(t *testing.T) {
+	upstream := &queuedRelay{results: []*relay.Result{
+		response(http.StatusInternalServerError, `{"error":{"message":"uncertain"}}`),
+		response(http.StatusOK, `{"choices":[{"message":{"content":"unexpected"}}]}`),
+	}}
+	service, db, _, _ := setupProxy(t, upstream)
+	service.SetChannelRetryTimes(3)
+	result, _ := service.ForwardWithMeta(t.Context(), Request{
+		RequestID: "tool-ambiguous-no-replay", Model: "model", Method: http.MethodPost,
+		OpenAIPath: "chat/completions",
+		Body:       []byte(`{"model":"model","messages":[{"role":"user","content":"run this"}],"tools":[{"type":"function","function":{"name":"run"}}]}`),
+		Headers:    map[string]string{"Idempotency-Key": "caller-key"},
+	})
+	if result == nil || result.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("result = %+v, want original 500", result)
+	}
+	if len(upstream.calls) != 1 || len(upstream.auths) != 1 {
+		t.Fatalf("tool request sends=%d auths=%v, want one send", len(upstream.calls), upstream.auths)
+	}
+	if got := string(bodyBytes(t, result)); !strings.Contains(got, "uncertain") {
+		t.Fatalf("client response lost the original refusal: %s", got)
+	}
+	snapshot, err := db.DecisionSnapshotForAttempt("tool-ambiguous-no-replay", 1)
+	if err != nil || snapshot == nil {
+		t.Fatalf("decision snapshot = %v, err=%v", snapshot, err)
+	}
+	var audit struct {
+		ReplayDecisions []ReplayDecision `json:"replay_decisions"`
+	}
+	if err := json.Unmarshal(snapshot.Payload, &audit); err != nil {
+		t.Fatal(err)
+	}
+	if len(audit.ReplayDecisions) != 1 {
+		t.Fatalf("replay decisions = %+v, want one", audit.ReplayDecisions)
+	}
+	decision := audit.ReplayDecisions[0]
+	if decision.Stage != "upstream_response_received_downstream_not_started" ||
+		decision.ErrorClass != "replay_stopped_tool_execution_uncertain" ||
+		decision.ReasonCode != "tool_execution_uncertain" ||
+		decision.AllowSameKeyRetry || decision.AllowKeyRotation || decision.AllowCrossChannelFailover {
+		t.Fatalf("unexpected replay audit: %+v", decision)
+	}
+}
+
+func TestToolRateLimitRotatesKeyAfterExplicitRefusal(t *testing.T) {
+	upstream := &queuedRelay{results: []*relay.Result{
+		response(http.StatusTooManyRequests, `{"error":{"message":"rate limited"}}`),
+		response(http.StatusOK, `{"choices":[{"message":{"content":"ok"}}]}`),
+	}}
+	service, db, memberID, _ := setupProxy(t, upstream)
+	service.SetChannelRetryTimes(3)
+	addSecondKey(t, service, db, memberID, "second-tool-key")
+
+	result, _ := service.ForwardWithMeta(t.Context(), Request{
+		RequestID: "tool-explicit-refusal-key-rotation", Model: "model", Method: http.MethodPost,
+		OpenAIPath: "chat/completions",
+		Body:       []byte(`{"messages":[{"role":"user","content":"run"}],"tools":[{"type":"function","function":{"name":"run"}}]}`),
+	})
+	if result == nil || result.StatusCode != http.StatusOK {
+		t.Fatalf("result = %+v, want second key's 200", result)
+	}
+	if len(upstream.calls) != 2 || upstream.calls[0] != upstream.calls[1] {
+		t.Fatalf("key rotation calls = %v, want two requests to the same channel", upstream.calls)
+	}
+	if len(upstream.auths) != 2 || upstream.auths[0] == upstream.auths[1] {
+		t.Fatalf("authorization headers = %v, want distinct keys", upstream.auths)
+	}
+	snapshot, err := db.DecisionSnapshotForAttempt("tool-explicit-refusal-key-rotation", 1)
+	if err != nil || snapshot == nil {
+		t.Fatalf("decision snapshot = %v, err=%v", snapshot, err)
+	}
+	var audit struct {
+		ReplayDecisions []ReplayDecision `json:"replay_decisions"`
+	}
+	if err := json.Unmarshal(snapshot.Payload, &audit); err != nil {
+		t.Fatal(err)
+	}
+	if len(audit.ReplayDecisions) < 2 || !audit.ReplayDecisions[0].AllowKeyRotation ||
+		audit.ReplayDecisions[0].ReasonCode != "explicit_refusal" {
+		t.Fatalf("key rotation audit = %+v", audit.ReplayDecisions)
+	}
+}
+
+func TestToolAuthRefusalFailsOverToAnotherChannel(t *testing.T) {
+	upstream := &queuedRelay{results: []*relay.Result{
+		response(http.StatusUnauthorized, `{"error":{"message":"invalid key"}}`),
+		response(http.StatusOK, `{"choices":[{"message":{"content":"ok"}}]}`),
+	}}
+	service, db, _, _ := setupProxy(t, upstream)
+	result, _ := service.ForwardWithMeta(t.Context(), Request{
+		RequestID: "tool-explicit-refusal-channel-failover", Model: "model", Method: http.MethodPost,
+		OpenAIPath: "chat/completions",
+		Body:       []byte(`{"messages":[{"role":"user","content":"run"}],"tools":[{"type":"function","function":{"name":"run"}}]}`),
+	})
+	if result == nil || result.StatusCode != http.StatusOK {
+		t.Fatalf("result = %+v, want backup channel's 200", result)
+	}
+	if len(upstream.calls) != 2 || upstream.calls[0] == upstream.calls[1] {
+		t.Fatalf("channel failover calls = %v, want distinct channels", upstream.calls)
+	}
+	snapshot, err := db.DecisionSnapshotForAttempt("tool-explicit-refusal-channel-failover", 1)
+	if err != nil || snapshot == nil {
+		t.Fatalf("decision snapshot = %v, err=%v", snapshot, err)
+	}
+	var audit struct {
+		ReplayDecisions []ReplayDecision `json:"replay_decisions"`
+	}
+	if err := json.Unmarshal(snapshot.Payload, &audit); err != nil {
+		t.Fatal(err)
+	}
+	if len(audit.ReplayDecisions) != 1 || !audit.ReplayDecisions[0].AllowCrossChannelFailover ||
+		audit.ReplayDecisions[0].ReasonCode != "explicit_refusal" {
+		t.Fatalf("cross-channel audit = %+v", audit.ReplayDecisions)
+	}
+}
+
+func TestMappedToolRequestDoesNotReplayAmbiguousFailure(t *testing.T) {
+	results := make([]*relay.Result, 24)
+	for i := range results {
+		results[i] = response(http.StatusInternalServerError, `{"error":{"message":"uncertain"}}`)
+	}
+	upstream := &queuedRelay{results: results}
+	service, db, memberID, _ := setupProxy(t, upstream)
+	addSecondKey(t, service, db, memberID, "second-mapped-tool-key")
+	member, err := db.RouteMember.GetByID(memberID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	channel, err := db.Channel.GetByID(member.ChannelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	channel.UpstreamRequestMap = `[{"from":"messages","to":"tools"}]`
+	if err := db.Channel.Update(channel); err != nil {
+		t.Fatal(err)
+	}
+
+	requestBody := []byte(`{"model":"model","messages":[{"role":"user","content":"run this"}]}`)
+	result, _ := service.ForwardWithMeta(t.Context(), Request{
+		RequestID: "mapped-tool-no-replay", Model: "model", Method: http.MethodPost,
+		OpenAIPath: "chat/completions", Body: requestBody,
+	})
+	if result == nil || result.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("result = %+v, want original 500", result)
+	}
+	if len(upstream.calls) != 1 || len(upstream.auths) != 1 || len(upstream.bodies) != 1 {
+		t.Fatalf("mapped tool sends=%d auths=%d bodies=%d, want one send", len(upstream.calls), len(upstream.auths), len(upstream.bodies))
+	}
+	if upstream.calls[0] != "https://high.example/v1/chat/completions" ||
+		!strings.Contains(string(upstream.bodies[0]), `"tools"`) {
+		t.Fatalf("sent URL/body = %q / %s, want mapped tool request to high channel", upstream.calls[0], upstream.bodies[0])
+	}
+	if got := string(bodyBytes(t, result)); !strings.Contains(got, "uncertain") {
+		t.Fatalf("client response lost the original error: %s", got)
+	}
+}
+
+func TestToolErrorPassthroughStopsBeforeRetry(t *testing.T) {
+	cases := []struct {
+		name    string
+		status  int
+		keyword string
+		body    string
+	}{
+		{"unauthorized", http.StatusUnauthorized, "invalid key", `{"error":{"message":"invalid key"}}`},
+		{"rate limited", http.StatusTooManyRequests, "rate limited", `{"error":{"message":"rate limited"}}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			results := make([]*relay.Result, 24)
+			for i := range results {
+				results[i] = response(tc.status, tc.body)
+			}
+			upstream := &queuedRelay{results: results}
+			service, db, memberID, _ := setupProxy(t, upstream)
+			service.SetChannelRetryTimes(3)
+			addSecondKey(t, service, db, memberID, "second-passthrough-key")
+			if _, err := db.ErrorRule.Create(&store.ErrorPassRule{
+				Name: "tool error passthrough", StatusCode: tc.status, Keyword: tc.keyword,
+				Action: store.ErrorRulePassthrough, Enabled: true,
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			requestBody := []byte(`{"model":"model","messages":[{"role":"user","content":"run"}],"tools":[{"type":"function","function":{"name":"run"}}]}`)
+			requestID := "tool-error-passthrough-" + tc.name
+			result, _ := service.ForwardWithMeta(t.Context(), Request{
+				RequestID: requestID, Model: "model", Method: http.MethodPost,
+				OpenAIPath: "chat/completions", Body: requestBody,
+			})
+			if result == nil || result.StatusCode != tc.status {
+				t.Fatalf("result = %+v, want upstream status %d", result, tc.status)
+			}
+			if len(upstream.calls) != 1 || upstream.calls[0] != "https://high.example/v1/chat/completions" ||
+				len(upstream.auths) != 1 || len(upstream.bodies) != 1 {
+				t.Fatalf("passthrough sent calls=%v auths=%v bodies=%d, want one high-channel send", upstream.calls, upstream.auths, len(upstream.bodies))
+			}
+			if string(upstream.bodies[0]) != string(requestBody) {
+				t.Fatalf("sent body = %s, want original tool request %s", upstream.bodies[0], requestBody)
+			}
+			if got := string(bodyBytes(t, result)); !strings.Contains(got, tc.keyword) {
+				t.Fatalf("client response lost the upstream error: %s", got)
+			}
+			snapshot, err := db.DecisionSnapshotForAttempt(requestID, 1)
+			if err != nil || snapshot == nil {
+				t.Fatalf("decision snapshot = %v, err=%v", snapshot, err)
+			}
+			var audit struct {
+				ReplayDecisions []ReplayDecision `json:"replay_decisions"`
+			}
+			if err := json.Unmarshal(snapshot.Payload, &audit); err != nil {
+				t.Fatal(err)
+			}
+			if len(audit.ReplayDecisions) != 1 {
+				t.Fatalf("replay decisions = %+v, want one", audit.ReplayDecisions)
+			}
+			decision := audit.ReplayDecisions[0]
+			if decision.AllowSameKeyRetry || decision.AllowKeyRotation || decision.AllowCrossChannelFailover ||
+				decision.ReasonCode != "error_rule_passthrough" {
+				t.Fatalf("passthrough audit still allows replay: %+v", decision)
+			}
+		})
+	}
+}
+
+func TestResponsesEndpointRefusalFailsOverForForcedServerTool(t *testing.T) {
+	upstream := &queuedRelay{results: []*relay.Result{
+		response(http.StatusNotFound, `{"error":{"message":"responses endpoint unsupported"}}`),
+		response(http.StatusOK, `{"object":"response","status":"completed","output":[]}`),
+	}}
+	service, _, _, _ := setupProxy(t, upstream)
+	service.SetAdapterRegistry(adapters.NewRegistry(nil))
+	result, _ := service.ForwardWithMeta(t.Context(), Request{
+		RequestID: "responses-forced-server-tool-endpoint-failover", Model: "model", Method: http.MethodPost,
+		OpenAIPath: "responses", DownstreamProtocol: "responses",
+		Body: []byte(`{"model":"model","input":"search","tools":[{"type":"web_search","name":"web_search"}],"tool_choice":{"name":"web_search"}}`),
+	})
+	if result == nil || result.StatusCode != http.StatusOK {
+		t.Fatalf("result = %+v, want native Responses backup's 200", result)
+	}
+	if len(upstream.calls) != 2 ||
+		upstream.calls[0] != "https://high.example/v1/responses" ||
+		upstream.calls[1] != "https://low.example/v1/responses" {
+		t.Fatalf("calls = %v, want a native Responses request on each channel", upstream.calls)
+	}
+}
+
+func TestOrdinaryRetryAuditAllowsSameKeyReplay(t *testing.T) {
+	upstream := &queuedRelay{results: []*relay.Result{
+		response(http.StatusServiceUnavailable, `{"error":{"message":"busy"}}`),
+		response(http.StatusOK, `{"choices":[{"message":{"content":"ok"}}]}`),
+	}}
+	service, db, _, _ := setupProxy(t, upstream)
+	service.SetChannelRetryTimes(1)
+	result, _ := service.ForwardWithMeta(t.Context(), Request{
+		RequestID: "ordinary-same-key-retry-audit", Model: "model", Method: http.MethodPost,
+		OpenAIPath: "chat/completions",
+		Body:       []byte(`{"messages":[{"role":"user","content":"hello"}]}`),
+	})
+	if result == nil || result.StatusCode != http.StatusOK {
+		t.Fatalf("result = %+v, want 200 after same-key retry", result)
+	}
+	if len(upstream.calls) != 2 || upstream.calls[0] != upstream.calls[1] ||
+		len(upstream.auths) != 2 || upstream.auths[0] != upstream.auths[1] {
+		t.Fatalf("calls=%v auths=%v, want two sends on the same channel and key", upstream.calls, upstream.auths)
+	}
+	snapshot, err := db.DecisionSnapshotForAttempt("ordinary-same-key-retry-audit", 1)
+	if err != nil || snapshot == nil {
+		t.Fatalf("decision snapshot = %v, err=%v", snapshot, err)
+	}
+	var audit struct {
+		ReplayDecisions []ReplayDecision `json:"replay_decisions"`
+	}
+	if err := json.Unmarshal(snapshot.Payload, &audit); err != nil {
+		t.Fatal(err)
+	}
+	if len(audit.ReplayDecisions) != 2 {
+		t.Fatalf("replay decisions = %+v, want one entry per send", audit.ReplayDecisions)
+	}
+	first, last := audit.ReplayDecisions[0], audit.ReplayDecisions[1]
+	if !first.AllowSameKeyRetry || first.ReasonCode != "existing_retry_policy" ||
+		last.AllowSameKeyRetry || last.ReasonCode != "upstream_succeeded" {
+		t.Fatalf("same-key retry decisions = %+v", audit.ReplayDecisions)
+	}
+}
+
+func TestAccountBoundResponsesNeverSwitchAccountWithIdempotencyKey(t *testing.T) {
+	upstream := &queuedRelay{results: []*relay.Result{
+		response(http.StatusTooManyRequests, `{"error":{"message":"rate limited"}}`),
+		response(http.StatusOK, `{"object":"response","status":"completed","output":[]}`),
+	}}
+	service, db, memberID, _ := setupProxy(t, upstream)
+	service.SetChannelRetryTimes(3)
+	addSecondKey(t, service, db, memberID, "second-responses-key")
+	service.SetAdapterRegistry(adapters.NewRegistry(nil))
+	result, _ := service.ForwardWithMeta(t.Context(), Request{
+		RequestID: "responses-bound-no-replay", Model: "model", Method: http.MethodPost,
+		OpenAIPath: "responses", DownstreamProtocol: "responses",
+		Body:    []byte(`{"model":"model","previous_response_id":"resp_1","input":"continue"}`),
+		Headers: map[string]string{"Idempotency-Key": "caller-key"},
+	})
+	if result == nil || result.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("result = %+v, want original 429", result)
+	}
+	if len(upstream.calls) != 1 || len(upstream.auths) != 1 {
+		t.Fatalf("stateful Responses sends=%d auths=%v, want one account-bound send", len(upstream.calls), upstream.auths)
+	}
+	snapshot, err := db.DecisionSnapshotForAttempt("responses-bound-no-replay", 1)
+	if err != nil || snapshot == nil {
+		t.Fatalf("decision snapshot = %v, err=%v", snapshot, err)
+	}
+	var audit struct {
+		ReplayDecisions []ReplayDecision `json:"replay_decisions"`
+	}
+	if err := json.Unmarshal(snapshot.Payload, &audit); err != nil {
+		t.Fatal(err)
+	}
+	if len(audit.ReplayDecisions) != 1 || audit.ReplayDecisions[0].ReasonCode != "account_bound" {
+		t.Fatalf("account-bound replay audit = %+v", audit.ReplayDecisions)
+	}
+}
+
+func TestResponsesFallbackUsesLatestChatOutcome(t *testing.T) {
+	upstream := &queuedRelay{results: []*relay.Result{
+		response(http.StatusBadRequest, responsesInputRejection),
+		response(http.StatusInternalServerError, `{"error":{"message":"uncertain tool execution"}}`),
+		response(http.StatusOK, `{"choices":[{"message":{"content":"must not retry"}}]}`),
+	}}
+	service, _, _, _ := setupProxy(t, upstream)
+	service.SetAdapterRegistry(adapters.NewRegistry(nil))
+	service.SetChannelRetryTimes(2)
+	result, _ := service.ForwardWithMeta(t.Context(), Request{
+		RequestID: "responses-fallback-latest-outcome", Model: "model", Method: http.MethodPost,
+		OpenAIPath: "responses", DownstreamProtocol: "responses",
+		Body:    []byte(`{"model":"model","input":"hello","tools":[{"type":"function","name":"run"}]}`),
+		Headers: map[string]string{"Idempotency-Key": "caller-key"},
+	})
+	if result == nil || result.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("result = %+v, want Chat fallback's original 500", result)
+	}
+	if len(upstream.calls) != 2 || upstream.calls[0] != "https://high.example/v1/responses" ||
+		upstream.calls[1] != "https://high.example/v1/chat/completions" {
+		t.Fatalf("fallback calls = %v, want native Responses then Chat on the same channel", upstream.calls)
+	}
+}
 
 func TestNonIdempotentWriteDoesNotRotateAPIKeys(t *testing.T) {
 	upstream := &queuedRelay{results: []*relay.Result{
