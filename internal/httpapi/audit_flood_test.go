@@ -86,9 +86,8 @@ func TestAuditFailureWritesAreBoundedPerClient(t *testing.T) {
 	}
 }
 
-// TestAuditRequestIDIsTruncated: chi copies the client's X-Request-Id into the
-// audit row verbatim, and that header may be as large as MaxHeaderBytes.
-func TestAuditRequestIDIsTruncated(t *testing.T) {
+// 测试审计记录使用内部请求 ID，而不采信客户端提交值。
+func TestAuditRequestIDIsServerGenerated(t *testing.T) {
 	server := newLimitTestServer(t, limitTestConfig())
 
 	request, err := http.NewRequest(http.MethodPost, server.URL+"/admin/nonexistent", bytes.NewReader([]byte(`{}`)))
@@ -111,12 +110,12 @@ func TestAuditRequestIDIsTruncated(t *testing.T) {
 		if len(event.RequestID) > 128 {
 			t.Fatalf("audit row kept %d bytes of request_id", len(event.RequestID))
 		}
-		if strings.HasPrefix(event.RequestID, "AAAA") {
+		if event.StatusCode == http.StatusUnauthorized {
 			stored = event.RequestID
 		}
 	}
-	if len(stored) != 128 {
-		t.Fatalf("stored request_id=%d bytes, want the 128-byte cap", len(stored))
+	if stored == "" || strings.HasPrefix(stored, "AAAA") {
+		t.Fatalf("audit request_id must be an internal ID, got %q", stored)
 	}
 }
 

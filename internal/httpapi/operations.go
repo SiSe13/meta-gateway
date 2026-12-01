@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/subtle"
+	"encoding/hex"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -16,6 +18,21 @@ import (
 	"github.com/lan/meta-gateway/internal/ratelimit"
 	"github.com/lan/meta-gateway/internal/store"
 )
+
+// 为每个请求生成独立的内部 ID，避免客户端重复提交 X-Request-Id 串扰日志和计费关联。
+func internalRequestID(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var random [16]byte
+		if _, err := rand.Read(random[:]); err != nil {
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			return
+		}
+		requestID := "req_" + hex.EncodeToString(random[:])
+		w.Header().Set(chimw.RequestIDHeader, requestID)
+		ctx := context.WithValue(r.Context(), chimw.RequestIDKey, requestID)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
 
 func requestTelemetry(logger *slog.Logger, metrics *observability.Registry) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -58,9 +75,7 @@ func recoverMiddleware(logger *slog.Logger) func(http.Handler) http.Handler {
 	}
 }
 
-// auditRequestIDLimit caps the client-supplied X-Request-Id that chi copies into
-// an audit row: the header may be as large as MaxHeaderBytes (1 MiB by default),
-// so a single probe could otherwise record that whole value as one row.
+// auditRequestIDLimit caps request IDs stored in audit rows as a final storage guard.
 const auditRequestIDLimit = 128
 
 func auditRequestID(value string) string {
