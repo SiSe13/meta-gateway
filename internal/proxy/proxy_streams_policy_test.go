@@ -3,9 +3,78 @@ package proxy
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
+
+// 用固定大小的内存帧隔离读取包装层成本，不将网络延时计入结果。
+func BenchmarkIdleTimeoutRead(b *testing.B) {
+	frame := make([]byte, 4096)
+	out := make([]byte, len(frame))
+	reader := bytes.NewReader(frame)
+	body := &idleTimeoutBody{ReadCloser: io.NopCloser(reader), timeout: time.Minute}
+	defer body.Close()
+	b.ReportAllocs()
+	for b.Loop() {
+		reader.Reset(frame)
+		if n, err := body.Read(out); n != len(out) || err != nil {
+			b.Fatalf("read %d: %v", n, err)
+		}
+	}
+}
+
+func TestStreamIdleTimeoutIsTerminal(t *testing.T) {
+	reader, writer := io.Pipe()
+	defer writer.Close()
+	body := &idleTimeoutBody{ReadCloser: reader, timeout: 20 * time.Millisecond}
+	buf := make([]byte, 256)
+	_, first := body.Read(buf)
+	if first == nil {
+		t.Fatal("idle read did not time out")
+	}
+	if _, second := body.Read(buf); second != first {
+		t.Fatalf("read after timeout: %v, want %v", second, first)
+	}
+}
+
+func TestAggregateRejectsOutOfRangeToolSlot(t *testing.T) {
+	// 边界仅取第一个不支持的位置，避免测试本身分配大量内存。
+	data := `data: {"choices":[{"delta":{"tool_calls":[{"index":128}]}}]}` + "\n\n"
+	if _, err := aggregateChatStream(strings.NewReader(data)); !errors.Is(err, ErrResponseTooLarge) {
+		t.Fatalf("unexpected aggregate result: %v", err)
+	}
+}
+
+func TestStreamPolicyMultiChoiceRoundTrip(t *testing.T) {
+	input := `{"choices":[{"index":2,"message":{"role":"assistant","content":"","tool_calls":[{"id":"a","type":"function","function":{"name":"first","arguments":"{}"}},{"id":"b","type":"function","function":{"name":"second","arguments":"[]"}}]},"finish_reason":"tool_calls"},{"index":5,"message":{"role":"assistant","content":"partial"},"finish_reason":"length"},{"index":7,"message":{"role":"assistant","refusal":"declined","content":""},"finish_reason":"content_filter"}]}`
+	stream, err := synthesizeStreamFromCompletion([]byte(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := aggregateChatStream(bytes.NewReader(stream))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want, got struct{ Choices []map[string]any }
+	if err := json.Unmarshal([]byte(input), &want); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(want, got) {
+		t.Fatalf("choices changed: %s", out)
+	}
+	for _, delta := range []string{`{"choices":[{"delta":{"refusal":"declined"}}]}`, `{"choices":[{"delta":{},"finish_reason":"content_filter"}]}`} {
+		if classifyStreamFrames([]byte("data: "+delta+"\n\n")) != streamCommit {
+			t.Fatal("valid refusal discarded")
+		}
+	}
+}
 
 func TestRewriteStreamFlag(t *testing.T) {
 	forced, ok := forceStreamRequestBody([]byte(`{"model":"m","stream":false,"messages":[]}`))

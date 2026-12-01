@@ -8,12 +8,31 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/lan/meta-gateway/internal/usage"
 )
 
 const maxModelsBodyBytes = 2 << 20
+const errorBodyTimeout = 10 * time.Second
+
+// 超时与调用方都可能关闭错误正文；只关闭一次底层连接。
+type timedErrorBody struct {
+	io.Reader
+	timer *time.Timer
+	close func() error
+}
+
+func boundErrorBody(body io.ReadCloser, timeout time.Duration) *timedErrorBody {
+	closeBody := sync.OnceValue(body.Close)
+	return &timedErrorBody{Reader: body, close: closeBody, timer: time.AfterFunc(timeout, func() { _ = closeBody() })}
+}
+
+func (b *timedErrorBody) Close() error {
+	b.timer.Stop()
+	return b.close()
+}
 
 // Relay holds the configuration for forwarding requests.
 type Relay struct {
@@ -102,6 +121,9 @@ func (r *Relay) ForwardWithHeaders(ctx context.Context, method, upstreamURL stri
 		return &Result{LatencyMs: latency, Err: fmt.Errorf("relay: do: %w", err)}
 	}
 
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		resp.Body = boundErrorBody(resp.Body, errorBodyTimeout)
+	}
 	return &Result{
 		StatusCode: resp.StatusCode,
 		Body:       resp.Body,

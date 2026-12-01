@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,6 +16,179 @@ import (
 
 // responsesBody is a minimal Responses API request document.
 const responsesBody = `{"model":"model","instructions":"sys","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}]}`
+
+const responsesInputRejection = `{"error":{"code":"json_parse_error","message":"Invalid JSON data: Failed to deserialize the JSON body into the target type: input: data did not match any variant of untagged enum ResponseInput at line 1 column 589460"}}`
+
+const responsesMissingCallIDRejection = `{"error":{"message":"function_call_output requires call_id on HTTP requests; continuation via previous_response_id is only supported on Responses WebSocket v2"}}`
+
+// 上游拒绝缺少 call_id 的空页面快照时，仅剔除该占位项并在原渠道重发一次。
+func TestResponsesEmptyPageSnapshotWithoutCallIDIsRepaired(t *testing.T) {
+	const body = `{"model":"model","instructions":"keep","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]},{"type":"function_call_output","namespace":"agent","name":"codex_apps_open_page","output":"{\"page_id\":null}"},{"type":"function_call_output","namespace":"agent","name":"codex_apps_selected_page_part_1_of_1","output":"Companion Page snapshot part 1 of 1:\n{\"page_id\":null,\"document_view\":null}"}]}`
+	const success = `{"object":"response","status":"completed","output":[]}`
+	upstream := &queuedRelay{results: []*relay.Result{
+		response(http.StatusBadRequest, responsesMissingCallIDRejection),
+		response(http.StatusOK, success),
+	}}
+	service, _, _, _ := setupProxy(t, upstream)
+	service.SetAdapterRegistry(adapters.NewRegistry(nil))
+	result, _ := service.ForwardWithMeta(t.Context(), Request{
+		Method: http.MethodPost, Model: "model", OpenAIPath: "responses", DownstreamProtocol: "responses", Body: []byte(body),
+	})
+	if got := string(bodyBytes(t, result)); result.StatusCode != http.StatusOK || got != success {
+		t.Fatalf("status=%d body=%s calls=%v", result.StatusCode, got, upstream.calls)
+	}
+	if len(upstream.calls) != 2 || upstream.calls[0] != upstream.calls[1] {
+		t.Fatalf("repair must retry the same endpoint once: %v", upstream.calls)
+	}
+	var repaired struct {
+		Model        string
+		Instructions string
+		Input        []struct {
+			Type string `json:"type"`
+		} `json:"input"`
+	}
+	if err := json.Unmarshal(upstream.bodies[1], &repaired); err != nil {
+		t.Fatal(err)
+	}
+	if repaired.Model != "model" || repaired.Instructions != "keep" || len(repaired.Input) != 1 || repaired.Input[0].Type != "message" {
+		t.Fatalf("only the empty uncorrelated snapshot should be removed: %s", upstream.bodies[1])
+	}
+}
+
+// 有实际内容的无 call_id 输出与已存储的会话不能被自动删改。
+func TestResponsesMissingCallIDDoesNotDropRealOrStoredOutput(t *testing.T) {
+	for _, body := range []string{
+		`{"model":"model","input":[{"type":"function_call_output","output":"actual page content"}]}`,
+		`{"model":"model","previous_response_id":"resp_1","input":[{"type":"function_call_output","output":"Companion Page snapshot part 1 of 1:\n{\"page_id\":null,\"document_view\":null}"}]}`,
+	} {
+		t.Run(body, func(t *testing.T) {
+			upstream := &queuedRelay{results: []*relay.Result{
+				response(http.StatusBadRequest, responsesMissingCallIDRejection),
+				response(http.StatusOK, `{"unexpected":true}`),
+			}}
+			service, _, _, _ := setupProxy(t, upstream)
+			service.SetAdapterRegistry(adapters.NewRegistry(nil))
+			result, _ := service.ForwardWithMeta(t.Context(), Request{
+				Method: http.MethodPost, Model: "model", OpenAIPath: "responses", DownstreamProtocol: "responses", Body: []byte(body),
+			})
+			if result.StatusCode != http.StatusBadRequest || len(upstream.calls) != 1 {
+				t.Fatalf("real or stored output must not be replayed: status=%d calls=%v", result.StatusCode, upstream.calls)
+			}
+		})
+	}
+}
+
+// 同一会话的原通道拒绝输入时，完整请求应转到另一通道，后续会话跟随成功通道。
+func TestResponsesInputRejectionMovesStickySession(t *testing.T) {
+	const success = `{"object":"response","status":"completed","output":[]}`
+	upstream := &queuedRelay{results: []*relay.Result{
+		response(http.StatusOK, success), response(http.StatusBadRequest, responsesInputRejection),
+		response(http.StatusNotFound, `{"error":{"message":"no chat endpoint"}}`),
+		response(http.StatusOK, success), response(http.StatusOK, success),
+	}}
+	service, _, _ := setupStickyProxyWithRetries(t, upstream, 2)
+	service.SetAdapterRegistry(adapters.NewRegistry(nil))
+	service.SetFaultProtection(false) // 保证原通道仍可选，验证成功后的粘性重绑。
+	for _, id := range []string{"first", "rejected", "next"} {
+		result, _ := service.ForwardWithMeta(t.Context(), Request{
+			RequestID: id, SessionKey: "same-session", Model: "model",
+			OpenAIPath: "responses", DownstreamProtocol: "responses", Body: []byte(responsesBody),
+		})
+		if got := string(bodyBytes(t, result)); result.StatusCode != http.StatusOK || got != success {
+			t.Fatalf("%s: status=%d body=%s calls=%v", id, result.StatusCode, got, upstream.calls)
+		}
+	}
+	want := []string{"https://a.example/v1/responses", "https://a.example/v1/responses", "https://a.example/v1/chat/completions", "https://b.example/v1/responses", "https://b.example/v1/responses"}
+	if !slices.Equal(upstream.calls, want) {
+		t.Fatalf("calls=%v, want %v", upstream.calls, want)
+	}
+	if string(upstream.bodies[3]) != responsesBody {
+		t.Fatalf("new channel must receive the native request, got %s", upstream.bodies[3])
+	}
+}
+
+// 带幂等键的重试应继续使用 Chat 报文，并保留工具降级提示。
+func TestResponsesInputRejectionRetriesTranslatedChat(t *testing.T) {
+	upstream := &queuedRelay{results: []*relay.Result{
+		response(400, responsesInputRejection), response(503, `{"error":"busy"}`),
+		response(200, `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`),
+	}}
+	service, _, _, _ := setupProxy(t, upstream)
+	service.SetAdapterRegistry(adapters.NewRegistry(nil))
+	service.SetChannelRetryTimes(1)
+	result, _ := service.ForwardWithMeta(t.Context(), Request{
+		Model: "model", OpenAIPath: "responses", DownstreamProtocol: "responses",
+		Body: []byte(`{"model":"model","input":"hi","tools":[{"type":"web_search"}]}`), Headers: map[string]string{"Idempotency-Key": "once"},
+	})
+	body := bodyBytes(t, result)
+	if result.StatusCode != 200 || result.Header.Get(DroppedToolsEchoHeader) != "web_search" || !strings.Contains(string(body), `"output_text"`) {
+		t.Fatalf("translated retry status=%d headers=%v body=%s", result.StatusCode, result.Header, body)
+	}
+	if len(upstream.calls) != 3 || upstream.calls[2] != "https://high.example/v1/chat/completions" || string(upstream.bodies[1]) != string(upstream.bodies[2]) {
+		t.Fatalf("wrong chat retry: %v", upstream.calls)
+	}
+}
+
+// 普通 400、上游存储的会话、透传规则和不能判定是否计费的 Chat 失败都不能触发额外发送。
+func TestResponsesInputRejectionLimits(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		body        string
+		first       string
+		chatStatus  int
+		nextChannel bool
+		limit       string
+	}{
+		{"generic 400", responsesBody, `{"error":{"code":"json_parse_error","message":"invalid JSON"}}`, 0, false, ""},
+		{"stored response", `{"model":"model","input":"next","previous_response_id":"resp_1"}`, responsesInputRejection, 0, false, ""},
+		{"stored conversation", `{"model":"model","input":"next","conversation":"conv_1"}`, responsesInputRejection, 0, false, ""},
+		{"stored item", `{"model":"model","input":[{"type":"item_reference","id":"msg_1"}]}`, responsesInputRejection, 0, false, ""},
+		{"stored image", `{"model":"model","input":[{"role":"user","content":[{"type":"input_image","file_id":"file_1"}]}]}`, responsesInputRejection, 0, false, ""},
+		{"native-only tool history", `{"model":"model","input":[{"type":"custom_tool_call","name":"patch","input":"text"}]}`, responsesInputRejection, 0, true, ""},
+		{"error rule", responsesBody, responsesInputRejection, 0, false, "rule"},
+		{"chat timeout", responsesBody, responsesInputRejection, 504, false, ""},
+		{"failover disabled", responsesBody, responsesInputRejection, 404, false, "disabled"},
+		{"zero budget", responsesBody, responsesInputRejection, 404, false, "zero"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			results := []*relay.Result{response(http.StatusBadRequest, tc.first)}
+			wantStatus, wantBody := http.StatusBadRequest, tc.first
+			if tc.chatStatus != 0 {
+				wantStatus, wantBody = tc.chatStatus, `{"error":{"message":"chat failed"}}`
+				results = append(results, response(wantStatus, wantBody))
+			}
+			if tc.nextChannel {
+				wantStatus, wantBody = http.StatusOK, `{"object":"response","status":"completed","output":[]}`
+				results = append(results, response(wantStatus, wantBody))
+			}
+			wantCalls := len(results)
+			upstream := &queuedRelay{results: append(results, response(http.StatusOK, `{"unexpected":true}`))}
+			service, db, _, _ := setupProxy(t, upstream)
+			service.SetAdapterRegistry(adapters.NewRegistry(nil))
+			service.SetChannelRetryTimes(0)
+			switch tc.limit {
+			case "rule":
+				_, err := db.ErrorRule.Create(&store.ErrorPassRule{Name: "keep parse error", StatusCode: 400, Keyword: "ResponseInput", Action: store.ErrorRulePassthrough, Enabled: true})
+				if err != nil {
+					t.Fatal(err)
+				}
+			case "disabled":
+				service.SetCrossChannelFailoverEnabled(false)
+			case "zero":
+				service.SetRetryPolicy(0, 0)
+			}
+			result, _ := service.ForwardWithMeta(t.Context(), Request{
+				Model: "model", OpenAIPath: "responses", DownstreamProtocol: "responses", Body: []byte(tc.body),
+			})
+			if got := string(bodyBytes(t, result)); result.StatusCode != wantStatus || got != wantBody || len(upstream.calls) != wantCalls {
+				t.Fatalf("status=%d body=%s calls=%v", result.StatusCode, got, upstream.calls)
+			}
+			if tc.nextChannel && (upstream.calls[1] != "https://low.example/v1/responses" || string(upstream.bodies[1]) != tc.body) {
+				t.Fatalf("native backup did not receive the original input: %v", upstream.calls)
+			}
+		})
+	}
+}
 
 // TestResponsesNativePassthrough verifies an OpenAI-compatible upstream that
 // DOES expose /v1/responses receives the native body untouched (no
@@ -254,7 +428,7 @@ func TestResponsesStreamFallbackReshapes(t *testing.T) {
 		"data: {\"id\":\"c\",\"model\":\"model\",\"choices\":[],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":1,\"total_tokens\":3}}\n\n" +
 		"data: [DONE]\n\n"
 	upstream := &queuedRelay{results: []*relay.Result{
-		response(http.StatusNotFound, `{"error":{"message":"no responses"}}`),
+		response(http.StatusBadRequest, responsesInputRejection),
 		{StatusCode: http.StatusOK, Body: nopCloser(strings.NewReader(chatStream)), Header: make(http.Header), LatencyMs: 2},
 	}}
 	service, db, highMemberID, _ := setupProxy(t, upstream)
@@ -281,6 +455,9 @@ func TestResponsesStreamFallbackReshapes(t *testing.T) {
 		t.Fatalf("meta=%+v", meta)
 	}
 	body := bodyBytes(t, result)
+	if len(upstream.calls) != 2 || upstream.calls[1] != "https://high.example/v1/chat/completions" || service.nativeResponsesUnsupported(meta.ChannelID) {
+		t.Fatalf("input-specific rejection must pivot only this request: calls=%v", upstream.calls)
+	}
 	for _, want := range []string{"event: response.created", "event: response.output_text.delta", "\"delta\":\"streamed\"", "event: response.completed", "\"input_tokens\":2"} {
 		if !strings.Contains(string(body), want) {
 			t.Fatalf("stream reshape missing %q in:\n%s", want, body)

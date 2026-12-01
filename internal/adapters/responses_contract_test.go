@@ -51,6 +51,22 @@ func TestResponsesImageInputIsNotSilentlyDropped(t *testing.T) {
 	}
 }
 
+// 多轮工具调用转 Chat 时保留调用 ID、文本顺序和空白。
+func TestResponsesTextPartsInFunctionOutput(t *testing.T) {
+	out, err := ResponsesToChat([]byte(`{"model":"m","input":[{"type":"function_call_output","call_id":"c","output":[{"type":"input_text","text":"first\n"},{"type":"input_text","text":"second"}]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var chat struct{ Messages []chatConvMessage }
+	if err := json.Unmarshal(out, &chat); err != nil || len(chat.Messages) != 1 {
+		t.Fatalf("invalid chat: %s (%v)", out, err)
+	}
+	msg := chat.Messages[0]
+	if msg.Role != "tool" || msg.ToolCallID != "c" || msg.Content != "first\nsecond" {
+		t.Fatalf("tool result lost: %+v", msg)
+	}
+}
+
 // State that a chat upstream cannot express at all is still refused: the stored
 // conversation lives on the upstream that produced it, and a file reference is
 // an id that upstream issued. There is nothing to forward.
@@ -60,6 +76,7 @@ func TestResponsesUnsupportedStateDoesNotProduceLossyChat(t *testing.T) {
 		`{"model":"m","input":"next","conversation":"conv-old"}`,
 		`{"model":"m","input":"next","background":true}`,
 		`{"model":"m","input":[{"role":"user","content":[{"type":"input_file","file_id":"file-1"}]}]}`,
+		`{"model":"m","input":[{"type":"function_call_output","call_id":"c","output":[{"type":"input_image","image_url":"https://example.test/result.png"}]}]}`,
 	} {
 		if _, err := ResponsesToChat([]byte(raw)); !errors.Is(err, ErrUnsupportedFeature) {
 			t.Fatalf("lossy conversion allowed: %s %v", raw, err)

@@ -15,6 +15,32 @@ import (
 	"github.com/lan/meta-gateway/internal/relay"
 )
 
+func TestErrorBodyDeadlineAfterHeaders(t *testing.T) {
+	disconnected := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+		close(disconnected)
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	result := relay.NewWithClient(server.Client()).ChatCompletionsContext(ctx, server.URL, "", nil, true)
+	if result.Err != nil || result.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("result: %+v", result)
+	}
+	defer result.Body.Close()
+	if _, err := io.ReadAll(result.Body); err == nil || ctx.Err() != nil {
+		t.Fatalf("expected upstream read timeout before caller cancellation: %v", err)
+	}
+	select {
+	case <-disconnected:
+	case <-ctx.Done():
+		t.Fatal("upstream connection still held")
+	}
+}
+
 // mockUpstream simulates an OpenAI-compatible chat completions endpoint.
 func mockUpstream(t *testing.T, stream bool) *httptest.Server {
 	t.Helper()

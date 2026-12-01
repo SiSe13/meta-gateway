@@ -16,6 +16,7 @@ import (
 	"github.com/lan/meta-gateway/internal/adapters"
 	"github.com/lan/meta-gateway/internal/domain"
 	"github.com/lan/meta-gateway/internal/relay"
+	"github.com/lan/meta-gateway/internal/store"
 )
 
 // upstreamRequestID reads the upstream x-request-id header for the attempt.
@@ -132,6 +133,147 @@ func modelNotFoundText(result *relay.Result) string {
 		return payload.Error.Message
 	}
 	return payload.Message
+}
+
+// 修复桌面端偶发写入的空页面快照工具结果，并仅在上游明确指出缺少 call_id 时启用。
+func (s *Service) repairResponsesFunctionOutputs(req Request, body []byte, channelID int64, result *relay.Result) ([]byte, bool) {
+	if result == nil || result.Err != nil || result.StatusCode != http.StatusBadRequest || req.Method != http.MethodPost {
+		return nil, false
+	}
+	text := modelNotFoundText(result)
+	if !strings.Contains(strings.ToLower(text), "function_call_output requires call_id") {
+		return nil, false
+	}
+	rule, err := s.db.ErrorRule.MatchErrorRule(result.StatusCode, text, req.Model, channelID)
+	if err != nil || (rule != nil && rule.Action != store.ErrorRuleIgnoreMonitor) {
+		return nil, false
+	}
+	var request struct {
+		PreviousResponseID string          `json:"previous_response_id"`
+		Conversation       json.RawMessage `json:"conversation"`
+		Background         bool            `json:"background"`
+		Input              json.RawMessage `json:"input"`
+	}
+	if json.Unmarshal(body, &request) != nil || request.PreviousResponseID != "" || request.Background ||
+		(len(request.Conversation) > 0 && string(request.Conversation) != "null") || len(request.Input) == 0 {
+		return nil, false
+	}
+	if request.Input[0] == '"' {
+		return nil, false
+	}
+	var items []json.RawMessage
+	if json.Unmarshal(request.Input, &items) != nil || len(items) == 0 {
+		return nil, false
+	}
+	kept := make([]json.RawMessage, 0, len(items))
+	removed := false
+	for _, raw := range items {
+		var item struct {
+			Type      string          `json:"type"`
+			CallID    string          `json:"call_id"`
+			Name      string          `json:"name"`
+			Namespace string          `json:"namespace"`
+			Output    json.RawMessage `json:"output"`
+		}
+		if json.Unmarshal(raw, &item) != nil {
+			return nil, false
+		}
+		if item.Type != "function_call_output" || item.CallID != "" {
+			kept = append(kept, raw)
+			continue
+		}
+		if item.Namespace != "agent" || !isEmptyResponsesPageSnapshot(item.Name, item.Output) {
+			return nil, false
+		}
+		removed = true
+	}
+	if !removed || len(kept) == 0 {
+		return nil, false
+	}
+	var original map[string]json.RawMessage
+	if json.Unmarshal(body, &original) != nil {
+		return nil, false
+	}
+	original["input"], err = json.Marshal(kept)
+	if err != nil {
+		return nil, false
+	}
+	repaired, err := json.Marshal(original)
+	return repaired, err == nil
+}
+
+// 识别没有页面内容的快照占位结果；有实际内容的工具结果必须原样保留。
+func isEmptyResponsesPageSnapshot(name string, raw json.RawMessage) bool {
+	var text string
+	if json.Unmarshal(raw, &text) != nil {
+		return false
+	}
+	switch name {
+	case "codex_apps_open_page":
+		return text == `{"page_id":null}`
+	case "codex_apps_selected_page_part_1_of_1":
+		return text == "Companion Page snapshot part 1 of 1:\n"+`{"page_id":null,"document_view":null}`
+	default:
+		return false
+	}
+}
+
+// 仅把无状态输入结构拒绝协商为 Chat；存储会话与文件引用保留给原生 Responses 渠道。
+func (s *Service) responsesInputFallback(req Request, channelID int64, result *relay.Result) bool {
+	if result == nil || result.Err != nil || result.StatusCode != http.StatusBadRequest || req.Method != http.MethodPost {
+		return false
+	}
+	text := modelNotFoundText(result)
+	if !strings.Contains(strings.ToLower(text), "input: data did not match any variant of untagged enum responseinput") {
+		return false
+	}
+	rule, err := s.db.ErrorRule.MatchErrorRule(result.StatusCode, text, req.Model, channelID)
+	if err != nil || (rule != nil && rule.Action != store.ErrorRuleIgnoreMonitor) {
+		return false
+	}
+	var body struct {
+		PreviousResponseID string          `json:"previous_response_id"`
+		Conversation       json.RawMessage `json:"conversation"`
+		Background         bool            `json:"background"`
+		Input              json.RawMessage `json:"input"`
+	}
+	if json.Unmarshal(req.Body, &body) != nil || body.PreviousResponseID != "" || body.Background ||
+		(len(body.Conversation) > 0 && string(body.Conversation) != "null") || len(body.Input) == 0 {
+		return false
+	}
+	if body.Input[0] == '"' {
+		return true
+	}
+	var items []struct {
+		Type    string          `json:"type"`
+		Content json.RawMessage `json:"content"`
+		Output  json.RawMessage `json:"output"`
+	}
+	if json.Unmarshal(body.Input, &items) != nil || len(items) == 0 {
+		return false
+	}
+	for _, item := range items {
+		if item.Type == "item_reference" {
+			return false
+		}
+		for _, raw := range [...]json.RawMessage{item.Content, item.Output} {
+			if len(raw) == 0 || raw[0] != '[' {
+				continue
+			}
+			var parts []struct {
+				FileID string `json:"file_id"`
+			}
+			if json.Unmarshal(raw, &parts) != nil {
+				return false
+			}
+			for _, part := range parts {
+				if part.FileID != "" {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 // isModelNotFoundError reports whether the upstream said this model does not

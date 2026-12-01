@@ -65,33 +65,49 @@ type idleTimeoutBody struct {
 	timeout  time.Duration
 	once     sync.Once
 	closeErr error
+	// 以下状态由顺序调用 Read 的消费者独占。Close 不操作正在读取的缓冲区。
+	buffer  []byte
+	result  chan streamReadResult
+	timer   *time.Timer
+	readErr error
+}
+
+type streamReadResult struct {
+	n   int
+	err error
+}
+
+func (b *idleTimeoutBody) readChunk(buffer []byte) {
+	n, err := b.ReadCloser.Read(buffer)
+	b.result <- streamReadResult{n, err}
 }
 
 func (b *idleTimeoutBody) Read(p []byte) (int, error) {
-	type readResult struct {
-		n   int
-		err error
+	if b.readErr != nil {
+		return 0, b.readErr
 	}
-	// Read into an owned buffer. If the timeout wins, the underlying Read may
-	// still be unwinding after Close; allowing that goroutine to write into the
-	// caller's buffer would race with the caller reusing it for the next read.
-	buffer := make([]byte, len(p))
-	result := make(chan readResult, 1)
-	go func() {
-		n, err := b.ReadCloser.Read(buffer)
-		result <- readResult{n: n, err: err}
-	}()
-	timer := time.NewTimer(b.timeout)
-	defer timer.Stop()
+	if cap(b.buffer) < len(p) {
+		b.buffer = make([]byte, len(p))
+	}
+	if b.result == nil {
+		b.result = make(chan streamReadResult, 1)
+		b.timer = time.NewTimer(b.timeout)
+	} else {
+		b.timer.Reset(b.timeout)
+	}
+	go b.readChunk(b.buffer[:len(p)])
 	select {
-	case outcome := <-result:
+	case outcome := <-b.result:
+		b.timer.Stop()
 		if outcome.n > 0 {
-			copy(p, buffer[:outcome.n])
+			copy(p, b.buffer[:outcome.n])
 		}
 		return outcome.n, outcome.err
-	case <-timer.C:
+	case <-b.timer.C:
+		// 超时后底层 Read 可能尚未退出，后续 Read 不再使用这个缓冲区。
+		b.readErr = fmt.Errorf("proxy: upstream stream idle for %s", b.timeout)
 		_ = b.Close()
-		return 0, fmt.Errorf("proxy: upstream stream idle for %s", b.timeout)
+		return 0, b.readErr
 	}
 }
 
@@ -215,7 +231,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 	// channel_retry_times) but cannot re-enable cross-channel failover when
 	// the process default is off, bypass an admin channel pin, or skip the
 	// non-idempotent-write safety gate.
-	allowCrossChannelRetries := s.crossChannelFailoverEnabled.Load() && !pinnedUpstream(req) && (retrySafe || imagesReplayOnReject)
+	allowCrossChannelRetries := s.crossChannelFailoverEnabled.Load() && !pinnedUpstream(req)
 	if req.TeamAccess != nil && req.TeamAccess.DisableFailover {
 		allowCrossChannelRetries = false
 	}
@@ -224,12 +240,6 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 		maxAttempts = 0
 	}
 	cooldown := time.Duration(s.cooldownNs.Load())
-	if !retrySafe && !imagesReplayOnReject {
-		// A lost response after a successful generation/charge must not be
-		// replayed against another key or channel unless the caller supplied an
-		// idempotency key that the upstream can honor.
-		maxAttempts = 0
-	}
 	maxAttempts = req.TeamAccess.LimitRetries(maxAttempts)
 	// Evaluate prompt guards once per request. Re-running them for every
 	// channel retry caused repeated DB reads and could apply masking/exclusion
@@ -243,11 +253,13 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 	}
 	// Route-level retry overrides: the first selection decision carries the
 	// model's policy (nil = follow the global setting). The override can tune
-	// the retry count only after the global failover and request-safety gates
-	// have allowed cross-channel retries.
+	// the retry count only after the global failover gate allows it.
 	var retryOverride *int
 	var channelRetryOverride *int
-	for attempt := 0; attempt <= maxAttempts; attempt++ {
+	canTryNextChannel := true
+	for attempt := 0; attempt <= maxAttempts && canTryNextChannel; attempt++ {
+		// 每次重新判断：一个通道明确拒绝解码，不代表下个通道超时也可以重发。
+		canTryNextChannel = retrySafe || imagesReplayOnReject
 		// refreshed tracks whether a 401 triggered a credential refresh for
 		// this request; a successful replay is logged as refresh_retry.
 		refreshed := false
@@ -267,6 +279,9 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 		// when the translated retry succeeds.
 		responsesFallbackTried := false
 		responsesFallbackCategory := ""
+		responsesInputMismatch := false
+		responsesRepairTried := false
+		var responsesDroppedTools string
 		// Plugin route hook: the one place a request may change WHICH model is
 		// routed. Evaluated on the first round only — re-running it on a failover
 		// round could silently move the client onto a different model than the
@@ -563,19 +578,33 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 				// (gate slot is held at the channel-attempt level, above the retry
 				// loops — see the Acquire/releaseGate pair near the meta setup)
 				nativeAttempted := true
-				if responsesPassthroughFallback && s.nativeResponsesUnsupported(candidate.Channel.ID) {
+				if responsesPassthroughFallback && !responsesFallbackTried && s.nativeResponsesUnsupported(candidate.Channel.ID) {
 					nativeAttempted = false
 					result = &relay.Result{StatusCode: http.StatusNotFound}
 				} else {
 					result = s.upstreamFor(req.OpenAIPath).ForwardWithHeaders(fwdCtx, req.Method, upstreamURL, headers, requestBody)
 				}
-				if responsesPassthroughFallback && !responsesFallbackTried &&
-					result != nil && result.Err == nil &&
-					(result.StatusCode == http.StatusNotFound || result.StatusCode == http.StatusMethodNotAllowed) {
-					if nativeAttempted {
+				if responsesPassthroughFallback && !responsesRepairTried {
+					if repaired, ok := s.repairResponsesFunctionOutputs(req, requestBody, candidate.Channel.ID, result); ok {
+						responsesRepairTried = true
+						requestBody = repaired
+						result = s.upstreamFor(req.OpenAIPath).ForwardWithHeaders(fwdCtx, req.Method, upstreamURL, headers, requestBody)
+					}
+				}
+				if responsesPassthroughFallback && !responsesFallbackTried {
+					responsesInputMismatch = s.responsesInputFallback(req, candidate.Channel.ID, result)
+				}
+				if responsesPassthroughFallback && !responsesFallbackTried && result != nil && result.Err == nil &&
+					(result.StatusCode == http.StatusNotFound || result.StatusCode == http.StatusMethodNotAllowed || responsesInputMismatch) {
+					// 400 只说明这份输入不兼容，不能据此缓存整个渠道不支持 Responses。
+					if nativeAttempted && !responsesInputMismatch {
 						s.markNativeResponsesUnsupported(candidate.Channel.ID)
 					}
-					translated, droppedTools, translateErr := adapters.ResponsesToChatReport(requestSource)
+					source := requestSource
+					if responsesInputMismatch {
+						source = requestBody // 保留本次原生请求上已经生效的字段映射和插件改写。
+					}
+					translated, droppedTools, translateErr := adapters.ResponsesToChatReport(source)
 					if translateErr != nil {
 						// Stored conversation, background execution or a forced tool that
 						// only a native upstream can run: this request needs a native
@@ -583,7 +612,9 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 						// Keep the upstream's 404 driving the failover walk, but remember
 						// why so the client is not told "404 page not found" when nothing
 						// else can serve it either.
-						responsesRefusal = translateErr
+						if !responsesInputMismatch {
+							responsesRefusal = translateErr
+						}
 						log.Printf("proxy: responses fallback refused (request_id=%s): %v", req.RequestID, translateErr)
 					}
 					if len(droppedTools) > 0 {
@@ -608,18 +639,20 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 							responsesFallbackCategory = "responses_translated"
 							// The pivoted replay is the endpoint that answers the client from
 							// here on: log and echo THAT url, not the /responses one that 404'd.
-							req.UpstreamURLActual = adapters.SafeURL(chatURL)
-							result = s.upstreamFor(req.OpenAIPath).ForwardWithHeaders(fwdCtx, req.Method, chatURL, headers, translated)
-							if result != nil && len(droppedTools) > 0 {
-								if result.Header == nil {
-									result.Header = http.Header{}
-								}
-								result.Header.Set(DroppedToolsEchoHeader, strings.Join(droppedTools, ","))
-							}
+							upstreamURL, requestBody = chatURL, translated
+							req.UpstreamURLActual = adapters.SafeURL(upstreamURL)
+							responsesDroppedTools = strings.Join(droppedTools, ",")
+							result = s.upstreamFor(req.OpenAIPath).ForwardWithHeaders(fwdCtx, req.Method, upstreamURL, headers, requestBody)
 						} else {
 							log.Printf("proxy: responses fallback translation missing (request_id=%s)", req.RequestID)
 						}
 					}
+				}
+				if result != nil && responsesDroppedTools != "" {
+					if result.Header == nil {
+						result.Header = http.Header{}
+					}
+					result.Header.Set(DroppedToolsEchoHeader, responsesDroppedTools)
 				}
 				// Convert upstream 2xx bodies back to the client's contract: stream
 				// policy, the translation pair's modes, adapter wrap, response map.
@@ -923,6 +956,16 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 					log.Printf("proxy: error rule %q ignore-monitor status=%d model=%s channel=%d (request_id=%s)", rule.Name, result.StatusCode, req.Model, candidate.Channel.ID, req.RequestID)
 				}
 			}
+			if responsesInputMismatch && !retrySafe {
+				// 如果又发出了 Chat 请求，只能根据这次的结果决定是否可以换渠道。
+				switch result.StatusCode {
+				case http.StatusBadRequest, http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusUnsupportedMediaType, http.StatusUnprocessableEntity:
+					canTryNextChannel = true
+					retryable = false // 协议拒绝与密钥无关，排除整个渠道。
+				case http.StatusTooManyRequests:
+					canTryNextChannel = true
+				}
+			}
 		}
 		if retryable {
 			// 429/5xx take the fixed cooldown (extended by Retry-After).
@@ -965,7 +1008,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 			// write below keys on the EFFECTIVE (mapped) name so sibling
 			// variants sharing the alias stay untouched, and the failover tail
 			// retires only this member even when monitor bookkeeping is skipped.
-			notFound := isModelNotFoundError(result.StatusCode, modelNotFoundText(result))
+			notFound := !responsesInputMismatch && isModelNotFoundError(result.StatusCode, modelNotFoundText(result))
 			if notFound {
 				memberScopedFailure = true
 			}

@@ -100,7 +100,7 @@ type inputItem struct {
 	Content   json.RawMessage `json:"content"`
 	Name      string          `json:"name"`
 	CallID    string          `json:"call_id"`
-	Output    string          `json:"output"`
+	Output    json.RawMessage `json:"output"`
 }
 
 type inputPart struct {
@@ -288,17 +288,32 @@ func responsesInputToMessages(raw json.RawMessage) ([]chatConvMessage, error) {
 			arguments := "{}"
 			if item.Arguments != nil {
 				arguments = *item.Arguments
-			} else if trimmed := strings.TrimSpace(item.Output); trimmed != "" && strings.HasPrefix(trimmed, "{") {
-				arguments = trimmed
-			} else if trimmed != "" {
-				arguments = `{"result":` + strconvQuote(trimmed) + `}`
+			} else if len(item.Output) > 0 {
+				var legacy string
+				if err := json.Unmarshal(item.Output, &legacy); err != nil {
+					return nil, errors.New("responses: invalid legacy function arguments")
+				}
+				if trimmed := strings.TrimSpace(legacy); strings.HasPrefix(trimmed, "{") {
+					arguments = trimmed
+				} else if trimmed != "" {
+					arguments = `{"result":` + strconvQuote(trimmed) + `}`
+				}
 			}
 			call := chatConvCall{ID: item.CallID, Type: "function"}
 			call.Function.Name = item.Name
 			call.Function.Arguments = arguments
 			messages = append(messages, chatConvMessage{Role: "assistant", ToolCalls: []chatConvCall{call}})
 		case "function_call_output":
-			messages = append(messages, chatConvMessage{Role: "tool", Content: item.Output, ToolCallID: item.CallID})
+			// 工具结果可以是字符串或分段文本；含图片的结果不能压成一条 Chat 工具文本。
+			content, err := inputContentText(item.Output)
+			if err != nil {
+				return nil, err
+			}
+			text, ok := content.(string)
+			if !ok {
+				return nil, fmt.Errorf("%w: non-text function output requires a native Responses upstream", ErrUnsupportedFeature)
+			}
+			messages = append(messages, chatConvMessage{Role: "tool", Content: text, ToolCallID: item.CallID})
 		case "reasoning":
 			// Reasoning/summary items carry no direct chat equivalent; skip
 			// them instead of failing the request.

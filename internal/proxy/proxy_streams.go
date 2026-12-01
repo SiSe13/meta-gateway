@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -128,11 +129,13 @@ func classifySSEFrame(frame []byte) (streamPrefixDecision, bool) {
 			Choices []struct {
 				Delta struct {
 					Content          json.RawMessage   `json:"content"`
+					Refusal          json.RawMessage   `json:"refusal"`
 					Role             string            `json:"role"`
 					ToolCalls        []json.RawMessage `json:"tool_calls"`
 					FunctionCall     json.RawMessage   `json:"function_call"`
 					ReasoningContent json.RawMessage   `json:"reasoning_content"`
 				} `json:"delta"`
+				FinishReason string `json:"finish_reason"`
 			} `json:"choices"`
 		}
 		if err := json.Unmarshal(payload, &frameBody); err != nil {
@@ -143,7 +146,8 @@ func classifySSEFrame(frame []byte) (streamPrefixDecision, bool) {
 		}
 		for _, choice := range frameBody.Choices {
 			if jsonValuePresent(choice.Delta.Content) || len(choice.Delta.ToolCalls) > 0 ||
-				jsonValuePresent(choice.Delta.FunctionCall) || jsonValuePresent(choice.Delta.ReasoningContent) {
+				jsonValuePresent(choice.Delta.FunctionCall) || jsonValuePresent(choice.Delta.ReasoningContent) ||
+				jsonValuePresent(choice.Delta.Refusal) || choice.FinishReason == "content_filter" {
 				return streamCommit, true
 			}
 		}
@@ -326,14 +330,23 @@ func aggregateChatStream(body io.Reader) ([]byte, error) {
 		return nil, err
 	}
 	completion := map[string]any{}
-	message := map[string]any{}
-	content := strings.Builder{}
-	reasoning := strings.Builder{}
-	var toolCalls []map[string]any
-	finishReason := any(nil)
+	const maxToolCalls = 128
+	type tool struct {
+		id, kind, name string
+		arguments      strings.Builder
+	}
+	type candidate struct {
+		role                        string
+		content, reasoning, refusal strings.Builder
+		tools                       map[int]*tool
+		finish                      any
+	}
+	// 编号只用作键，稀疏编号不会造成按最大编号分配的空槽位。
+	candidates := map[int]*candidate{}
+	var indices []int
 	var usage map[string]any
-	for _, frame := range bytes.Split(normalizeSSEFrames(raw), []byte("\n\n")) {
-		for _, line := range bytes.Split(frame, []byte("\n")) {
+	for frame := range bytes.SplitSeq(normalizeSSEFrames(raw), []byte("\n\n")) {
+		for line := range bytes.SplitSeq(frame, []byte("\n")) {
 			trimmed := bytes.TrimSpace(line)
 			if !bytes.HasPrefix(trimmed, []byte("data:")) {
 				continue
@@ -347,10 +360,12 @@ func aggregateChatStream(body io.Reader) ([]byte, error) {
 				Created any    `json:"created"`
 				Model   string `json:"model"`
 				Choices []struct {
+					Index int `json:"index"`
 					Delta struct {
 						Role             string `json:"role"`
 						Content          string `json:"content"`
 						ReasoningContent string `json:"reasoning_content"`
+						Refusal          string `json:"refusal"`
 						ToolCalls        []struct {
 							Index    int    `json:"index"`
 							ID       string `json:"id"`
@@ -361,15 +376,10 @@ func aggregateChatStream(body io.Reader) ([]byte, error) {
 							} `json:"function"`
 						} `json:"tool_calls"`
 					} `json:"delta"`
-					FinishReason any            `json:"finish_reason"`
-					FinishRsnStr string         `json:"-"`
-					Usage        map[string]any `json:"-"`
-					Raw          map[string]any `json:"-"`
+					FinishReason any `json:"finish_reason"`
 				} `json:"choices"`
 				Usage map[string]any `json:"usage"`
 			}
-			// Tool-call merging needs the raw map; decode twice, it is cheap
-			// relative to the relay itself.
 			if err := json.Unmarshal(payload, &chunk); err != nil {
 				continue
 			}
@@ -386,11 +396,21 @@ func aggregateChatStream(body io.Reader) ([]byte, error) {
 				usage = chunk.Usage
 			}
 			for _, choice := range chunk.Choices {
-				if choice.Delta.Role != "" {
-					message["role"] = choice.Delta.Role
+				c := candidates[choice.Index]
+				if c == nil {
+					if len(indices) >= 128 {
+						return nil, fmt.Errorf("%w: too many choices", ErrResponseTooLarge)
+					}
+					c = &candidate{role: "assistant"}
+					candidates[choice.Index] = c
+					indices = append(indices, choice.Index)
 				}
-				content.WriteString(choice.Delta.Content)
-				reasoning.WriteString(choice.Delta.ReasoningContent)
+				if choice.Delta.Role != "" {
+					c.role = choice.Delta.Role
+				}
+				c.content.WriteString(choice.Delta.Content)
+				c.reasoning.WriteString(choice.Delta.ReasoningContent)
+				c.refusal.WriteString(choice.Delta.Refusal)
 				for _, call := range choice.Delta.ToolCalls {
 					// A negative index is not a valid slot: the upstream is
 					// misbehaving (or hostile). Skip the fragment rather than
@@ -398,43 +418,58 @@ func aggregateChatStream(body io.Reader) ([]byte, error) {
 					if call.Index < 0 {
 						continue
 					}
-					for toolCalls == nil || call.Index >= len(toolCalls) {
-						toolCalls = append(toolCalls, map[string]any{
-							"index": len(toolCalls), "id": "", "type": "", "function": map[string]any{"name": "", "arguments": ""},
-						})
+					if call.Index >= maxToolCalls {
+						return nil, fmt.Errorf("%w: too many tool calls", ErrResponseTooLarge)
 					}
-					slot := toolCalls[call.Index]
+					if c.tools == nil {
+						c.tools = make(map[int]*tool)
+					}
+					slot := c.tools[call.Index]
+					if slot == nil {
+						slot = &tool{}
+						c.tools[call.Index] = slot
+					}
 					if call.ID != "" {
-						slot["id"] = call.ID
+						slot.id = call.ID
 					}
 					if call.Type != "" {
-						slot["type"] = call.Type
+						slot.kind = call.Type
 					}
-					fn := slot["function"].(map[string]any)
 					if call.Function.Name != "" {
-						fn["name"] = call.Function.Name
+						slot.name = call.Function.Name
 					}
-					fn["arguments"] = fn["arguments"].(string) + call.Function.Arguments
+					slot.arguments.WriteString(call.Function.Arguments)
 				}
 				if choice.FinishReason != nil {
-					finishReason = choice.FinishReason
+					c.finish = choice.FinishReason
 				}
 			}
 		}
 	}
-	if role, _ := message["role"].(string); role == "" {
-		message["role"] = "assistant"
+	slices.Sort(indices)
+	choices := make([]map[string]any, 0, len(indices))
+	for _, index := range indices {
+		c := candidates[index]
+		message := map[string]any{"role": c.role, "content": c.content.String()}
+		if c.reasoning.Len() > 0 {
+			message["reasoning_content"] = c.reasoning.String()
+		}
+		if c.refusal.Len() > 0 {
+			message["refusal"] = c.refusal.String()
+		}
+		if len(c.tools) > 0 {
+			calls := make([]map[string]any, 0, len(c.tools))
+			for i := range maxToolCalls {
+				if slot := c.tools[i]; slot != nil {
+					calls = append(calls, map[string]any{"id": slot.id, "type": slot.kind, "function": map[string]any{"name": slot.name, "arguments": slot.arguments.String()}})
+				}
+			}
+			message["tool_calls"] = calls
+		}
+		choices = append(choices, map[string]any{"index": index, "message": message, "finish_reason": c.finish})
 	}
-	message["content"] = content.String()
-	if reasoning.Len() > 0 {
-		message["reasoning_content"] = reasoning.String()
-	}
-	if toolCalls != nil {
-		message["tool_calls"] = toolCalls
-	}
-	choiceOut := map[string]any{"index": 0, "message": message, "finish_reason": finishReason}
 	completion["object"] = "chat.completion"
-	completion["choices"] = []any{choiceOut}
+	completion["choices"] = choices
 	if usage != nil {
 		completion["usage"] = usage
 	}
@@ -442,6 +477,9 @@ func aggregateChatStream(body io.Reader) ([]byte, error) {
 		completion["created"] = time.Now().Unix()
 	}
 	out, err := json.Marshal(completion)
+	if len(out) > preserveBodyReadLimit {
+		return nil, ErrResponseTooLarge
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -468,7 +506,9 @@ func synthesizeStreamFromCompletion(completion []byte) ([]byte, error) {
 		Created any    `json:"created"`
 		Model   string `json:"model"`
 		Choices []struct {
-			Message map[string]any `json:"message"`
+			Index        int                        `json:"index"`
+			Message      map[string]json.RawMessage `json:"message"`
+			FinishReason json.RawMessage            `json:"finish_reason"`
 		} `json:"choices"`
 		Usage map[string]any `json:"usage"`
 	}
@@ -478,29 +518,35 @@ func synthesizeStreamFromCompletion(completion []byte) ([]byte, error) {
 	if len(parsed.Choices) == 0 {
 		return nil, errors.New("completion has no choices")
 	}
-	delta := map[string]any{}
-	message := parsed.Choices[0].Message
-	if role, _ := message["role"].(string); role != "" {
-		delta["role"] = role
-	}
-	if content, ok := message["content"].(string); ok && content != "" {
-		delta["content"] = content
-	}
-	if reasoning, ok := message["reasoning_content"].(string); ok && reasoning != "" {
-		delta["reasoning_content"] = reasoning
-	}
-	if toolCalls, ok := message["tool_calls"]; ok {
-		delta["tool_calls"] = toolCalls
+	deltas := make([]map[string]any, 0, len(parsed.Choices))
+	endings := make([]map[string]any, 0, len(parsed.Choices))
+	for _, choice := range parsed.Choices {
+		message := choice.Message
+		if raw := message["tool_calls"]; len(raw) > 0 && string(raw) != "null" {
+			var calls []map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &calls); err != nil {
+				return nil, err
+			}
+			for i, call := range calls {
+				if call == nil {
+					return nil, errors.New("completion contains an empty tool call")
+				}
+				call["index"], _ = json.Marshal(i)
+			}
+			message["tool_calls"], _ = json.Marshal(calls)
+		}
+		deltas = append(deltas, map[string]any{"index": choice.Index, "delta": message, "finish_reason": nil})
+		endings = append(endings, map[string]any{"index": choice.Index, "delta": map[string]any{}, "finish_reason": choice.FinishReason})
 	}
 	base := map[string]any{
 		"id": parsed.ID, "object": "chat.completion.chunk",
 		"created": parsed.Created, "model": parsed.Model,
-		"choices": []any{map[string]any{"index": 0, "delta": delta, "finish_reason": nil}},
+		"choices": deltas,
 	}
 	final := map[string]any{
 		"id": parsed.ID, "object": "chat.completion.chunk",
 		"created": parsed.Created, "model": parsed.Model,
-		"choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": "stop"}},
+		"choices": endings,
 	}
 	if parsed.Usage != nil {
 		final["usage"] = parsed.Usage

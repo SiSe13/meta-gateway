@@ -55,12 +55,16 @@ flush_interval -1
 | `audio/*` | ❌ | ✅ |
 | `videos/*`、`video/*` | ❌ | ✅ |
 | `music/*` | ❌ | ✅ |
-| `responses` | ❌ | ✅ |
+| `responses` | 默认不重发；特定输入解码拒绝可转 Chat 或换渠道 | ✅ |
 | chat / completions / embeddings / moderations / messages | ✅ | ✅ |
 | 自定义路径（如 `/v1/systemone`） | ✅ | ✅ |
 
 `Idempotency-Key` 是**调用方对「上游能去重」的承诺**，所以它能为音频、视频、responses 重新打开重试。
 但**图像不行**——跨渠道 / 跨密钥的重放无法靠一个请求头去重，所以图像永不走这条路。
+
+`POST /v1/responses` 收到 `400` 且明确指出 `input` 不匹配 `ResponseInput` 时，网关先尝试在同一渠道转为 Chat。若输入无法转为 Chat，或 Chat 也明确拒绝（400、404、405、415、422、429），跨渠道故障转移已开启且还有重试预算时，会把原始 Responses 请求交给下一候选。成功后，会话粘性跟随实际成功的渠道。普通 400、上游存储的会话或文件引用、后台任务，以及没有幂等键时 Chat 超时或断流，都不会触发这条例外。
+
+若上游明确报 `function_call_output requires call_id`，网关只在无状态请求中识别并移除缺少 `call_id` 的空页面快照占位项，然后在原渠道重发一次。带实际页面内容、已有响应/会话状态或其他工具结果的输入不会被改写。
 
 ### 图像的例外：只重放「生成前的拒绝」
 
