@@ -155,6 +155,13 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 		}
 		finalMeta.HookDecisions = req.HookDecisions
 	}()
+	// Codex 会在 Responses input 中附带无 call_id 的自动上下文；在第一次上游发送前规范化，
+	// 这样压缩后的会话和带 previous_response_id 的请求也不会因同一无效项反复失败。
+	if normalizedRelayPath(req.OpenAIPath) == "responses" {
+		if normalized, ok := normalizeCodexResponsesContext(req.Body); ok {
+			req.Body = normalized
+		}
+	}
 	if rejected := normalizeAndAuthorize(&req); rejected != nil {
 		return rejected, nil
 	}
@@ -660,7 +667,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 					result = sendUpstream(req.OpenAIPath, upstreamURL, requestBody)
 				}
 				if req.OpenAIPath == "responses" && !responsesRepairTried &&
-					attemptRisk != accountRequest && isMissingResponsesCallIDRejection(result) {
+					isMissingResponsesCallIDRejection(result) {
 					terminalErrorRule := false
 					if result.Err == nil && result.StatusCode >= 400 && result.StatusCode < 500 {
 						errorText := modelNotFoundText(result)
@@ -669,7 +676,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 							(rule.Action == store.ErrorRulePassthrough || rule.Action == store.ErrorRuleRewrite)
 					}
 					if !terminalErrorRule {
-						if repaired, ok := repairResponsesFunctionOutputs(requestBody); ok {
+						if repaired, ok := normalizeCodexResponsesContext(requestBody); ok {
 							responsesRepairTried = true
 							if len(replayDecisions) > 0 {
 								refusal := &replayDecisions[len(replayDecisions)-1]

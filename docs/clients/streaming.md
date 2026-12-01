@@ -76,7 +76,7 @@ flush_interval -1
 
 `POST /v1/responses` 收到 `400` 且明确指出 `input` 不匹配 `ResponseInput` 时，网关先尝试在同一渠道转为 Chat。若输入无法转为 Chat，或 Chat 也明确拒绝（400、404、405、415、422、429），跨渠道故障转移已开启且还有重试预算时，会把原始 Responses 请求交给下一候选。成功后，会话粘性跟随实际成功的渠道。普通 400、上游存储的会话或文件引用、后台任务，以及没有幂等键时 Chat 超时或断流，都不会触发这条例外。
 
-若上游明确报 `function_call_output requires call_id`，网关只在无状态请求中修复缺少 `call_id` 的 Codex 页面快照：空快照会移除；有内容的快照会保留为带有“未验证参考数据”标记的 user 文本，避免把网页内容当成已执行的工具结果或指令。其他工具结果及已有响应/会话状态不会被改写；修复后只在原渠道重发一次。请求带 `previous_response_id` 或 `conversation` 时不会触发这条修复，网关也无法从错误文案推回上游保存的对话状态；这类续接若仍失败，需要使用上游支持的 Responses WebSocket v2，或由客户端用完整历史创建新请求。
+Responses 请求进入路由前，网关会把已知 Codex 独立上下文中缺少 `call_id` 的条目转成带来源标记的 user 文本，并保留内容与顺序。当前识别 `agent` 命名空间下的页面快照、`browser_info`、`browser_tabs`、`terminal_info`、`goal_objective`、`untrusted_context`、`ide_context`、`untrusted_content`、`proposed_plan`，以及 `codex_app` 下的 `create_thread`、`send_message_to_thread`。`previous_response_id`、`conversation`、`background` 等其他字段照常传递；网关不会伪造 `call_id`，也不会改写已有调用编号的结果、普通工具结果或未知名称。未知上下文若仍触发上游校验错误，会原样返回，不能靠猜测调用关联来修复。当前 `/v1/responses` 入口是 HTTP 转发，不提供 Responses WebSocket v2；需要 WebSocket v2 的续接能力时，上游/客户端组合须自行支持该传输。
 
 ### 图像的例外：只重放「生成前的拒绝」
 
