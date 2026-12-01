@@ -241,6 +241,7 @@ func (h *TeamHandler) login(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
+		TOTPCode string `json:"totp_code"`
 	}
 	if !teamRead(w, r, &req) {
 		return
@@ -253,6 +254,9 @@ func (h *TeamHandler) login(w http.ResponseWriter, r *http.Request) {
 	valid := checkTeamPassword(hash, req.Password)
 	if !valid || err != nil || u.Status != "active" {
 		teamFail(w, 401, "invalid_credentials")
+		return
+	}
+	if u.Role == "owner" && !requireOperatorTOTP(w, h.db, h.enc, req.TOTPCode) {
 		return
 	}
 	h.issueSession(w, r, u, "password")

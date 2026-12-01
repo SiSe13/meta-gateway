@@ -59,13 +59,15 @@ type Dependencies struct {
 	ExchangeService  *exchange.Service
 	PluginService    *plugins.Service
 	OutboundClient   *http.Client
+	// LiveOutbound 让正式入口的其他服务与路由器共享可热更新的客户端。
+	LiveOutbound *outbound.LiveClient
 	// OutboundPolicy is the policy behind OutboundClient. The process has one
 	// policy, not two: embedders that build their own client pass the policy it
 	// dials with, so a per-endpoint exception registered here (plugin model
 	// discovery) applies to the client that is actually used. nil = build one.
 	OutboundPolicy *outbound.Policy
 	// OutboundImageClient is the client for the image endpoints (longer
-	// response-header ceiling). nil = reuse OutboundClient.
+	// response-header ceiling). nil = create a dedicated live client.
 	OutboundImageClient *http.Client
 	Logger              *slog.Logger
 	Metrics             *observability.Registry
@@ -131,6 +133,10 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 	// pool sizes ride along, which is why they are set here and not in
 	// NewClient's caller.
 	var liveOutbound, liveImage *outbound.LiveClient
+	if dependencies.LiveOutbound != nil {
+		liveOutbound = dependencies.LiveOutbound
+		outboundClient = liveOutbound.Client
+	}
 	if outboundClient == nil {
 		live := outbound.NewLiveClient(outboundPolicy, outbound.ClientOptions{
 			ResponseHeaderTimeout: cfg.OutboundResponseHeaderTimeout,
@@ -278,9 +284,10 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 		tokenLoginBreakGlass: cfg.AdminTokenLogin,
 	}
 	sessionHandler.RegisterPublic(r)
-	adminGroup.Use(teamHandler.AdminAuth(func(token string) bool {
-		return auth.ValidateAdminToken(token, cfg.AdminTokenList(), func(value string) bool { return auth.VerifySessionToken(sessionKey, value) })
-	}))
+	verifyAdmin := func(token string) bool {
+		return auth.ValidateAdminToken(token, cfg.AdminTokenList(), sessionHandler.validOperatorToken)
+	}
+	adminGroup.Use(teamHandler.AdminAuth(verifyAdmin))
 	adminLimiter := ratelimit.New(cfg.AdminRatePerMinute, cfg.AdminRateBurst)
 	relayLimiter := ratelimit.New(cfg.RelayRatePerMinute, cfg.RelayRateBurst)
 	adminGroup.Use(rateLimitMiddleware(adminLimiter, func(*http.Request) int64 { return 0 }, "admin", metrics))
@@ -369,18 +376,17 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 	modelsCache := newModelsCache(5 * time.Second)
 	adminHandler := NewAdminHandler(db, enc, selector, stickyStore, outboundClient, modelsCache)
 	adminHandler.SetKeyInFlightProvider(proxyService.KeyInFlight)
+	adminHandler.keyActivity = proxyService.ActiveKeys
 	teamHandler.SetKeyInFlightProvider(proxyService.KeyInFlight)
 	adminHandler.SetGCService(gcService)
 	// Global outbound proxy (runtime setting proxy_url, hot-swappable): the
 	// transport's proxy hook resolves per-request channel overrides first.
 	globalProxy := outbound.NewGlobalProxy()
-	if outboundClient != nil {
-		outbound.SetClientProxy(outboundClient, func(req *http.Request) (*url.URL, error) {
-			// Keep the same SSRF policy even when an embedder injects a plain
-			// *http.Client instead of the gateway's validating transport.
-			return globalProxy.ForRequest(req, outboundPolicy)
-		})
+	proxyForRequest := func(req *http.Request) (*url.URL, error) {
+		return globalProxy.ForRequest(req, outboundPolicy)
 	}
+	outbound.SetClientProxy(outboundClient, proxyForRequest)
+	outbound.SetClientProxy(imageClient, proxyForRequest)
 	adminHandler.SetProxyValidator(func(raw string) error {
 		return globalProxy.Validate(raw, outboundPolicy)
 	})
@@ -550,17 +556,8 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 		// plugin machinery (same seam as LiveTraceObserver).
 		proxyService.SetInterceptor(pluginService)
 		pluginHandler := NewPluginHandler(pluginService)
-		pluginHandler.SetTokenVerifier(func(token string) bool {
-			return auth.ValidateAdminToken(token, cfg.AdminTokenList(), func(s string) bool {
-				return auth.VerifySessionToken(sessionKey, s)
-			})
-		})
-		// A cookie-session console has no token to hand the iframe, so it asks for
-		// one here; the token is the same signed session the login issues, only
-		// with a lifetime that fits a page load.
-		pluginHandler.SetEmbedTokenMinter(func() (string, error) {
-			return auth.SignSessionToken(sessionKey, pluginEmbedTokenTTL)
-		})
+		pluginHandler.SetTokenVerifier(verifyAdmin)
+		pluginHandler.embedKey = sessionKey
 		pluginHandler.Register(adminGroup)
 		// Public proxy route for iframe embedding (self-verifies ?t=/header).
 		// Registered before r.Mount("/admin", …) so it wins the match.

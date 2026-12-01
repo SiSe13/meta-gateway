@@ -322,6 +322,16 @@ func (s *ChannelStore) ListOverviews(now time.Time) ([]domain.ChannelOverview, e
 	return result, rows.Err()
 }
 
+// HealthCounts 对应 DeriveHealthState 的健康分支，只聚合状态栏需要的数据。
+func (s *ChannelStore) HealthCounts(now time.Time) (total, healthy int, err error) {
+	err = s.db.QueryRow(`WITH troubled AS (
+		SELECT DISTINCT channel_id FROM route_members WHERE fail_count > 0 OR (enabled=1 AND cooldown_until > ?)
+	) SELECT COUNT(*), COUNT(*) FILTER (WHERE c.status NOT IN ('disabled','auto_disabled')
+	  AND c.last_probe_ok=1 AND COALESCE(c.last_probe_error,'')<>? AND t.channel_id IS NULL)
+	  FROM channels c LEFT JOIN troubled t ON t.channel_id=c.id`, now.UTC().Format(time.RFC3339Nano), domain.CategoryProbeSlow).Scan(&total, &healthy)
+	return
+}
+
 // ListEnabled returns all enabled channels.
 func (s *ChannelStore) ListEnabled() ([]domain.Channel, error) {
 	rows, err := s.db.Query(`SELECT `+channelSelectColumns+` FROM channels WHERE status = ? ORDER BY priority, id`, domain.StatusEnabled)
@@ -461,6 +471,33 @@ func (s *ChannelStore) Update(c *domain.Channel) error {
 		return fmt.Errorf("channel update commit: %w", err)
 	}
 	return nil
+}
+
+// MoveGroupToDefault 将指定分组中的渠道原子地移入默认分组。
+func (s *ChannelStore) MoveGroupToDefault(name string) (int64, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || name == "default" {
+		return 0, errors.New("channel group must be a non-default name")
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, fmt.Errorf("channel group delete begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	result, err := tx.Exec(`UPDATE channels SET group_name='default', updated_at=datetime('now') WHERE TRIM(group_name)=?`, name)
+	if err != nil {
+		return 0, fmt.Errorf("channel group delete: %w", err)
+	}
+	moved, err := result.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("channel group delete count: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("channel group delete commit: %w", err)
+	}
+	return moved, nil
 }
 
 // Delete removes a channel, and with it the site's check-in schedule when this

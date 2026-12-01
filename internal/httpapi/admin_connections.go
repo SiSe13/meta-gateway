@@ -21,7 +21,15 @@ type createConnectionRequest struct {
 	GroupName string `json:"group_name"`
 	// ModelSyncMode is optional: an empty value makes Channel.Create inherit
 	// the Admin-configured default (runtime_settings.default_model_sync_mode).
-	ModelSyncMode string `json:"model_sync_mode"`
+	ModelSyncMode           string `json:"model_sync_mode"`
+	Priority                int    `json:"priority"`
+	Weight                  *int   `json:"weight"`
+	MaxReasoningEffort      string `json:"max_reasoning_effort"`
+	MaxConcurrent           int    `json:"max_concurrent"`
+	NonStreamTimeoutSeconds int    `json:"non_stream_timeout_seconds"`
+	StreamPolicy            string `json:"stream_policy"`
+	ProxyURL                string `json:"proxy_url"`
+	CallPolicy              string `json:"call_policy"`
 }
 
 // normalizeBaseURL canonicalizes a provider base URL for site reuse matching
@@ -88,6 +96,27 @@ func (h *AdminHandler) createConnection(w http.ResponseWriter, r *http.Request) 
 	if name == "" {
 		name = hostLabel(baseURL)
 	}
+	groupName := strings.TrimSpace(req.GroupName)
+	if groupName == "" {
+		groupName = "default"
+	}
+	draft := &domain.Channel{
+		Name: name, GroupName: groupName, Priority: req.Priority, Weight: 100, Status: status,
+		TypeHint: strings.TrimSpace(req.TypeHint), ModelsCSV: strings.TrimSpace(req.ModelsCSV),
+		ModelSyncMode: syncMode, UpstreamPathOverride: endpointOverride,
+		MaxReasoningEffort: req.MaxReasoningEffort, MaxConcurrent: req.MaxConcurrent,
+		NonStreamTimeoutSeconds: req.NonStreamTimeoutSeconds, StreamPolicy: req.StreamPolicy,
+		ProxyURL: req.ProxyURL, CallPolicy: req.CallPolicy,
+	}
+	if req.Weight != nil {
+		draft.Weight = *req.Weight
+	}
+	// 修改和创建共用高级设置校验，失败时尚未写入站点、密钥或渠道。
+	if err := h.validateConnectionSettings(draft); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	proxy.ApplyProviderProfile(draft, platform)
 
 	// Reuse an existing site with the same normalized base URL.
 	siteID, reusedSite := int64(0), false
@@ -126,28 +155,7 @@ func (h *AdminHandler) createConnection(w http.ResponseWriter, r *http.Request) 
 		writeStoreError(w, err)
 		return
 	}
-	groupName := strings.TrimSpace(req.GroupName)
-	if groupName == "" {
-		groupName = "default"
-	}
-	draft := &domain.Channel{
-		SiteID:               &siteID,
-		CredentialID:         &credID,
-		Name:                 name,
-		GroupName:            groupName,
-		Priority:             0,
-		Weight:               100,
-		Status:               status,
-		TypeHint:             strings.TrimSpace(req.TypeHint),
-		ModelsCSV:            strings.TrimSpace(req.ModelsCSV),
-		ModelSyncMode:        syncMode,
-		UpstreamPathOverride: endpointOverride,
-	}
-	// A provider whose wire contract is not OpenAI chat ships its endpoint and
-	// field mapping with the provider itself (see proxy.ProviderProfile), so
-	// picking it is enough — the connection is created already able to talk to
-	// the upstream, without the operator writing a mapping by hand.
-	proxy.ApplyProviderProfile(draft, platform)
+	draft.SiteID, draft.CredentialID = &siteID, &credID
 	channelID, err := h.db.Channel.Create(draft)
 	if err != nil {
 		_ = h.db.Credential.Delete(credID)

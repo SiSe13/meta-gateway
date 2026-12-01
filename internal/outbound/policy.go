@@ -349,9 +349,6 @@ func (t *liveTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 func (t *liveTransport) setProxy(hook func(*http.Request) (*url.URL, error)) {
 	t.proxy.Store(hook)
-	if transport := t.current.Load(); transport != nil {
-		transport.Proxy = wrapProxyHook(hook)
-	}
 }
 
 func (t *liveTransport) proxyHook() func(*http.Request) (*url.URL, error) {
@@ -367,8 +364,10 @@ func (t *liveTransport) proxyHook() func(*http.Request) (*url.URL, error) {
 // runtime through Rebuild.
 func NewLiveClient(policy *Policy, opts ClientOptions) *LiveClient {
 	inner := &liveTransport{}
-	inner.current.Store(newTransport(policy, opts))
-	return &LiveClient{Client: newClient(policy, inner, opts), policy: policy, inner: inner}
+	inner.setProxy(opts.Proxy)
+	c := &LiveClient{Client: newClient(policy, inner, opts), policy: policy, inner: inner}
+	c.Rebuild(opts)
+	return c
 }
 
 // Rebuild replaces the transport with one built from opts. Requests already in
@@ -378,8 +377,14 @@ func (c *LiveClient) Rebuild(opts ClientOptions) {
 	if c == nil {
 		return
 	}
-	opts.Proxy = c.inner.proxyHook()
-	c.inner.current.Store(newTransport(c.policy, opts))
+	// 传输层只使用外层本次已验证的代理；热更新不能重新选择目的地。
+	opts.Proxy = func(req *http.Request) (*url.URL, error) {
+		proxyURL, _ := req.Context().Value(proxyURLContextKey{}).(*url.URL)
+		return proxyURL, nil
+	}
+	if old := c.inner.current.Swap(newTransport(c.policy, opts)); old != nil {
+		old.CloseIdleConnections()
+	}
 }
 
 // newTransport builds the transport carrying every knob the settings can change.
@@ -432,10 +437,22 @@ func newClient(policy *Policy, next http.RoundTripper, opts ClientOptions) *http
 		if err := policy.ValidateURL(req.URL.String()); err != nil {
 			return ErrBlocked
 		}
-		if len(via) > 0 && !sameOrigin(via[len(via)-1].URL, req.URL) {
-			req.Header.Del("Authorization")
-			req.Header.Del("Cookie")
-			req.Header.Del("Proxy-Authorization")
+		for _, previous := range via {
+			if !sameOrigin(previous.URL, req.URL) {
+				// 自定义头与请求体都可能含供应商凭据。跨源只放行不带正文和私有头的公开读取。
+				for name := range via[0].Header {
+					switch http.CanonicalHeaderKey(name) {
+					case "Accept", "Accept-Encoding", "Accept-Language", "User-Agent":
+					default:
+						return http.ErrUseLastResponse
+					}
+				}
+				if via[0].Method != http.MethodGet && via[0].Method != http.MethodHead || via[0].URL.RawQuery != "" || via[0].URL.User != nil || via[0].Body != nil && via[0].Body != http.NoBody {
+					return http.ErrUseLastResponse
+				}
+				req.Header.Del("Referer")
+				break
+			}
 		}
 		return nil
 	}
@@ -457,6 +474,8 @@ func (t validatingTransport) RoundTrip(req *http.Request) (*http.Response, error
 		// SetClientProxy may replace the hook after client construction, so read
 		// the live transport field instead of relying only on the snapshot.
 		proxyHook = transport.Proxy
+	} else if live, ok := t.next.(*liveTransport); ok {
+		proxyHook = live.proxyHook()
 	}
 	if proxyHook != nil {
 		proxyURL, err := proxyHook(req)
@@ -473,9 +492,10 @@ func (t validatingTransport) RoundTrip(req *http.Request) (*http.Response, error
 			// The wrapped transport.Proxy hook recognizes this context value and
 			// returns the already-validated URL without invoking user code again.
 			copyURL := *proxyURL
-			ctx := context.WithValue(req.Context(), proxyURLContextKey{}, &copyURL)
-			req = req.Clone(ctx)
+			proxyURL = &copyURL
 		}
+		// 直连也是本次请求的最终选择，动态代理函数不能再调用一次。
+		req = req.WithContext(context.WithValue(req.Context(), proxyURLContextKey{}, proxyURL))
 	}
 	return t.next.RoundTrip(req)
 }

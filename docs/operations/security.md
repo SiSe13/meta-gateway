@@ -13,13 +13,15 @@
 POST /admin/session   →  { "username": "<管理员>", "password": "<密码>" }  →  返回 session_token
 ```
 
-之后所有管理接口用 `Authorization: Bearer <session_token>`。
+个人模式的后续管理请求使用 `Authorization: Bearer <session_token>`；团队模式使用服务端签发的 Cookie 会话。
 
-**session token 默认只驻留内存**（操作员可以主动选择标签页级 `sessionStorage`）。它**不进 Cookie、不进 `localStorage`、不进 URL、不进配置、不进日志**。收到 `401` 即失效当前 UI 会话。
+个人模式的会话令牌默认只驻留内存，选择「记住登录」后保存在该浏览器的 `localStorage`。修改站长密码后，旧会话失效，当前浏览器会收到新会话。升级到使用账号版本签名的版本时，持有旧签名令牌的浏览器需要重新登录。
 
-> 这条约束决定了几个连带设计：控制台不通过 URL 传 token；插件 iframe 用 `?t=` 传的是**插件自己的**令牌，且 iframe 的 sandbox 阻断父源读取 sessionStorage。
+插件 iframe 使用独立的 `?t=` 票据，仅对指定插件有效，十分钟后过期。管理接口不接受该票据，插件代理也不会向插件发送浏览器 Cookie，或允许插件为网关设置 Cookie。
 
 ### 二次验证（TOTP）
+
+启用后，个人和团队模式下的站长密码登录都要求动态码；普通成员不使用站长的动态码。
 
 | 接口 | 作用 |
 | :--- | :--- |

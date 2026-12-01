@@ -33,6 +33,7 @@ type AdminHandler struct {
 	modelsCache *modelsCache
 	// keyInFlight 提供转发服务统计的令牌实时请求数。
 	keyInFlight func(int64) int
+	keyActivity func() map[int64]int
 	// gcService drives scheduled + manual database maintenance (may be nil).
 	gcService *maintenance.GCService
 	// validateProxyURL validates a per-channel proxy URL against the outbound
@@ -144,6 +145,8 @@ func (h *AdminHandler) Register(r chi.Router) {
 	r.Get("/channels", h.listChannels)
 	r.Get("/search", h.globalSearch)
 	r.Get("/channels/overview", h.listChannelOverviews)
+	r.Get("/channels/health-counts", h.channelHealthCounts)
+	r.Delete("/channel-groups", h.deleteChannelGroup)
 	r.Post("/channels", h.createChannel)
 	r.Post("/channels/{id}/duplicate", h.duplicateChannel)
 	r.Post("/reset", h.factoryReset)

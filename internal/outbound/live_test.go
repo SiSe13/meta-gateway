@@ -72,8 +72,8 @@ func TestLiveClientRebuildKeepsTheProxyHook(t *testing.T) {
 		t.Fatalf("get: %v", err)
 	}
 	response.Body.Close()
-	if calls == 0 {
-		t.Fatal("the proxy hook was dropped by Rebuild")
+	if calls != 1 {
+		t.Fatalf("proxy selections per request = %d, want 1", calls)
 	}
 }
 

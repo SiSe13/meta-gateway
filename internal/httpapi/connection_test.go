@@ -94,6 +94,29 @@ func TestConnectionCreateHappyPath(t *testing.T) {
 	}
 }
 
+func TestConnectionAdvancedFieldsSaveTogether(t *testing.T) {
+	base, _, db := setupServer(t, "http://127.0.0.1:1")
+	body := map[string]any{"name": "advanced", "secret": "example", "base_url": "https://settings.example", "max_concurrent": -1}
+	count := func() [3]int {
+		var n [3]int
+		if err := db.QueryRow(`SELECT (SELECT count(*) FROM sites),(SELECT count(*) FROM credentials),(SELECT count(*) FROM channels)`).Scan(&n[0], &n[1], &n[2]); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := count()
+	if status, _ := postConnection(t, base, "admin-secret", body); status != 400 || count() != before {
+		t.Fatal("invalid settings left a partial connection")
+	}
+	body["max_concurrent"] = 7
+	body["call_policy"] = "real_calls_only"
+	body["weight"] = 0
+	status, conn := postConnection(t, base, "admin-secret", body)
+	if status != 201 || conn.Channel.MaxConcurrent != 7 || conn.Channel.CallPolicy != "real_calls_only" || conn.Channel.Weight != 0 {
+		t.Fatal("advanced settings not saved on creation")
+	}
+}
+
 func TestConnectionCreateReusesSiteByNormalizedURL(t *testing.T) {
 	base, _, _ := setupServer(t, "http://127.0.0.1:1")
 

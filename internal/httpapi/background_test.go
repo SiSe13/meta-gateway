@@ -13,6 +13,7 @@ import (
 
 	"github.com/lan/meta-gateway/internal/config"
 	"github.com/lan/meta-gateway/internal/crypto"
+	"github.com/lan/meta-gateway/internal/outbound"
 	"github.com/lan/meta-gateway/internal/store"
 )
 
@@ -76,6 +77,11 @@ func TestMain(m *testing.M) {
 // production builds.
 func NewTestRouter(t *testing.T, cfg *config.Config, db *store.DB, enc *crypto.Encrypter) http.Handler {
 	t.Helper()
+	return newTestRouterWithDeps(t, cfg, db, enc, Dependencies{})
+}
+
+func newTestRouterWithDeps(t *testing.T, cfg *config.Config, db *store.DB, enc *crypto.Encrypter, deps Dependencies) http.Handler {
+	t.Helper()
 	// A manual collect refreshes the monitoring-directory snapshot — that is the
 	// third-party evidence the console shows for the site being collected — and no
 	// test may depend on the shipped directory being reachable. Only an unset
@@ -85,7 +91,7 @@ func NewTestRouter(t *testing.T, cfg *config.Config, db *store.DB, enc *crypto.E
 	if cfg != nil && cfg.SiteProbeCatalogURL == "" {
 		cfg.SiteProbeCatalogURL = emptyDirectoryURL(t)
 	}
-	handler := New(cfg, db, enc)
+	handler := NewWithDependencies(cfg, db, enc, deps)
 	// t.Cleanup runs after the test body's own defers, so the test's
 	// `defer db.Close()` has already run by the time the schedulers stop.
 	// The window where a tick can land on a closed database is therefore
@@ -98,6 +104,37 @@ func NewTestRouter(t *testing.T, cfg *config.Config, db *store.DB, enc *crypto.E
 		StopBackground(ctx)
 	})
 	return handler
+}
+
+// 正式入口提前创建的共享客户端必须采用路由器加载的超时配置。
+func TestSharedProductionClientUsesRuntimeLimits(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.OpenTest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	enc, err := crypto.New("test-master-key-for-shared-client")
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := outbound.NewPolicy(outbound.Options{AllowCIDRs: []string{"127.0.0.0/8"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := outbound.NewLiveClient(policy, outbound.ClientOptions{ResponseHeaderTimeout: time.Millisecond})
+	cfg := &config.Config{DataDir: dir, OutboundResponseHeaderTimeout: 2 * time.Second}
+	newTestRouterWithDeps(t, cfg, db, enc, Dependencies{OutboundPolicy: policy, LiveOutbound: live})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(50 * time.Millisecond)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	resp, err := live.Get(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
 }
 
 // emptyDirectoryURL serves a monitoring directory's documented payload with no

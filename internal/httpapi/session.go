@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"hash/fnv"
 	"net/http"
 	"strconv"
@@ -124,6 +125,9 @@ func (h *sessionHandler) login(w http.ResponseWriter, r *http.Request) {
 					writeError(w, http.StatusUnauthorized, "invalid_credentials")
 					return
 				}
+				if u.Role == "owner" && !requireOperatorTOTP(w, h.db, h.enc, req.TOTPCode) {
+					return
+				}
 				if h.team.enabled() {
 					h.team.issueSession(w, r, u, "password")
 					return
@@ -134,7 +138,7 @@ func (h *sessionHandler) login(w http.ResponseWriter, r *http.Request) {
 					writeError(w, http.StatusUnauthorized, "invalid_credentials")
 					return
 				}
-				h.writeOperatorSession(w)
+				h.writeOperatorSession(w, http.StatusOK, u.ID, u.Version)
 				return
 			case !errors.Is(err, sql.ErrNoRows):
 				writeError(w, http.StatusInternalServerError, "auth_unavailable")
@@ -169,31 +173,69 @@ func (h *sessionHandler) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "invalid_credentials")
 		return
 	}
-	state, err := h.db.AdminTOTP.Get()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "totp state")
+	if !requireOperatorTOTP(w, h.db, h.enc, req.TOTPCode) {
 		return
 	}
-	if state.Enabled {
-		secret, derr := h.enc.Decrypt(state.SecretEncrypted)
-		if derr != nil || !totp.Verify(string(secret), req.TOTPCode, time.Now()) {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "totp_required"})
-			return
-		}
+	var id int64
+	var version int
+	err := h.db.QueryRow(`SELECT id,session_version FROM team_users WHERE role='owner' AND status='active' ORDER BY id LIMIT 1`).Scan(&id, &version)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		writeError(w, 500, "auth_unavailable")
+		return
 	}
-	h.writeOperatorSession(w)
+	h.writeOperatorSession(w, http.StatusOK, id, version)
 }
 
-// writeOperatorSession signs in the deployment principal — the identity the raw
-// admin token has always produced. The owner account uses it too, so a claimed
-// credential keeps working on a gateway whose member module is switched off.
-func (h *sessionHandler) writeOperatorSession(w http.ResponseWriter) {
-	sessionToken, err := auth.SignSessionToken(h.sessionKey, sessionTTL)
+// requireOperatorTOTP 在所有站长密码入口签发会话前验证同一个动态码。
+func requireOperatorTOTP(w http.ResponseWriter, db *store.DB, enc encryptor, code string) bool {
+	state, err := db.AdminTOTP.Get()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "totp state")
+		return false
+	}
+	if state.Enabled {
+		secret, derr := enc.Decrypt(state.SecretEncrypted)
+		if derr != nil || !totp.Verify(string(secret), code, time.Now()) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "totp_required"})
+			return false
+		}
+	}
+	return true
+}
+
+// 绑定校验密码时读到的版本，改密与登录并发时也不能签出新版会话。
+func (h *sessionHandler) operatorToken(id int64, version int) (string, error) {
+	key := auth.ScopedSigningKey(h.sessionKey, fmt.Sprintf("owner:%d:%d", id, version))
+	token, err := auth.SignSessionToken(key, sessionTTL)
+	return auth.SessionPrefix + strconv.FormatInt(id, 10) + ":" + strings.TrimPrefix(token, auth.SessionPrefix), err
+}
+
+func (h *sessionHandler) validOperatorToken(token string) bool {
+	subject, payload, ok := strings.Cut(strings.TrimPrefix(token, auth.SessionPrefix), ":")
+	id, err := strconv.ParseInt(subject, 10, 64)
+	if !ok || err != nil || id < 0 || !strings.HasPrefix(token, auth.SessionPrefix) {
+		return false
+	}
+	var version int
+	if id == 0 {
+		if h.ownerClaimed() {
+			return false
+		}
+	} else if err := h.db.QueryRow(`SELECT session_version FROM team_users WHERE id=? AND role='owner' AND status='active'`, id).Scan(&version); err != nil {
+		return false
+	}
+	key := auth.ScopedSigningKey(h.sessionKey, fmt.Sprintf("owner:%d:%d", id, version))
+	return auth.VerifySessionToken(key, auth.SessionPrefix+payload)
+}
+
+func (h *sessionHandler) writeOperatorSession(w http.ResponseWriter, status int, id int64, version int) {
+	sessionToken, err := h.operatorToken(id, version)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "session token")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"session_token": sessionToken})
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, status, map[string]string{"session_token": sessionToken})
 }
 
 func hashLoginKey(value string) int64 {

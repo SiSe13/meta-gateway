@@ -18,6 +18,8 @@ func newPluginReverseProxy(target *url.URL, transport http.RoundTripper, mode si
 			req := request.Out
 			req.URL.Scheme, req.URL.Host, req.URL.Path = target.Scheme, target.Host, target.Path
 			req.URL.RawPath = ""
+			req.Header.Del("Cookie")
+			req.Header.Del("Referer")
 			if key != "" {
 				req.Header.Set("X-Plugin-Key", key)
 			}
@@ -34,6 +36,10 @@ func newPluginReverseProxy(target *url.URL, transport http.RoundTripper, mode si
 			req.URL.RawQuery = query.Encode()
 			request.SetXForwarded()
 		},
-		ModifyResponse: func(resp *http.Response) error { setPluginSecurityHeaderValues(resp.Header); return nil },
+		ModifyResponse: func(resp *http.Response) error {
+			resp.Header.Del("Set-Cookie")
+			setPluginSecurityHeaderValues(resp.Header)
+			return nil
+		},
 	}
 }

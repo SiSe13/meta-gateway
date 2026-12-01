@@ -9,6 +9,28 @@ import (
 	"github.com/lan/meta-gateway/internal/auth"
 )
 
+func TestPersonalPasswordRotationInvalidatesOldBearer(t *testing.T) {
+	e := newTeamTestEnv(t)
+	var original, rotated struct {
+		Token string `json:"session_token"`
+	}
+	if err := json.Unmarshal(e.admin("POST", "/admin/operator/claim", map[string]string{"username": "boss", "password": "first-password", "token": "team-admin-secret"}, 200), &original); err != nil || original.Token == "" {
+		t.Fatal("missing original session")
+	}
+	code, raw, _ := e.call(http.DefaultClient, "POST", "/admin/operator/claim", map[string]string{"username": "boss", "password": "next-password", "current_password": "first-password"}, original.Token, "")
+	if code != 200 || json.Unmarshal(raw, &rotated) != nil || rotated.Token == "" {
+		t.Fatal("no renewed session after change")
+	}
+	for _, item := range []struct {
+		token string
+		want  int
+	}{{original.Token, 401}, {rotated.Token, 200}} {
+		if code, _, _ := e.call(http.DefaultClient, "GET", "/admin/sites", nil, item.token, ""); code != item.want {
+			t.Fatalf("session status %d, want %d", code, item.want)
+		}
+	}
+}
+
 // The upgrade path: a deployment whose only credential is ADMIN_TOKEN can still
 // sign in, and the console can then claim one real account. Once that account
 // exists the token stops being a password — which is what makes the upgrade

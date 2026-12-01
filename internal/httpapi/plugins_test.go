@@ -85,7 +85,8 @@ func TestProxySidecarInjectsConfig(t *testing.T) {
 	}
 
 	// No config set: header must be absent.
-	req := httptest.NewRequest(http.MethodGet, "/admin/plugins/config-plugin/proxy/api/echo?t=admin-test", nil)
+	req := httptest.NewRequest(http.MethodGet, "/admin/plugins/config-plugin/proxy/api/echo", nil)
+	req.Header.Set("Authorization", "Bearer admin-test")
 	rr = httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
@@ -103,7 +104,8 @@ func TestProxySidecarInjectsConfig(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("save config = %d body=%s", rr.Code, rr.Body.String())
 	}
-	req = httptest.NewRequest(http.MethodGet, "/admin/plugins/config-plugin/proxy/api/echo?t=admin-test", nil)
+	req = httptest.NewRequest(http.MethodGet, "/admin/plugins/config-plugin/proxy/api/echo", nil)
+	req.Header.Set("Authorization", "Bearer admin-test")
 	rr = httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
@@ -128,7 +130,8 @@ func TestRegisterSidecarEndpoint(t *testing.T) {
 	}
 
 	// Now enabled: proxy to the plugin's page path.
-	req = httptest.NewRequest(http.MethodGet, "/admin/plugins/proxy-plugin/proxy/?t=admin-test", nil)
+	req = httptest.NewRequest(http.MethodGet, "/admin/plugins/proxy-plugin/proxy/", nil)
+	req.Header.Set("Authorization", "Bearer admin-test")
 	rr = httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK || rr.Body.String() != "page:proxy-plugin" {
@@ -136,7 +139,8 @@ func TestRegisterSidecarEndpoint(t *testing.T) {
 	}
 
 	// API path with X-Plugin-Key injected.
-	req = httptest.NewRequest(http.MethodGet, "/admin/plugins/proxy-plugin/proxy/api/echo?t=admin-test", nil)
+	req = httptest.NewRequest(http.MethodGet, "/admin/plugins/proxy-plugin/proxy/api/echo", nil)
+	req.Header.Set("Authorization", "Bearer admin-test")
 	rr = httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"plugin":"proxy-plugin"`) {
@@ -165,7 +169,8 @@ func TestRegisterSidecarEndpointKeyInjected(t *testing.T) {
 	if rr.Code != http.StatusCreated {
 		t.Fatalf("register with key = %d body=%s", rr.Code, rr.Body.String())
 	}
-	req = httptest.NewRequest(http.MethodGet, "/admin/plugins/keyed-plugin/proxy/api/echo?t=admin-test", nil)
+	req = httptest.NewRequest(http.MethodGet, "/admin/plugins/keyed-plugin/proxy/api/echo", nil)
+	req.Header.Set("Authorization", "Bearer admin-test")
 	rr = httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"key":"sekrit"`) {

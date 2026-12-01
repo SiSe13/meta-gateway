@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/lan/meta-gateway/internal/auth"
 	"github.com/lan/meta-gateway/internal/plugins"
 )
 
@@ -26,14 +27,9 @@ const (
 )
 
 type PluginHandler struct {
-	service *plugins.Service
-	// mintEmbedToken issues the short-lived bearer a console without one can put
-	// in the iframe URL. Wired by the router to the same signer the login uses, so
-	// there is no second way to authenticate.
-	mintEmbedToken func() (string, error)
-	// verifyAdmin validates an admin token (raw or session). Wired by
-	// SetTokenVerifier for the public proxy route, which accepts the token
-	// via ?t= because iframes cannot send Authorization headers.
+	service  *plugins.Service
+	embedKey []byte
+	// 管理凭据只接受 Authorization 请求头，不能用于 iframe URL。
 	verifyAdmin func(string) bool
 }
 
@@ -46,16 +42,12 @@ func NewPluginHandler(service *plugins.Service) *PluginHandler {
 // enough to load the page; the console mints another when it needs one.
 const pluginEmbedTokenTTL = 10 * time.Minute
 
-// SetTokenVerifier wires the admin token validator used by the public
-// sidecar proxy route (Authorization header or ?t= query).
+// SetTokenVerifier 用于代理请求头中的管理凭据，不用于 URL 票据。
 func (h *PluginHandler) SetTokenVerifier(fn func(string) bool) {
 	h.verifyAdmin = fn
 }
 
-// SetEmbedTokenMinter wires the signer behind /plugins/{id}/embed-token.
-func (h *PluginHandler) SetEmbedTokenMinter(fn func() (string, error)) {
-	h.mintEmbedToken = fn
-}
+const pluginTicketPrefix = "mg-embed."
 
 func (h *PluginHandler) Register(r chi.Router) {
 	r.Get("/plugins/catalog", h.catalog)
@@ -77,29 +69,25 @@ func (h *PluginHandler) Register(r chi.Router) {
 	r.Put("/plugins/{id}/config", h.putPluginConfig)
 }
 
-// embedToken mints the bearer an embedded plugin page authenticates with. The
-// console normally already holds one, but a cookie-session login (team mode)
-// has no token to put in the iframe URL at all — the page would then be
-// requested with an empty ?t= and the public proxy route rightly refuses it.
-// Minting here reuses the login signer, so nothing new can authenticate.
+// embedToken 只签发指定插件可用的导航票据。
 func (h *PluginHandler) embedToken(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if !h.service.IsEnabled(id) {
 		writeError(w, http.StatusNotFound, "plugin_not_enabled")
 		return
 	}
-	if h.mintEmbedToken == nil {
+	if len(h.embedKey) == 0 {
 		writeError(w, http.StatusServiceUnavailable, "plugin_token_unavailable")
 		return
 	}
-	token, err := h.mintEmbedToken()
+	token, err := auth.SignSessionToken(auth.ScopedSigningKey(h.embedKey, "plugin:"+id), pluginEmbedTokenTTL)
 	if err != nil || token == "" {
 		slog.Warn("plugin embed token", "id", id, "error", err)
 		writeError(w, http.StatusInternalServerError, "plugin_token_failed")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]string{"token": token})
+	writeJSON(w, http.StatusOK, map[string]string{"token": pluginTicketPrefix + strings.TrimPrefix(token, auth.SessionPrefix)})
 }
 
 // marketList returns the plugin market: all installable entries from every
@@ -418,7 +406,7 @@ func (h *PluginHandler) updateSidecar(w http.ResponseWriter, r *http.Request) {
 // proxySidecar reverse-proxies requests to an enabled sidecar plugin's
 // service. Path /plugins/{id}/proxy/ (no trailing path) serves the plugin's
 // configured page path. The admin token is accepted via the standard
-// Authorization header or the ?t= query parameter (for iframe embedding);
+// Authorization header; iframe navigation uses a plugin-scoped query ticket;
 // every proxied request carries X-Plugin-Key when the plugin has an API key.
 //
 // Authorization handling is deliberately split into two explicit modes:
@@ -439,7 +427,7 @@ func (h *PluginHandler) proxySidecar(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "plugin_not_sidecar")
 		return
 	}
-	authMode, pluginToken := h.sidecarAuth(r, spec.APIKey)
+	authMode, pluginToken := h.sidecarAuth(r, id, spec.APIKey)
 	if authMode == sidecarAuthUnauthorized {
 		http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
 		return
@@ -483,7 +471,7 @@ func (h *PluginHandler) forwardAPIPrefix(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusNotFound, "plugin_not_enabled")
 		return
 	}
-	authMode, pluginToken := h.sidecarAuth(r, owner.Spec.APIKey)
+	authMode, pluginToken := h.sidecarAuth(r, owner.ID, owner.Spec.APIKey)
 	if authMode == sidecarAuthUnauthorized {
 		http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
 		return
@@ -505,11 +493,11 @@ func (h *PluginHandler) forwardAPIPrefix(w http.ResponseWriter, r *http.Request)
 }
 
 // sidecarAuth authenticates a public sidecar request and returns the forwarding
-// mode.  A query token is accepted only as an admin token for iframe bootstrap;
+// mode. A query token is accepted only as a plugin-scoped iframe ticket;
 // plugin API credentials must arrive in an Authorization header and match the
 // key explicitly registered for that sidecar.  This prevents arbitrary bearer
 // values from becoming an authentication bypass.
-func (h *PluginHandler) sidecarAuth(r *http.Request, pluginKey string) (sidecarAuthMode, string) {
+func (h *PluginHandler) sidecarAuth(r *http.Request, id, pluginKey string) (sidecarAuthMode, string) {
 	if r == nil {
 		return sidecarAuthUnauthorized, ""
 	}
@@ -548,7 +536,8 @@ func (h *PluginHandler) sidecarAuth(r *http.Request, pluginKey string) (sidecarA
 	if len(queryValues) == 1 {
 		queryToken = strings.TrimSpace(queryValues[0])
 	}
-	if queryToken != "" && h.verifyAdmin != nil && h.verifyAdmin(queryToken) {
+	if payload, ok := strings.CutPrefix(queryToken, pluginTicketPrefix); ok && len(h.embedKey) > 0 &&
+		auth.VerifySessionToken(auth.ScopedSigningKey(h.embedKey, "plugin:"+id), auth.SessionPrefix+payload) {
 		return sidecarAuthAdmin, ""
 	}
 	return sidecarAuthUnauthorized, ""

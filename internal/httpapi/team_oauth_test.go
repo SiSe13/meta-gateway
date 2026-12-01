@@ -11,6 +11,21 @@ import (
 	"testing"
 )
 
+func TestLimitedAdminOAuthBindingRoleBoundary(t *testing.T) {
+	e := newTeamTestEnv(t)
+	e.enable()
+	admin := e.member("manager", "admin")
+	member := e.member("regular", "member")
+	var ownerID int64
+	if err := e.db.QueryRow(`SELECT id FROM team_users WHERE role='owner'`).Scan(&ownerID); err != nil {
+		t.Fatal(err)
+	}
+	path := "/admin/team/users/" + strconv.FormatInt(ownerID, 10) + "/identities"
+	admin.request("GET", path, nil, 403)
+	admin.request("DELETE", path+"/1", nil, 403)
+	admin.request("GET", "/admin/team/users/"+strconv.FormatInt(member.userID, 10)+"/identities", nil, 200)
+}
+
 // oauthMockProvider is a stand-in for GitHub/Linux.do: one token endpoint and
 // one userinfo endpoint, whose URLs the config points at so the flow can be
 // driven end to end without touching the internet.

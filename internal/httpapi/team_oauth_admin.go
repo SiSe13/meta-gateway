@@ -164,11 +164,11 @@ type oauthBindingView struct {
 }
 
 func (h *TeamHandler) userIdentities(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r, "id")
+	user, ok := h.managedUser(w, r)
 	if !ok {
 		return
 	}
-	rows, err := h.db.Query(`SELECT id,provider,email,name,created_at,last_login_at FROM team_identities WHERE user_id=? ORDER BY provider`, id)
+	rows, err := h.db.Query(`SELECT id,provider,email,name,created_at,last_login_at FROM team_identities WHERE user_id=? ORDER BY provider`, user.ID)
 	if err != nil {
 		teamFail(w, 500, "load_failed")
 		return
@@ -193,7 +193,7 @@ func (h *TeamHandler) userIdentities(w http.ResponseWriter, r *http.Request) {
 // deleteIdentity unbinds one provider account. The member keeps their login
 // name and password: unlinking removes a way in, not the account.
 func (h *TeamHandler) deleteIdentity(w http.ResponseWriter, r *http.Request) {
-	userID, ok := pathID(w, r, "id")
+	user, ok := h.managedUser(w, r)
 	if !ok {
 		return
 	}
@@ -201,7 +201,7 @@ func (h *TeamHandler) deleteIdentity(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	res, err := h.db.Exec(`DELETE FROM team_identities WHERE id=? AND user_id=?`, identityID, userID)
+	res, err := h.db.Exec(`DELETE FROM team_identities WHERE id=? AND user_id=?`, identityID, user.ID)
 	if err != nil {
 		teamFail(w, 500, "save_failed")
 		return
@@ -211,7 +211,7 @@ func (h *TeamHandler) deleteIdentity(w http.ResponseWriter, r *http.Request) {
 		teamFail(w, 404, "not_found")
 		return
 	}
-	h.audit(r, "team.oauth.unlink", userID)
+	h.audit(r, "team.oauth.unlink", user.ID)
 	teamJSON(w, 200, map[string]bool{"ok": true})
 }
 

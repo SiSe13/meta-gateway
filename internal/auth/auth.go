@@ -270,8 +270,13 @@ const SessionPrefix = "mg-sess."
 // SessionSigningKey基于主密钥派生稳定签名密钥，账号凭据单独保存在数据库中。
 func SessionSigningKey(masterKey []byte, adminTokens []string) []byte {
 	_ = adminTokens // 保留参数，兼容现有嵌入调用方。
+	return ScopedSigningKey(masterKey, "admin-session-key:v2")
+}
+
+// ScopedSigningKey 隔离账号版本和插件用途，不同作用域不能互验票据。
+func ScopedSigningKey(masterKey []byte, scope string) []byte {
 	mac := hmac.New(sha256.New, masterKey)
-	mac.Write([]byte("admin-session-key:v2"))
+	mac.Write([]byte(scope))
 	return mac.Sum(nil)
 }
 

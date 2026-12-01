@@ -8,6 +8,36 @@ import (
 	"github.com/lan/meta-gateway/internal/store"
 )
 
+func TestHealthCountsMatchOverview(t *testing.T) {
+	db := openTestDB(t)
+	_, id := channelProjectionFixture(t, db)
+	now := time.Now()
+	for _, phase := range []string{
+		`UPDATE channels SET last_probe_ok=1 WHERE id=?`,
+		`UPDATE route_members SET fail_count=1 WHERE channel_id=?`,
+		`UPDATE route_members SET fail_count=0, cooldown_until='2999-01-01' WHERE channel_id=?`,
+		`UPDATE channels SET status='disabled' WHERE id=?`,
+	} {
+		if _, err := db.Exec(phase, id); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := db.Channel.ListOverviews(now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := 0
+		for _, r := range rows {
+			if r.HealthState == domain.HealthStateHealthy {
+				want++
+			}
+		}
+		total, healthy, err := db.Channel.HealthCounts(now)
+		if err != nil || len(rows) != total || healthy != want {
+			t.Fatalf("health counts %d/%d, want %d/%d: %v", healthy, total, want, len(rows), err)
+		}
+	}
+}
+
 // channelProjectionFixture builds a route with one member whose channel has every
 // per-channel override set to a value distinguishable from every other column.
 // The whole point of the values is that *any* off-by-one between the SELECT list

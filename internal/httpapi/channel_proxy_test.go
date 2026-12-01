@@ -11,6 +11,45 @@ import (
 	"testing"
 )
 
+// 图片请求先走全局代理，有渠道覆盖时只走渠道代理。
+func TestImageProxyPrecedence(t *testing.T) {
+	mock := func(name string) *httptest.Server {
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"data":[{"url":"https://example.org/%s"}]}`, name)
+		}))
+		t.Cleanup(s.Close)
+		return s
+	}
+	direct, global, channel := mock("direct"), mock("global"), mock("channel")
+	server, token, id := setupRelay(t, direct.URL, "openai")
+	settings := adminGET(t, server, "/admin/runtime-settings").(map[string]any)["editable"].(map[string]any)
+	settings["proxy_url"] = global.URL
+	// 最小路由夹具没有部署默认值；运行设置接口校验整个快照。
+	settings["stable_first_denominator"] = 5
+	settings["stable_first_promote_requests"] = 10
+	settings["routing_concurrency_limit"] = 10
+	settings["webhook_throttle_seconds"] = 60
+	adminPut(t, server, "/admin/runtime-settings", settings)
+	for _, want := range []string{"global", "channel"} {
+		if want == "channel" {
+			put(t, fmt.Sprintf("%s/admin/channels/%d", server, id), map[string]any{"proxy_url": channel.URL})
+		}
+		req, _ := http.NewRequest(http.MethodPost, server+"/v1/images/generations", strings.NewReader(`{"model":"gemini-2.5-flash","prompt":"test"}`))
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != 200 || !strings.Contains(string(body), "example.org/"+want) {
+			t.Fatalf("%s: status %d body %s (%v)", want, resp.StatusCode, body, err)
+		}
+	}
+}
+
 // A channel-level proxy must route the upstream request through the proxy
 // server (the proxy sees the request and answers it), while a channel
 // without a proxy keeps dialing the upstream directly.

@@ -59,8 +59,27 @@ func TestEmbedTokenLoadsPluginPageWithoutABearer(t *testing.T) {
 		Token string `json:"token"`
 	}
 	json.Unmarshal(post(t, server+"/admin/plugins/embed-plugin/embed-token", map[string]any{}), &minted)
-	if !strings.HasPrefix(minted.Token, "mg-sess.") {
-		t.Fatalf("embed token = %q, want a signed session token", minted.Token)
+	if !strings.HasPrefix(minted.Token, "mg-embed.") {
+		t.Fatal("missing scoped plugin ticket")
+	}
+	post(t, server+"/admin/plugins/register", map[string]any{
+		"id": "second-plugin", "name": "Second", "url": plugin.URL, "api_key": "second-key", "health_path": "/healthz",
+	})
+	if status, _, _ := pluginProxyGet(t, server, "/admin/plugins/second-plugin/proxy/?t="+minted.Token); status != 401 {
+		t.Fatalf("other plugin accepted ticket: %d", status)
+	}
+	if status, _, _ := pluginProxyGet(t, server, "/admin/plugins/embed-plugin/proxy/?t=admin-test"); status != 401 {
+		t.Fatalf("query accepted admin bearer: %d", status)
+	}
+	req, _ := http.NewRequest(http.MethodGet, server+"/admin/sites", nil)
+	req.Header.Set("Authorization", "Bearer "+minted.Token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 401 {
+		t.Fatalf("admin accepted ticket: %d", resp.StatusCode)
 	}
 
 	status, _, body = pluginProxyGet(t, server, "/admin/plugins/embed-plugin/proxy/?t="+minted.Token)

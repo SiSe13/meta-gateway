@@ -4,6 +4,7 @@ package proxy
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"strings"
 	"sync"
@@ -460,6 +461,13 @@ func (s *Service) KeyInFlight(keyID int64) int {
 	s.inflightMu.Lock()
 	defer s.inflightMu.Unlock()
 	return s.keyInFlight[keyID]
+}
+
+// ActiveKeys 返回当前非零并发的独立快照，避免轮询遍历所有令牌。
+func (s *Service) ActiveKeys() map[int64]int {
+	s.inflightMu.Lock()
+	defer s.inflightMu.Unlock()
+	return maps.Clone(s.keyInFlight)
 }
 
 // acquireKey 在令牌请求进入转发流程时增加计数。

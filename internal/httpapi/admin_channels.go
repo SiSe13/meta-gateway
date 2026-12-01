@@ -42,6 +42,15 @@ func (h *AdminHandler) listChannelOverviews(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, channels)
 }
 
+func (h *AdminHandler) channelHealthCounts(w http.ResponseWriter, _ *http.Request) {
+	total, healthy, err := h.db.Channel.HealthCounts(time.Now())
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"total": total, "healthy": healthy})
+}
+
 func (h *AdminHandler) createChannel(w http.ResponseWriter, r *http.Request) {
 	var ch domain.Channel
 	if err := decodeJSON(w, r, &ch, 0, false); err != nil {
@@ -497,15 +506,60 @@ func (h *AdminHandler) deleteChannel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
+// deleteChannelGroup 将指定分组中的渠道统一迁至默认分组。
+func (h *AdminHandler) deleteChannelGroup(w http.ResponseWriter, r *http.Request) {
+	groupName := strings.TrimSpace(r.URL.Query().Get("name"))
+	if groupName == "" || groupName == "default" {
+		writeError(w, http.StatusBadRequest, "name must be a non-default channel group")
+		return
+	}
+	moved, err := h.db.Channel.MoveGroupToDefault(groupName)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	h.modelsCache.Invalidate()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":         "deleted",
+		"group_name":     groupName,
+		"channels_moved": moved,
+	})
+}
+
+func (h *AdminHandler) validateConnectionSettings(ch *domain.Channel) error {
+	ch.MaxReasoningEffort = strings.ToLower(strings.TrimSpace(ch.MaxReasoningEffort))
+	ch.ProxyURL = strings.TrimSpace(ch.ProxyURL)
+	ch.CallPolicy = strings.TrimSpace(ch.CallPolicy)
+	if ch.Weight < 0 {
+		return errors.New("weight must be non-negative")
+	}
+	if ch.MaxConcurrent < 0 {
+		return errors.New("max_concurrent must be non-negative")
+	}
+	if ch.NonStreamTimeoutSeconds < 0 {
+		return errors.New("non_stream_timeout_seconds must be non-negative")
+	}
+	if domain.NormalizeStreamPolicy(ch.StreamPolicy) != ch.StreamPolicy {
+		return errors.New("invalid stream_policy")
+	}
+	if ch.CallPolicy != "" && domain.NormalizeCallPolicy(ch.CallPolicy) != ch.CallPolicy {
+		return errors.New("invalid call_policy")
+	}
+	if ch.ProxyURL != "" && h.validateProxyURL != nil {
+		if err := h.validateProxyURL(ch.ProxyURL); err != nil {
+			return fmt.Errorf("proxy_url: %w", err)
+		}
+	}
+	return nil
+}
+
 func (h *AdminHandler) validateChannel(ch *domain.Channel) error {
 	ch.Name = strings.TrimSpace(ch.Name)
 	ch.BaseURL = strings.TrimSpace(ch.BaseURL)
 	ch.ModelsCSV = strings.TrimSpace(ch.ModelsCSV)
 	ch.GroupName = strings.TrimSpace(ch.GroupName)
 	ch.TypeHint = strings.TrimSpace(ch.TypeHint)
-	ch.MaxReasoningEffort = strings.ToLower(strings.TrimSpace(ch.MaxReasoningEffort))
 	ch.PayloadRules = strings.TrimSpace(ch.PayloadRules)
-	ch.ProxyURL = strings.TrimSpace(ch.ProxyURL)
 	ch.HeaderOverride = strings.TrimSpace(ch.HeaderOverride)
 	ch.SystemPrompt = strings.TrimSpace(ch.SystemPrompt)
 	ch.RetryConfig = strings.TrimSpace(ch.RetryConfig)
@@ -527,23 +581,14 @@ func (h *AdminHandler) validateChannel(ch *domain.Channel) error {
 	if ch.Name == "" {
 		return errors.New("name is required")
 	}
-	if ch.Weight < 0 {
-		return errors.New("weight must be non-negative")
-	}
-	if ch.MaxConcurrent < 0 {
-		return errors.New("max_concurrent must be non-negative")
-	}
-	if ch.NonStreamTimeoutSeconds < 0 {
-		return errors.New("non_stream_timeout_seconds must be non-negative")
+	if err := h.validateConnectionSettings(ch); err != nil {
+		return err
 	}
 	if math.IsNaN(ch.UsageLimitCost) || math.IsInf(ch.UsageLimitCost, 0) || ch.UsageLimitCost < 0 {
 		return errors.New("usage_limit_cost must be a non-negative number")
 	}
 	if ch.UsageLimitTokens < 0 {
 		return errors.New("usage_limit_tokens must be non-negative")
-	}
-	if domain.NormalizeStreamPolicy(ch.StreamPolicy) != ch.StreamPolicy {
-		return errors.New("invalid stream_policy")
 	}
 	if ch.Status != domain.StatusEnabled && ch.Status != domain.StatusDisabled && ch.Status != domain.StatusAutoDisabled {
 		// auto_disabled is a stored state, not a client's request: a PATCH that
@@ -555,26 +600,12 @@ func (h *AdminHandler) validateChannel(ch *domain.Channel) error {
 	if ch.ModelSyncMode != "" && ch.ModelSyncMode != domain.ModelSyncModeAuto && ch.ModelSyncMode != domain.ModelSyncModeManual {
 		return errors.New("invalid model_sync_mode")
 	}
-	// The channel's call policy is "" (inherit the site) or one of the two
-	// declared values. It is validated rather than normalized: normalize maps
-	// unknown input onto allow_probe, which is the right default for a site
-	// (there is nothing to inherit) and the wrong one here — a typo would
-	// silently authorize probing on a site that bans it.
-	ch.CallPolicy = strings.TrimSpace(ch.CallPolicy)
-	if ch.CallPolicy != "" && domain.NormalizeCallPolicy(ch.CallPolicy) != ch.CallPolicy {
-		return errors.New("invalid call_policy")
-	}
 	if ch.PayloadRules == "[]" {
 		ch.PayloadRules = ""
 	} else if ch.PayloadRules != "" {
 		var rules []proxy.PayloadRule
 		if err := json.Unmarshal([]byte(ch.PayloadRules), &rules); err != nil || rules == nil {
 			return errors.New("payload_rules must be a valid JSON array")
-		}
-	}
-	if ch.ProxyURL != "" && h.validateProxyURL != nil {
-		if err := h.validateProxyURL(ch.ProxyURL); err != nil {
-			return fmt.Errorf("proxy_url: %w", err)
 		}
 	}
 	if ch.HeaderOverride != "" {

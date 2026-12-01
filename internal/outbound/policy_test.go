@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -45,10 +46,9 @@ func TestClientBlocksLoopbackUnlessExplicitlyAllowed(t *testing.T) {
 }
 
 func TestClientRevalidatesRedirectAndStripsCredentials(t *testing.T) {
-	var gotAuth, gotCookie string
+	var visits atomic.Int32
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotAuth = r.Header.Get("Authorization")
-		gotCookie = r.Header.Get("Cookie")
+		visits.Add(1)
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer target.Close()
@@ -58,16 +58,24 @@ func TestClientRevalidatesRedirectAndStripsCredentials(t *testing.T) {
 	defer redirect.Close()
 
 	policy, _ := NewPolicy(Options{AllowCIDRs: []string{"127.0.0.0/8", "::1/128"}})
-	request, _ := http.NewRequest(http.MethodGet, redirect.URL, nil)
-	request.Header.Set("Authorization", "Bearer secret")
-	request.Header.Set("Cookie", "session=secret")
-	response, err := NewClient(policy, ClientOptions{}).Do(request)
-	if err != nil {
-		t.Fatal(err)
+	for _, header := range []string{"Authorization", "Cookie", "X-Api-Key", "X-Goog-Api-Key", "X-Custom-Secret", ""} {
+		request, _ := http.NewRequest(http.MethodGet, redirect.URL, nil)
+		want := http.StatusNoContent
+		if header != "" {
+			request.Header.Set(header, "sample")
+			want = http.StatusFound
+		}
+		response, err := NewClient(policy, ClientOptions{}).Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != want {
+			t.Fatalf("%s: status %d want %d", header, response.StatusCode, want)
+		}
 	}
-	response.Body.Close()
-	if gotAuth != "" || gotCookie != "" {
-		t.Fatalf("redirect forwarded credentials: auth=%q cookie=%q", gotAuth, gotCookie)
+	if visits.Load() != 1 {
+		t.Fatalf("public target received %d requests", visits.Load())
 	}
 
 	blocked, _ := NewPolicy(Options{})

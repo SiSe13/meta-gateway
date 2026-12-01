@@ -149,3 +149,40 @@ func TestUnifiedLoginPausedAccountDoesNotFallBack(t *testing.T) {
 		}
 	}
 }
+
+func TestOwnerPasswordLoginRequiresTOTPOnEachRoute(t *testing.T) {
+	for _, entry := range []struct{ mode, path string }{{"personal", "/admin/session"}, {"team", "/admin/session"}, {"team", "/auth/login"}} {
+		t.Run(entry.mode+entry.path, func(t *testing.T) {
+			e := newTeamTestEnv(t)
+			e.enable()
+			client := e.browser()
+			if entry.mode == "personal" {
+				e.setMode("personal")
+			}
+			secret, err := totp.NewSecret()
+			if err != nil {
+				t.Fatal(err)
+			}
+			cipher, err := e.enc.Encrypt([]byte(secret))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = e.db.AdminTOTP.SetSecret(cipher); err != nil {
+				t.Fatal(err)
+			}
+			if err = e.db.AdminTOTP.SetEnabled(true); err != nil {
+				t.Fatal(err)
+			}
+			code, err := totp.Code(secret, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, test := range []struct {
+				code   string
+				status int
+			}{{"", 401}, {"invalid", 401}, {code, 200}} {
+				client.request("POST", entry.path, map[string]string{"username": "owner", "password": "owner-password-123", "totp_code": test.code}, test.status)
+			}
+		})
+	}
+}

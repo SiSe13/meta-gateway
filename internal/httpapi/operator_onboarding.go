@@ -95,7 +95,9 @@ func (h *sessionHandler) setupAdmin(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
-	if _, err = tx.Exec(`INSERT INTO team_users(username,name,password_hash,role,policy_id) VALUES(?,?,?,'owner',1)`, name, name, hash); err != nil {
+	var ownerID int64
+	var version int
+	if err = tx.QueryRow(`INSERT INTO team_users(username,name,password_hash,role,policy_id) VALUES(?,?,?,'owner',1) RETURNING id,session_version`, name, name, hash).Scan(&ownerID, &version); err != nil {
 		writeError(w, 409, "username_taken")
 		return
 	}
@@ -103,12 +105,7 @@ func (h *sessionHandler) setupAdmin(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
-	token, err := auth.SignSessionToken(h.sessionKey, sessionTTL)
-	if err != nil {
-		writeError(w, 500, "session token")
-		return
-	}
-	writeJSON(w, 201, map[string]string{"session_token": token})
+	h.writeOperatorSession(w, http.StatusCreated, ownerID, version)
 }
 
 // operator_onboarding.go owns the first-run claim of the deployment administrator.
@@ -274,6 +271,7 @@ func (h *sessionHandler) claimOwner(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var ownerID int64
+	var issuedVersion int
 	var taken int
 	if err = tx.QueryRow(`SELECT count(*) FROM team_users WHERE lower(username)=? AND role<>'owner'`, name).Scan(&taken); err != nil {
 		writeStoreError(w, err)
@@ -288,8 +286,8 @@ func (h *sessionHandler) claimOwner(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, sql.ErrNoRows):
 		// The same insert the mode switch performs: the operator and the owner
 		// are one identity, not two rows that would shadow each other.
-		if _, err = tx.Exec(`INSERT INTO team_users(username,name,password_hash,role,policy_id)
-			VALUES(?,?,?,'owner',1)`, name, name, hash); err != nil {
+		if err = tx.QueryRow(`INSERT INTO team_users(username,name,password_hash,role,policy_id)
+			VALUES(?,?,?,'owner',1) RETURNING id,session_version`, name, name, hash).Scan(&ownerID, &issuedVersion); err != nil {
 			writeError(w, 409, "username_taken")
 			return
 		}
@@ -299,8 +297,8 @@ func (h *sessionHandler) claimOwner(w http.ResponseWriter, r *http.Request) {
 	default:
 		// An existing owner: this is a credential change, so other sessions on
 		// that account must not survive it.
-		if _, err = tx.Exec(`UPDATE team_users SET username=?,name=?,password_hash=?,session_version=session_version+1 WHERE id=?`,
-			name, name, hash, ownerID); err != nil {
+		if err = tx.QueryRow(`UPDATE team_users SET username=?,name=?,password_hash=?,session_version=session_version+1 WHERE id=? RETURNING session_version`,
+			name, name, hash, ownerID).Scan(&issuedVersion); err != nil {
 			writeError(w, 409, "username_taken")
 			return
 		}
@@ -318,32 +316,31 @@ func (h *sessionHandler) claimOwner(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	account, err := h.ownerAccount()
-	if err == nil && account != nil {
-		// A team session's account version moved, so re-issue its cookie: the
-		// operator must not be signed out by setting their own password.
-		if principal := teamActor(r); principal != nil && principal.User != nil {
-			if _, sessionErr := h.team.startSession(w, r, account, "operator_password"); sessionErr != nil {
-				// The credentials are stored either way; the console will ask
-				// for a sign-in again rather than reporting a failed claim.
-				writeJSON(w, http.StatusOK, map[string]any{"reauthenticate": true, "onboarding": h.onboardingState()})
-				return
-			}
+	response := map[string]any{"onboarding": h.onboardingState()}
+	if principal := teamActor(r); principal != nil && principal.User != nil {
+		account, lookupErr := h.team.user(ownerID)
+		if lookupErr != nil || account.Version != issuedVersion {
+			response["reauthenticate"] = true
+		} else if csrf, sessionErr := h.team.startSession(w, r, account, "operator_password"); sessionErr != nil {
+			response["reauthenticate"] = true
+		} else {
+			response["csrf"] = csrf
 		}
-	}
-	id := ownerID
-	if id == 0 && account != nil {
-		id = account.ID
+	} else if token, signErr := h.operatorToken(ownerID, issuedVersion); signErr == nil {
+		response["session_token"] = token
+	} else {
+		response["reauthenticate"] = true
 	}
 	event := &store.AuditEvent{
 		RequestID:    chimw.GetReqID(r.Context()),
 		ActorKind:    "admin",
 		Action:       "operator.claim",
 		ResourceKind: "operator",
-		ResourceID:   &id,
+		ResourceID:   &ownerID,
 		Outcome:      "success",
 		StatusCode:   http.StatusOK,
 	}
 	_ = h.db.AuditEvent.Insert(event)
-	writeJSON(w, http.StatusOK, map[string]any{"onboarding": h.onboardingState()})
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, response)
 }

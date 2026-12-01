@@ -19,6 +19,16 @@ type downstreamKeyActivity struct {
 
 // listDownstreamKeyActivity 返回所有令牌的实时请求数快照。
 func (h *AdminHandler) listDownstreamKeyActivity(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("active") == "1" {
+		active := []downstreamKeyActivity{}
+		if h.keyActivity != nil {
+			for id, count := range h.keyActivity() {
+				active = append(active, downstreamKeyActivity{ID: id, CurrentConcurrent: count})
+			}
+		}
+		writeJSON(w, http.StatusOK, active)
+		return
+	}
 	keys, err := h.db.DownstreamKey.List()
 	if err != nil {
 		writeStoreError(w, err)
