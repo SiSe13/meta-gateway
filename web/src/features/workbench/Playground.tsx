@@ -71,9 +71,11 @@ function firstChoice(body: unknown): { delta?: unknown; message?: unknown } | nu
 export default function Playground({
   active,
   runner,
+  scope,
 }: {
   active: boolean;
   runner: WorkbenchRunner;
+  scope: string;
 }) {
   const { t } = useI18n();
 
@@ -98,7 +100,7 @@ export default function Playground({
   // turn stored mid-flight comes back as whatever had already arrived.
   useEffect(() => {
     let cancelled = false;
-    void loadPlayground().then((session) => {
+    void loadPlayground(scope).then((session) => {
       if (cancelled) return;
       if (session) {
         setModel(session.model ?? "");
@@ -117,13 +119,13 @@ export default function Playground({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [scope]);
   useEffect(() => {
     if (!sessionLoaded) return;
     // Debounced: a streaming answer patches the transcript on every delta,
     // and rewriting the whole record per chunk is pure churn.
     const timer = window.setTimeout(() => {
-      void savePlayground({
+      void savePlayground(scope, {
         model,
         memberId,
         system,
@@ -139,6 +141,7 @@ export default function Playground({
     return () => window.clearTimeout(timer);
   }, [
     sessionLoaded,
+    scope,
     model,
     memberId,
     system,

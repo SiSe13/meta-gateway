@@ -1291,6 +1291,7 @@ export interface CheckinLog {
   category: string;
   message: string;
   reward?: string;
+  reward_kind?: "quota" | "reward";
   latency_ms: number;
   ran_at: string;
 }
@@ -1599,6 +1600,7 @@ export interface FinanceItem {
   quota_total?: number;
   quota_used?: number;
   quota_per_unit: number;
+  quota_per_unit_source?: "site" | "default";
   prices: Record<string, ModelPrice>;
 }
 export interface SyncKeysResult {

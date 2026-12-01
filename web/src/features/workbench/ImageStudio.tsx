@@ -45,9 +45,11 @@ function imageSource(image?: ImageResult) {
 export default function ImageStudio({
   active,
   runner,
+  scope,
 }: {
   active: boolean;
   runner: WorkbenchRunner;
+  scope: string;
 }) {
   const { t } = useI18n();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -76,7 +78,7 @@ export default function ImageStudio({
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const [runs, form] = await Promise.all([loadRuns(), loadImageForm()]);
+      const [runs, form] = await Promise.all([loadRuns(scope), loadImageForm(scope)]);
       if (cancelled) return;
       if (runs.length) {
         setHistory(runs);
@@ -95,14 +97,14 @@ export default function ImageStudio({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [scope]);
   useEffect(() => {
     if (!historyLoaded) return;
     const timer = window.setTimeout(() => {
-      void saveImageForm({ model, mode, size, prompt });
+      void saveImageForm(scope, { model, mode, size, prompt });
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [historyLoaded, model, mode, size, prompt]);
+  }, [historyLoaded, model, mode, size, prompt, scope]);
   useEffect(() => {
     historyRef.current = history;
   }, [history]);
@@ -206,7 +208,7 @@ export default function ImageStudio({
       // reports back, so an oversized image is never silently "saved".
       const next = [result, ...historyRef.current];
       setHistory(next.slice(0, MAX_RUNS));
-      void saveRuns(next).then((kept) => {
+      void saveRuns(scope, next).then((kept) => {
         setPersistWarning(kept[0]?.id === result.id ? "" : t("workbench.image.historyTruncated"));
       });
     },
@@ -236,7 +238,7 @@ export default function ImageStudio({
     historyRef.current = next;
     setHistory(next);
     setLatest((current) => (current && current.id === id ? (next[0] ?? null) : current));
-    void saveRuns(next).then((kept) => {
+    void saveRuns(scope, next).then((kept) => {
       if (!kept.length) setPersistWarning("");
     });
   }
@@ -246,7 +248,7 @@ export default function ImageStudio({
     setHistory([]);
     setLatest(null);
     setPersistWarning("");
-    void saveRuns([]);
+    void saveRuns(scope, []);
   }
 
   async function addFiles(files: File[]) {

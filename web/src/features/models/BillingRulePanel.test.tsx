@@ -293,6 +293,21 @@ it("answers with the price in force and folds the sources into one line", async 
   fireEvent.click(screen.getByRole("button", { name: "Use as my price" }));
   expect(screen.getByRole("button", { name: "Confirm and use it" })).toBeInTheDocument();
 });
+it("opens manual pricing for an expression the gateway cannot copy exactly", async () => {
+  withQuote(view, [
+    {
+      ...quote,
+      status: "unsupported",
+      raw: 'len <= 272000 ? tier("base", p * 2 + cc * 2.5 + cc12h * 5) : tier("long", p * 4)',
+    },
+  ]);
+  render(wrap(<BillingRulePanel model="m" />));
+  const evidence = await openEvidence();
+  expect(within(evidence).getByText(/cannot be represented exactly/i)).toBeInTheDocument();
+  fireEvent.click(within(evidence).getByRole("button", { name: "Set price manually" }));
+  expect(document.querySelector("details.billing-change")).toHaveAttribute("open");
+  expect(await screen.findByLabelText("Ordinary input (USD / 1M tokens)")).toBeInTheDocument();
+});
 it("titles every price with whoever published it, the catalog leading", async () => {
   withQuote(view, [
     {
@@ -353,6 +368,56 @@ it("marks the source the price in force was copied from", async () => {
   withQuote({ ...view, rule: copiedRule, revision: copiedRule.revision });
   render(wrap(<BillingRulePanel model="m" />));
   expect(await screen.findByText("This is what you charge now")).toBeInTheDocument();
+});
+
+it("shows ladder rates in per-million units, including cache and per-call prices", async () => {
+  withQuote(
+    {
+      ...view,
+      effective_rates: {
+        ...view.effective_rates,
+        cache_write_per_1k: 0.0004,
+      },
+      tiers: [
+        {
+          max_prompt_tokens: 1000,
+          prompt: 0.001,
+          completion: 0.002,
+          cache: 0.0003,
+          per_request: 0.05,
+        },
+        { max_prompt_tokens: 0, prompt: 0.003, completion: 0.004, cache: 0.0005, per_request: 0 },
+      ],
+      tier_cache_write_per_1k: [0.0004, 0.0005],
+    },
+    [],
+  );
+  render(wrap(<BillingRulePanel model="m" />));
+  const readout = await screen.findByRole("status");
+  expect(readout.textContent).toContain("$1.00 / 1M input");
+  expect(readout.textContent).toContain("Cache read $0.3 / 1M");
+  expect(readout.textContent).toContain("Cache write $0.4 / 1M");
+  expect(readout.textContent).toContain("$0.05 per call");
+  expect(readout.textContent).toContain("$3.00 / 1M input");
+  expect(readout.textContent).not.toContain("$0.001");
+});
+
+it("includes effective cache rates in the flat current-price summary", async () => {
+  withQuote(
+    {
+      ...view,
+      effective_rates: {
+        ...view.effective_rates,
+        cache_per_1k: 0.0003,
+        cache_write_per_1k: 0.0004,
+      },
+    },
+    [],
+  );
+  render(wrap(<BillingRulePanel model="m" />));
+  const readout = await screen.findByRole("status");
+  expect(readout.textContent).toContain("Cache read $0.3 / 1M");
+  expect(readout.textContent).toContain("Cache write $0.4 / 1M");
 });
 
 it("shows the ladder and the time windows behind a published price", async () => {

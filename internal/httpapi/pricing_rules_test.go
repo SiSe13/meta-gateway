@@ -11,7 +11,14 @@ import (
 func TestBillingRulesHTTPSeparateQuotesAndPolicy(t *testing.T) {
 	srv, db, _ := revealTestServer(t)
 	path := "/admin/billing-rule?scope=model&key=priced-model"
-	rule := map[string]any{"state": "explicit", "mode": "token", "input_per_1k": 1, "output_per_1k": 0, "cache_per_1k": 0, "cache_write_per_1k": 1.25, "timezone": "UTC"}
+	rule := map[string]any{
+		"state": "explicit", "mode": "token", "input_per_1k": 1, "output_per_1k": 0,
+		"cache_per_1k": 0, "cache_write_per_1k": 1.25, "timezone": "UTC",
+		"tiers": []map[string]any{
+			{"max_prompt_tokens": 1000, "prompt": 2, "completion": 3, "cache": 0.5, "per_request": 0},
+			{"max_prompt_tokens": 0, "prompt": 4, "completion": 5, "cache": 0.75, "per_request": 0},
+		},
+	}
 	status, _, raw := adminCall(t, srv.URL, http.MethodPut, path, map[string]any{"rule": rule})
 	if status != 400 {
 		t.Fatalf("missing revision=%d %s", status, raw)
@@ -23,6 +30,10 @@ func TestBillingRulesHTTPSeparateQuotesAndPolicy(t *testing.T) {
 	status, view, raw := adminCall(t, srv.URL, http.MethodGet, path, nil)
 	if status != 200 || view["effective_state"] != "explicit" {
 		t.Fatalf("read=%d %s", status, raw)
+	}
+	tierCacheWrite, ok := view["tier_cache_write_per_1k"].([]any)
+	if !ok || len(tierCacheWrite) != 2 || tierCacheWrite[0] != float64(1.25) || tierCacheWrite[1] != float64(1.25) {
+		t.Fatalf("effective tier cache-write rates=%#v", view["tier_cache_write_per_1k"])
 	}
 	status, _, _ = adminCall(t, srv.URL, http.MethodPut, path, map[string]any{"rule": rule, "expected_revision": 0})
 	if status != 409 {

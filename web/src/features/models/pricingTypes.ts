@@ -40,6 +40,8 @@ export type BillingView = {
     timezone: string;
   };
   tiers?: PriceTier[];
+  /** Effective cache-write rate per rung, including the input-price fallback. */
+  tier_cache_write_per_1k?: number[];
   windows?: PriceWindow[];
 };
 export type PriceQuote = {

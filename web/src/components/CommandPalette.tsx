@@ -137,18 +137,16 @@ export function CommandPalette({
         });
       }
       for (const l of hits.logs) {
+        const logFilter = l.upstream_request_id
+          ? `upstream_request_id=${encodeURIComponent(l.upstream_request_id)}`
+          : `q=${encodeURIComponent(l.request_id)}`;
         hitCommands.push({
           key: `lg:${l.id}`,
           group: t("search.logs"),
           icon: <ScrollText size={16} />,
           title: l.model || l.request_id,
           meta: l.request_id.slice(0, 24),
-          run: () =>
-            go(
-              `/logs?upstream_request_id=${encodeURIComponent(
-                l.upstream_request_id || l.request_id,
-              )}`,
-            ),
+          run: () => go(`/logs?${logFilter}`),
         });
       }
     }

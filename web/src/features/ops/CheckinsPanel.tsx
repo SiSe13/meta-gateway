@@ -1,8 +1,9 @@
-import { Play, Settings2 } from "lucide-react";
+import { ChevronRight, Clock3, History, MousePointer2, Play, Settings2 } from "lucide-react";
 import { Input as HeroInput } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api/client";
+import type { Site } from "../../api/types";
 import { useAdminMutation } from "../../hooks/useAdminMutation";
 import { useClientPagination } from "../../hooks/useClientPagination";
 import { useI18n } from "../../i18n";
@@ -41,20 +42,6 @@ function checkinCategoryLabel(
   // i18n returns the key itself when missing.
   if (translated === key) return category;
   return translated;
-}
-
-function checkinDetailText(
-  log: { category: string; message?: string; status?: string },
-  t: (key: string, vars?: Record<string, string | number>) => string,
-): string {
-  const message = (log.message || "").trim();
-  const label = checkinCategoryLabel(log.category, t);
-  if (log.status === "success") return label;
-  if (!message) return label;
-  // Avoid "Label — Label" when message already matches a short English category phrase.
-  if (message.toLowerCase() === log.category.toLowerCase()) return label;
-  if (message === label) return label;
-  return `${label} — ${message}`;
 }
 
 /** 将签到来源码转换为当前语言的名称。 */
@@ -161,9 +148,9 @@ export function CheckinsPanel() {
     queryFn: ({ signal }) => s.sites(signal),
   });
   const sitesById = useMemo(() => {
-    const map = new Map<number, { name: string; base_url: string }>();
+    const map = new Map<number, Site>();
     for (const site of sites.data ?? []) {
-      map.set(site.id, { name: site.name, base_url: site.base_url });
+      map.set(site.id, site);
     }
     return map;
   }, [sites.data]);
@@ -192,6 +179,26 @@ export function CheckinsPanel() {
     },
   });
   const checkinRows = logs.data ?? [];
+  const finance = useQuery({
+    queryKey: ["finance"],
+    queryFn: ({ signal }) => s.finance(signal),
+    enabled: checkinRows.some(
+      (row) => row.reward_kind !== "reward" && /^\d+$/.test(row.reward ?? ""),
+    ),
+    staleTime: 60_000,
+  });
+  const quotaBySite = useMemo(() => {
+    const rates = new Map<number, { rate: number; source?: "site" | "default" }>();
+    for (const item of finance.data?.items ?? []) {
+      if (item.site_id && item.quota_per_unit > 0) {
+        rates.set(item.site_id, {
+          rate: item.quota_per_unit,
+          source: item.quota_per_unit_source,
+        });
+      }
+    }
+    return rates;
+  }, [finance.data]);
   const checkinPagination = useClientPagination(checkinRows, 15);
 
   const schedule = scheduleDraft ?? { preset: "off" as const, cron: "" };
@@ -209,6 +216,11 @@ export function CheckinsPanel() {
         className="ops-list-panel checkin-history-panel"
         actions={
           <div className="checkin-log-toolbar">
+            <div className="checkin-log-heading">
+              <History size={19} aria-hidden="true" />
+              <h2>{t("ops.checkin.historyTitle")}</h2>
+              {logs.isSuccess && <span>{checkinRows.length}</span>}
+            </div>
             <div className="checkin-log-filters">
               <SearchableSelect
                 ariaLabel={t("ops.checkin.siteFilter")}
@@ -292,27 +304,89 @@ export function CheckinsPanel() {
               empty={!checkinRows.length}
               fill
             >
-              {checkinPagination.pageItems.map((l) => (
-                <tr key={l.id}>
-                  <td className="checkin-row-site">
-                    <strong>{siteDisplayName(l.site_id, sitesById, t)}</strong>
-                  </td>
-                  <td className="checkin-row-status">
-                    <StatusBadge value={l.status} />
-                  </td>
-                  <td className="checkin-row-source">
-                    <span>{checkinSourceLabel(l.source, t)}</span>
-                  </td>
-                  <td>
-                    <span title={l.category}>{checkinDetailText(l, t)}</span>
-                  </td>
-                  <td className="checkin-row-reward">
-                    {l.reward ? <span>{l.reward}</span> : <span className="is-empty">—</span>}
-                  </td>
-                  <td className="checkin-row-latency">{t("common.ms", { n: l.latency_ms })}</td>
-                  <td className="checkin-row-time">{formatDate(l.ran_at)}</td>
-                </tr>
-              ))}
+              {checkinPagination.pageItems.map((l) => {
+                const raw = l.reward ?? "";
+                const amount = Number(raw);
+                const financeRate = quotaBySite.get(l.site_id);
+                const siteRate = financeRate?.rate;
+                const isNewApi = sitesById.get(l.site_id)?.platform === "new-api";
+                const rate = siteRate ?? (isNewApi ? 500000 : 0);
+                const legacyQuota =
+                  !l.reward_kind && l.category === "checked_in" && rate > 0 && amount >= rate;
+                const convert =
+                  /^\d+$/.test(raw) &&
+                  Number.isSafeInteger(amount) &&
+                  rate > 0 &&
+                  (l.reward_kind === "quota" || legacyQuota);
+                const reward = convert
+                  ? t(
+                      legacyQuota || financeRate?.source !== "site"
+                        ? "ops.checkin.rewardEstimated"
+                        : "ops.checkin.rewardBalance",
+                      {
+                        amount: (amount / rate).toLocaleString(undefined, {
+                          maximumSignificantDigits: 12,
+                        }),
+                      },
+                    )
+                  : raw;
+                const label = checkinCategoryLabel(l.category, t);
+                const message = l.message?.trim();
+                const hasDetail =
+                  l.status !== "success" &&
+                  message &&
+                  message !== label &&
+                  message.toLowerCase() !== l.category.toLowerCase();
+                return (
+                  <tr key={l.id}>
+                    <td className="checkin-row-site">
+                      <strong>{siteDisplayName(l.site_id, sitesById, t)}</strong>
+                    </td>
+                    <td className="checkin-row-status">
+                      <StatusBadge value={l.status} />
+                    </td>
+                    <td className="checkin-row-source">
+                      <span>
+                        {l.source === "scheduled" ? (
+                          <Clock3 size={13} aria-hidden="true" />
+                        ) : l.source === "manual" ? (
+                          <MousePointer2 size={13} aria-hidden="true" />
+                        ) : null}
+                        {checkinSourceLabel(l.source, t)}
+                      </span>
+                    </td>
+                    <td className="checkin-row-detail">
+                      {hasDetail ? (
+                        <details>
+                          <summary>
+                            <ChevronRight size={14} aria-hidden="true" />
+                            <span>{label}</span>
+                            <small aria-hidden="true">{message}</small>
+                          </summary>
+                          <p>{message}</p>
+                        </details>
+                      ) : (
+                        <span>{label}</span>
+                      )}
+                    </td>
+                    <td className="checkin-row-reward" data-label={t("common.reward")}>
+                      {reward ? (
+                        <span
+                          title={convert ? t("ops.checkin.rewardBasis", { raw, rate }) : undefined}
+                        >
+                          {reward}
+                        </span>
+                      ) : (
+                        <span className="is-empty">—</span>
+                      )}
+                    </td>
+                    <td className="checkin-row-latency" data-label={t("common.latency")}>
+                      {t("common.ms", { n: l.latency_ms })}
+                    </td>
+                    <td className="checkin-row-time">{formatDate(l.ran_at)}</td>
+                  </tr>
+                );
+              })}
             </DataTable>
             <PaginationBar
               page={checkinPagination.page}

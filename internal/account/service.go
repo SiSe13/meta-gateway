@@ -561,7 +561,8 @@ type FinanceItem struct {
 	BalanceStatus string                               `json:"balance_status"`
 	QuotaTotal    int64                                `json:"quota_total,omitempty"`
 	QuotaUsed     int64                                `json:"quota_used,omitempty"`
-	QuotaPerUnit  int64                                `json:"quota_per_unit"`
+	QuotaPerUnit       int64                                `json:"quota_per_unit"`
+	QuotaPerUnitSource string                               `json:"quota_per_unit_source,omitempty"`
 	Unit          domain.QuoteUnit                     `json:"unit"`
 	ObservedAt    string                               `json:"observed_at,omitempty"`
 	RefreshError  string                               `json:"refresh_error,omitempty"`
@@ -594,6 +595,8 @@ const (
 	balanceStatusUnknown       = "unknown"
 	balanceStatusStale         = "stale"
 	balanceStatusRefreshFailed = "refresh_failed"
+	quotaPerUnitSourceSite     = "site"
+	quotaPerUnitSourceDefault  = "default"
 )
 
 // financeGroupKey identifies the account group that shares one probe: the
@@ -622,7 +625,8 @@ type financeFacts struct {
 	balance       int64
 	quotaTotal    int64
 	quotaUsed     int64
-	quotaPerUnit  int64
+	quotaPerUnit       int64
+	quotaPerUnitSource string
 	unit          domain.QuoteUnit
 	prices        map[string]adapters.ModelPrice
 	quotes        map[string]domain.PriceQuoteSnapshot
@@ -920,6 +924,9 @@ func (s *Service) probeFinanceGroup(ctx context.Context, resolved *resolvedTarge
 	basis, basisErr := resolved.adapter.CreditBasis(callCtx, resolved.input)
 	if basisErr != nil || basis.QuotaPerUnit <= 0 {
 		basis.QuotaPerUnit = 500000 // New-API default: 1 unit = 500k quota.
+		facts.quotaPerUnitSource = quotaPerUnitSourceDefault
+	} else {
+		facts.quotaPerUnitSource = quotaPerUnitSourceSite
 	}
 	quotaPerUnit := basis.QuotaPerUnit
 	facts.quotaPerUnit = quotaPerUnit
@@ -970,7 +977,8 @@ func (s *Service) financeItemForChannel(channelID int64, key financeGroupKey, fa
 		BalanceStatus: facts.balanceStatus,
 		QuotaTotal:    facts.quotaTotal,
 		QuotaUsed:     facts.quotaUsed,
-		QuotaPerUnit:  facts.quotaPerUnit,
+		QuotaPerUnit:       facts.quotaPerUnit,
+		QuotaPerUnitSource: facts.quotaPerUnitSource,
 		Unit:          facts.unit,
 		ObservedAt:    facts.observedAt.UTC().Format(time.RFC3339Nano),
 		RefreshError:  facts.refreshError,
@@ -990,6 +998,7 @@ func (s *Service) financeItemForChannel(channelID int64, key financeGroupKey, fa
 			item.QuotaTotal = prev.QuotaTotal
 			item.QuotaUsed = prev.QuotaUsed
 			item.QuotaPerUnit = prev.QuotaPerUnit
+			item.QuotaPerUnitSource = prev.QuotaPerUnitSource
 			item.Unit = prev.Unit
 			item.Prices = prev.Prices
 			item.Quotes = prev.Quotes

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { Boxes } from "lucide-react";
 import { ApiClient } from "../api/client";
 import { I18nProvider } from "../i18n";
@@ -21,6 +21,12 @@ vi.mock("../session", async (load) => {
 });
 
 const originalScroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+
+function CurrentLocation() {
+  const location = useLocation();
+  return <output data-testid="location">{location.pathname + location.search}</output>;
+}
+
 beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
     configurable: true,
@@ -56,6 +62,7 @@ function mount(role: ConsoleRole | null) {
             onClose={() => {}}
             nav={[{ to: "/models", label: "Models", icon: Boxes }]}
           />
+          <CurrentLocation />
         </MemoryRouter>
       </I18nProvider>
     </QueryClientProvider>,
@@ -105,3 +112,50 @@ it("keeps a limited administrator on permitted navigation without gateway search
   expect(fetcher).not.toHaveBeenCalled();
   expect(screen.queryByText("private-channel")).not.toBeInTheDocument();
 });
+
+it.each([
+  {
+    upstreamRequestID: "upstream / req",
+    expectedSearch: "upstream_request_id=upstream%20%2F%20req",
+  },
+  {
+    upstreamRequestID: "",
+    expectedSearch: "q=gateway-request",
+  },
+])(
+  "opens a matching log using its available request ID",
+  async ({ upstreamRequestID, expectedSearch }) => {
+    const fetcher = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            channels: [],
+            routes: [],
+            credentials: [],
+            logs: [
+              {
+                id: 7,
+                request_id: "gateway-request",
+                model: "test-model",
+                channel_id: 3,
+                status: 502,
+                created_at: "2026-12-01T00:00:00Z",
+                upstream_request_id: upstreamRequestID,
+                key_fingerprint: "",
+              },
+            ],
+          }),
+        ),
+    );
+    vi.stubGlobal("fetch", fetcher);
+    mount("owner");
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "gateway" } });
+
+    const log = await screen.findByRole("button", { name: /test-model/ });
+    fireEvent.click(log);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(`/logs?${expectedSearch}`),
+    );
+  },
+);

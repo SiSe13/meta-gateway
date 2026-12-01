@@ -361,7 +361,13 @@
 .checkin-history-panel { display: flex; flex: 1 1 auto; flex-direction: column; height: calc(100dvh - 150px); min-height: 280px; max-height: none; overflow: hidden; }
 .checkin-history-panel > .table-wrap { min-height: 0; max-height: none; overflow: auto; border-bottom: 1px solid var(--line-light); }
 .checkin-history-panel > .pagination-bar { flex: 0 0 auto; margin-top: 0; padding-top: 8px; background: var(--surface); }
-.checkin-history-panel > .table-wrap table { min-width: 920px; }
+.checkin-history-panel > .table-wrap table { width: 100%; min-width: 920px; table-layout: fixed; }
+.checkin-history-panel th:nth-child(1) { width: 17%; }
+.checkin-history-panel th:nth-child(2) { width: 6rem; }
+.checkin-history-panel th:nth-child(3) { width: 7.2rem; }
+.checkin-history-panel th:nth-child(5) { width: 7rem; }
+.checkin-history-panel th:nth-child(6) { width: 7.2rem; }
+.checkin-history-panel th:nth-child(7) { width: 12rem; }
 .checkin-history-panel > .table-wrap thead th { position: sticky; top: 0; z-index: 1; height: 44px; background: var(--surface-subtle); color: var(--muted-strong); font-size: 12px; font-weight: 600; }
 .checkin-history-panel > .table-wrap tbody td { height: 58px; border-bottom-color: var(--line-light); }
 .checkin-history-panel > .table-wrap tbody tr { transition: background-color var(--dur-hover) var(--ease-hover); }
@@ -374,7 +380,26 @@
 .checkin-history-panel .checkin-row-reward > span:not(.is-empty) { display: inline-flex; align-items: center; min-height: 25px; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-subtle); color: var(--muted-strong); font-size: 12px; }
 .checkin-history-panel .checkin-row-reward > span:not(.is-empty) { border-color: var(--success-soft); background: var(--success-soft); color: var(--success); font-weight: 600; font-variant-numeric: tabular-nums; }
 .checkin-history-panel .checkin-row-reward .is-empty { color: var(--muted); }
-.checkin-log-toolbar { flex-wrap: nowrap; }
+.checkin-history-panel .panel-header > .toolbar { width: 100%; min-width: 0; }
+.checkin-history-panel .checkin-log-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "heading actions" "filters filters"; gap: 16px 12px; align-items: center; }
+.checkin-log-heading { grid-area: heading; display: flex; align-items: center; gap: 9px; color: var(--primary); }
+.checkin-log-heading h2 { margin: 0; color: var(--ink); font-size: 17px; font-weight: 650; }
+.checkin-log-heading > span { color: var(--muted-strong); border-radius: 5px; background: var(--surface-subtle); padding: 1px 7px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.checkin-log-filters { grid-area: filters; }
+.checkin-log-actions { grid-area: actions; }
+.checkin-history-panel .checkin-row-site strong { overflow-wrap: anywhere; }
+.checkin-history-panel .checkin-row-source > span { gap: 5px; border: 0; padding: 0; border-radius: 0; background: transparent; white-space: nowrap; }
+.checkin-history-panel .checkin-row-reward > span { white-space: nowrap; }
+.checkin-row-detail { color: var(--ink); }
+.checkin-row-detail summary { display: grid; grid-template-columns: 14px minmax(0, 1fr); align-items: center; gap: 2px 6px; cursor: pointer; list-style: none; }
+.checkin-row-detail summary::-webkit-details-marker { display: none; }
+.checkin-history-panel .checkin-row-detail summary::after { display: none; }
+.checkin-row-detail summary svg { color: var(--muted); }
+.checkin-row-detail details[open] summary svg { transform: rotate(90deg); }
+.checkin-row-detail summary small { grid-column: 2; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted-strong); font-size: 12px; }
+.checkin-row-detail details[open] small { display: none; }
+.checkin-row-detail details p { margin: 5px 0 0 20px; color: var(--muted-strong); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; }
+.checkin-row-detail summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 .checkin-log-filters { flex: 1 1 auto; flex-wrap: nowrap; min-width: 0; }
 .checkin-log-filters > .searchable-select { flex: 0 1 170px; width: 170px; min-width: 120px; }
 .checkin-log-filters > .searchable-select .searchable-select-trigger { width: 100%; min-height: 38px; }
@@ -396,6 +421,26 @@
   .checkin-log-toolbar { align-items: stretch; flex-wrap: wrap; }
   .checkin-log-filters { flex-wrap: wrap; }
   .checkin-log-actions { margin-left: auto; }
+}
+@media (max-width: 760px) {
+  .checkin-history-panel .checkin-log-toolbar { grid-template-columns: minmax(0, 1fr); grid-template-areas: "heading" "filters" "actions"; gap: 10px; }
+  .checkin-history-panel .checkin-log-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .checkin-history-panel .checkin-log-filters > :is(.searchable-select, .ui-date-picker) { width: 100%; min-width: 0; }
+  .checkin-log-filters > :first-child { grid-column: 1 / -1; }
+  .checkin-history-panel .checkin-log-actions { margin: 0; justify-content: flex-start; }
+  .checkin-history-panel > .table-wrap table { display: block; min-width: 0; }
+  .checkin-history-panel > .table-wrap thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .checkin-history-panel > .table-wrap tbody { display: block; }
+  .checkin-history-panel > .table-wrap tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "site source status" "detail detail detail" "reward latency latency" "time time time"; align-items: center; gap: 8px; padding: 14px; border-bottom: 1px solid var(--line-light); }
+  .checkin-history-panel > .table-wrap tbody td { display: block; width: auto; height: auto; margin: 0; padding: 0; border: 0; text-align: start; }
+  .checkin-row-site { grid-area: site; }
+  .checkin-row-status { grid-area: status; }
+  .checkin-row-source { grid-area: source; }
+  .checkin-row-detail { grid-area: detail; }
+  .checkin-row-reward { grid-area: reward; }
+  .checkin-row-latency { grid-area: latency; }
+  .checkin-row-time { grid-area: time; color: var(--muted-strong); font-size: 12px; }
+  .checkin-history-panel td[data-label]::before { content: attr(data-label); color: var(--muted-strong); font-size: 12px; margin-inline-end: 6px; }
 }
 .checkin-settings-fields { display: grid; gap: 14px; }
 .checkin-endpoint-grid { display: grid; grid-template-columns: minmax(0, 1fr) 180px; align-items: start; gap: 14px; }

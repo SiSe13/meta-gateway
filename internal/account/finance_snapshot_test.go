@@ -112,12 +112,47 @@ func TestFinanceSnapshotDedupesSameAccountGroup(t *testing.T) {
 		if !item.BalanceKnown || item.Balance != 900000 {
 			t.Fatalf("channel %d balance=%+v", id, item)
 		}
+		if item.QuotaPerUnitSource != quotaPerUnitSourceSite {
+			t.Fatalf("channel %d quota rate source=%q want site", id, item.QuotaPerUnitSource)
+		}
 	}
 	if got := atomic.LoadInt32(&selfHits); got != 1 {
 		t.Fatalf("self endpoint hits=%d want 1", got)
 	}
 	if got := atomic.LoadInt32(&pricingHits); got != 1 {
 		t.Fatalf("pricing endpoint hits=%d want 1", got)
+	}
+}
+
+// TestFinanceSnapshotMarksFallbackQuotaRateAsDefault prevents a guessed rate
+// from being presented as a confirmed site value.
+func TestFinanceSnapshotMarksFallbackQuotaRateAsDefault(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/user/self":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"id":9,"username":"bob","quota":900000}}`))
+		case "/api/pricing":
+			_, _ = w.Write([]byte(`{"success":true,"data":[]}`))
+		case "/api/status":
+			_, _ = w.Write([]byte(`{"success":true,"data":{}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	svc, db, siteID, credID := newFinanceService(t, server.URL)
+	addFinanceChannel(t, db, siteID, credID, server.URL, "default", "a")
+
+	items, err := svc.FinanceOverview(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("want one finance item, got %+v", items)
+	}
+	if items[0].QuotaPerUnit != 500000 || items[0].QuotaPerUnitSource != quotaPerUnitSourceDefault {
+		t.Fatalf("fallback quota rate=%+v", items[0])
 	}
 }
 

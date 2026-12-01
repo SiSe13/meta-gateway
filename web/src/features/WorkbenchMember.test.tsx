@@ -1,23 +1,29 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { I18nProvider } from "../i18n";
 import type { ConsoleRole } from "../session";
 import { ToastProvider } from "../toast";
 import Workbench from "./Workbench";
+import { savePlayground } from "./workbench/workbenchState";
 
 // A member, not staff: the workbench then runs the member runner, which spends
 // one of their own tokens against the real /v1 instead of the admin probe.
-const identity = vi.hoisted(() => ({ role: "member" as ConsoleRole | null }));
+const identity = vi.hoisted(() => ({
+  role: "member" as ConsoleRole | null,
+  userID: 7,
+  token: "@team-cookie" as string | null,
+}));
 vi.mock("../session", async (load) => {
   const actual = await load<typeof import("../session")>();
   return {
     ...actual,
     useSession: () => ({
       role: identity.role,
+      token: identity.token,
       client: null,
-      user: { id: 7, username: "lin", role: "member" },
+      user: { id: identity.userID, username: "lin", role: "member" },
     }),
   };
 });
@@ -66,6 +72,8 @@ function mockMemberBackend(
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(input), "http://localhost").pathname;
     const method = init?.method ?? "GET";
+    if (path === "/me")
+      return json({ user: { id: identity.userID, role: "member" }, csrf: "member-csrf" });
     if (path === "/me/model-catalog") return json(options.catalogue ?? [catalogueRow()]);
     if (path === "/me/keys")
       return json(
@@ -99,7 +107,7 @@ function renderWorkbench() {
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   clients.push(client);
-  return render(
+  const tree = () => (
     <QueryClientProvider client={client}>
       <I18nProvider>
         <ToastProvider>
@@ -108,12 +116,17 @@ function renderWorkbench() {
           </MemoryRouter>
         </ToastProvider>
       </I18nProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(tree());
+  return { ...view, rerenderWorkbench: () => view.rerender(tree()) };
 }
 
 describe("member workbench", () => {
   beforeEach(() => {
+    identity.role = "member";
+    identity.userID = 7;
+    identity.token = "@team-cookie";
     localStorage.clear();
     sessionStorage.clear();
     localStorage.setItem("meta-gateway.locale", "en");
@@ -200,5 +213,65 @@ describe("member workbench", () => {
     ).toEqual(["gpt-image-2"]);
     expect(screen.getByRole("button", { name: "Generate image" })).toBeInTheDocument();
     void backend;
+  });
+
+  it("keeps playground history private while two member accounts alternate", async () => {
+    const session = (content: string) => ({
+      model: "gpt-5.1",
+      memberId: 0,
+      system: "",
+      maxTokens: 4096,
+      temperature: 0.7,
+      temperatureOn: true,
+      topP: 1,
+      topPOn: false,
+      stream: true,
+      turns: [
+        {
+          key: content,
+          role: "assistant" as const,
+          content,
+          reasoning: "",
+          status: "complete" as const,
+          at: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    });
+    await savePlayground("team-user:7", session("account A private transcript"));
+    await savePlayground("team-user:8", session("account B private transcript"));
+    mockMemberBackend();
+    const view = renderWorkbench();
+    fireEvent.click(await screen.findByText("Playground"));
+    expect(await screen.findByText("account A private transcript")).toBeInTheDocument();
+
+    act(() => {
+      identity.role = null;
+      identity.token = null;
+      view.rerenderWorkbench();
+    });
+    expect(screen.queryByText("account A private transcript")).not.toBeInTheDocument();
+
+    act(() => {
+      identity.userID = 8;
+      identity.role = "member";
+      identity.token = "@team-cookie";
+      view.rerenderWorkbench();
+    });
+    expect(await screen.findByText("account B private transcript")).toBeInTheDocument();
+    expect(screen.queryByText("account A private transcript")).not.toBeInTheDocument();
+
+    act(() => {
+      identity.role = null;
+      identity.token = null;
+      view.rerenderWorkbench();
+    });
+    act(() => {
+      identity.userID = 7;
+      identity.role = "member";
+      identity.token = "@team-cookie";
+      view.rerenderWorkbench();
+    });
+    expect(await screen.findByText("account A private transcript")).toBeInTheDocument();
+    expect(screen.queryByText("account B private transcript")).not.toBeInTheDocument();
   });
 });

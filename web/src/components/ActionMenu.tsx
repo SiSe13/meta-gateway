@@ -52,6 +52,7 @@ export function ActionMenu({
   position?: MenuPosition;
 }) {
   const [localOpen, setLocalOpen] = useState(false);
+  const [placement, setPlacement] = useState<"bottom end" | "top end">("bottom end");
   const open = (openControlled ?? localOpen) && items.length > 0;
   const isContext = Boolean(position);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -74,6 +75,11 @@ export function ActionMenu({
 
   // 由调用方控制的菜单同步打开状态，普通菜单则使用本地状态。
   const setOpen = (value: boolean) => {
+    if (value && !isContext && triggerRef.current) {
+      const rect = triggerRef.current.getBoundingClientRect();
+      // 底部行的菜单向下展开会被窗口边缘裁掉，提前翻到触发器上方。
+      setPlacement(window.innerHeight - rect.bottom < 260 ? "top end" : "bottom end");
+    }
     if (!value) {
       restoreFocusRef.current = Boolean(
         !isContext &&
@@ -198,7 +204,7 @@ export function ActionMenu({
             "action-menu-panel action-menu-panel-floating" +
             (isContext ? " action-menu-panel-context" : "")
           }
-          placement={isContext ? "bottom start" : "bottom end"}
+          placement={isContext ? "bottom start" : placement}
           offset={isContext ? 0 : 6}
           isOpen={open}
           onClick={(event) => event.stopPropagation()}

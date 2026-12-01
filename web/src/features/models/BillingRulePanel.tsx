@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Input as HeroInput } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
@@ -90,6 +90,7 @@ export function BillingRulePanel({
   const [manualOpen, setManualOpen] = useState(false);
   const [ratioOpen, setRatioOpen] = useState(false);
   const [evidenceOpen, setEvidenceOpen] = useState(false);
+  const [changeOpen, setChangeOpen] = useState(false);
   const scope = memberId ? "member" : "model";
   const key = memberId ? String(memberId) : model;
   const updateDirty = useCallback(
@@ -204,6 +205,8 @@ export function BillingRulePanel({
           onDirtyChange={updateDirty}
           onBusyChange={onBusyChange}
           onEditRatio={() => setRatioOpen(true)}
+          changeOpen={changeOpen}
+          onChangeOpen={setChangeOpen}
         />
       ) : null}
       <details
@@ -244,7 +247,7 @@ export function BillingRulePanel({
         ) : (
           orderedQuotes.map((quote) => (
             <QuoteActions
-              key={quote.scope_key ?? quote.id}
+              key={quote.id}
               quote={quote}
               ownSite={Boolean(siteId && quote.site_id === siteId)}
               inUse={
@@ -254,6 +257,10 @@ export function BillingRulePanel({
                 !editorDirty && view.data ? { scope, key, revision: view.data.revision } : undefined
               }
               current={view.data?.effective_rates}
+              onManualEdit={() => {
+                setEvidenceOpen(true);
+                setChangeOpen(true);
+              }}
             />
           ))
         )}
@@ -272,6 +279,8 @@ function BillingEditor({
   onDirtyChange,
   onBusyChange,
   onEditRatio,
+  changeOpen,
+  onChangeOpen,
 }: {
   view: BillingView;
   scope: string;
@@ -282,9 +291,15 @@ function BillingEditor({
   onDirtyChange?: (dirty: boolean) => void;
   onBusyChange?: (busy: boolean) => void;
   onEditRatio?: () => void;
+  changeOpen: boolean;
+  onChangeOpen: (open: boolean) => void;
 }) {
   const { t } = useI18n();
   const { client } = useSession();
+  const changeRef = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (changeOpen) changeRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+  }, [changeOpen]);
 
   const qc = useQueryClient();
   const initial = (() => {
@@ -397,11 +412,32 @@ function BillingEditor({
   // answer instead of being it.
   const rates = view.effective_rates;
   const ladder = view.tiers ?? [];
-  const rungText = (tier: (typeof ladder)[number]) =>
-    t("billing.ratesToken", {
-      input: formatUnitPrice(tier.prompt),
-      output: formatUnitPrice(tier.completion),
-    });
+  const rungText = (tier: (typeof ladder)[number], index: number) => {
+    const cacheWrite = view.tier_cache_write_per_1k?.[index] ?? 0;
+    return [
+      t("billing.ratesToken", {
+        input: formatUnitPrice(tier.prompt * 1000),
+        output: formatUnitPrice(tier.completion * 1000),
+      }),
+      ...(tier.cache > 0
+        ? [
+            t("billing.ratesCacheRead", {
+              amount: formatUnitPrice(tier.cache * 1000),
+            }),
+          ]
+        : []),
+      ...(cacheWrite > 0
+        ? [
+            t("billing.ratesCacheWrite", {
+              amount: formatUnitPrice(cacheWrite * 1000),
+            }),
+          ]
+        : []),
+      ...(tier.per_request > 0
+        ? [t("billing.ratesTierRequest", { fee: formatUnitPrice(tier.per_request) })]
+        : []),
+    ].join(" · ");
+  };
   const currentPrice = (() => {
     if (view.effective_state === "unpriced") return t("billing.unpriced");
     if (view.effective_state === "free") return t("billing.free");
@@ -410,7 +446,10 @@ function BillingEditor({
     if (ladder.length > 0)
       return t("billing.currentLadder", {
         rungs: ladder
-          .map((tier) => `${tierCeilingLabel(tier, t("billing.ladderAbove"))} ${rungText(tier)}`)
+          .map(
+            (tier, index) =>
+              `${tierCeilingLabel(tier, t("billing.ladderAbove"))} ${rungText(tier, index)}`,
+          )
           .join(" · "),
       });
     const pieces: string[] = [];
@@ -422,6 +461,18 @@ function BillingEditor({
         t("billing.ratesToken", {
           input: formatUnitPrice(rates.input_per_1k * 1000),
           output: formatUnitPrice(rates.output_per_1k * 1000),
+        }),
+      );
+    if (rates.cache_per_1k > 0)
+      pieces.push(
+        t("billing.ratesCacheRead", {
+          amount: formatUnitPrice(rates.cache_per_1k * 1000),
+        }),
+      );
+    if (rates.cache_write_per_1k > 0)
+      pieces.push(
+        t("billing.ratesCacheWrite", {
+          amount: formatUnitPrice(rates.cache_write_per_1k * 1000),
         }),
       );
     if (rates.per_request > 0)
@@ -473,7 +524,12 @@ function BillingEditor({
       </div>
       {/* One way in to change it: the rule editor opens here instead of filling
           the panel before the operator asked for it. */}
-      <details className="billing-change">
+      <details
+        ref={changeRef}
+        className="billing-change"
+        open={changeOpen}
+        onToggle={(event) => onChangeOpen(event.currentTarget.open)}
+      >
         <summary>
           <strong>{t("billing.change")}</strong>
           <span>{t(scope === "member" ? "billing.changeHint" : "billing.changeHintModel")}</span>

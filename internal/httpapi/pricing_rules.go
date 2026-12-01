@@ -83,7 +83,22 @@ func (h *AdminHandler) billingRule(w http.ResponseWriter, r *http.Request) {
 	if rule != nil {
 		revision = rule.Revision
 	}
-	writeJSON(w, 200, map[string]any{"rule": rule, "revision": revision, "effective_state": state, "effective_rates": layer.Rates(0, time.Now()), "owner": layer.Owner, "tiers": layer.Tiers, "windows": layer.Windows, "currency": "USD"})
+	response := map[string]any{"rule": rule, "revision": revision, "effective_state": state, "effective_rates": layer.Rates(0, time.Now()), "owner": layer.Owner, "tiers": layer.Tiers, "windows": layer.Windows, "currency": "USD"}
+	if len(layer.Tiers) > 0 {
+		cacheWriteRates := make([]float64, len(layer.Tiers))
+		for i, tier := range layer.Tiers {
+			// 缓存写优先使用本层明确单价；未配置时沿用当前阶梯的输入单价。
+			cacheWriteRates[i] = tier.Prompt
+			if layer.CacheWrite != nil {
+				cacheWriteRates[i] = *layer.CacheWrite
+			}
+			if layer.State == "free" || layer.State == "inherit" {
+				cacheWriteRates[i] = 0
+			}
+		}
+		response["tier_cache_write_per_1k"] = cacheWriteRates
+	}
+	writeJSON(w, 200, response)
 }
 func (h *AdminHandler) saveBillingRule(w http.ResponseWriter, r *http.Request) {
 	scope, key, ok := billingTarget(w, r)

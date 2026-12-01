@@ -22,6 +22,13 @@ type ConnState = "connecting" | "live" | "reconnecting" | "offline";
 const RETAIN_SETTLED = 40; // front-end cap for settled requests
 const BASE_BACKOFF_MS = 1000;
 const MAX_BACKOFF_MS = 15000;
+const MAX_LIVE_EVENT_CHARS = 64 * 1024;
+
+export interface LiveTraceChunkResult {
+  frames: LiveTraceRequest[];
+  pending: string;
+  droppingOversizedEvent: boolean;
+}
 
 function parseLiveFrames(raw: string): LiveTraceRequest[] {
   const frames: LiveTraceRequest[] = [];
@@ -50,6 +57,40 @@ function parseLiveFrames(raw: string): LiveTraceRequest[] {
 
 export { parseLiveFrames };
 
+// 按 SSE 空行切分增量数据，并限制尚未结束事件占用的内存。
+export function consumeLiveTraceChunk(
+  pending: string,
+  incoming: string,
+  droppingOversizedEvent = false,
+): LiveTraceChunkResult {
+  let text = pending + incoming;
+  if (droppingOversizedEvent) {
+    const boundary = /\r?\n\r?\n/.exec(text);
+    if (!boundary || boundary.index === undefined) {
+      // 保留最多 3 个尾字符，以识别跨网络分片的 CRLF 分隔符。
+      return { frames: [], pending: text.slice(-3), droppingOversizedEvent: true };
+    }
+    text = text.slice(boundary.index + boundary[0].length);
+    droppingOversizedEvent = false;
+  }
+
+  const chunks = text.split(/\r?\n\r?\n/);
+  const trailing = chunks.pop() ?? "";
+  const complete = chunks.filter((chunk) => chunk.length <= MAX_LIVE_EVENT_CHARS);
+  if (trailing.length > MAX_LIVE_EVENT_CHARS) {
+    return {
+      frames: parseLiveFrames(complete.join("\n\n")),
+      pending: trailing.slice(-3),
+      droppingOversizedEvent: true,
+    };
+  }
+  return {
+    frames: parseLiveFrames(complete.join("\n\n")),
+    pending: trailing,
+    droppingOversizedEvent: false,
+  };
+}
+
 /** True when the frame ends the request lifecycle. */
 function isSettled(frame: LiveTraceRequest) {
   return frame.status !== "running";
@@ -58,7 +99,12 @@ function isSettled(frame: LiveTraceRequest) {
 // 同一批内最后一帧覆盖旧状态；按完成时间截取历史，运行中的请求始终保留。
 export function mergeLiveFrames(current: LiveTraceRequest[], incoming: LiveTraceRequest[]) {
   const byId = new Map(current.map((frame) => [frame.request_id, frame]));
-  for (const frame of incoming) byId.set(frame.request_id, frame);
+  for (const frame of incoming) {
+    const existing = byId.get(frame.request_id);
+    // 生命周期结束后不允许迟到的 running 帧把请求重新变成进行中。
+    if (existing && isSettled(existing) && !isSettled(frame)) continue;
+    byId.set(frame.request_id, frame);
+  }
   const updatedAt = (frame: LiveTraceRequest) =>
     Date.parse(frame.started_at) + (isSettled(frame) ? frame.duration_ms : 0);
   let settled = 0;
@@ -306,6 +352,7 @@ export function LiveTracePanel() {
         setFrames([]);
         const decoder = new TextDecoder();
         let buffer = "";
+        let droppingOversizedEvent = false;
         setConn("live");
         backoff = BASE_BACKOFF_MS;
 
@@ -316,15 +363,15 @@ export function LiveTracePanel() {
             const { done, value } = await reader.read();
             if (disposed) return;
             if (done) break;
-            buffer += decoder.decode(value, { stream: true });
-            // Only split on complete double-newline boundaries; keep the
-            // trailing partial frame in the buffer.
-            const chunks = buffer.split("\n\n");
-            buffer = chunks.pop() ?? "";
-            if (chunks.length === 0) continue;
-            const parsed = parseLiveFrames(chunks.join("\n\n"));
-            if (parsed.length === 0) continue;
-            setFrames((current) => mergeLiveFrames(current, parsed));
+            const parsed = consumeLiveTraceChunk(
+              buffer,
+              decoder.decode(value, { stream: true }),
+              droppingOversizedEvent,
+            );
+            buffer = parsed.pending;
+            droppingOversizedEvent = parsed.droppingOversizedEvent;
+            if (parsed.frames.length === 0) continue;
+            setFrames((current) => mergeLiveFrames(current, parsed.frames));
           }
         } finally {
           reader.releaseLock();

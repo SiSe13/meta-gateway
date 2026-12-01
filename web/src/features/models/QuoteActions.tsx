@@ -24,6 +24,7 @@ export function QuoteActions({
   current,
   inUse = false,
   ownSite = false,
+  onManualEdit,
 }: {
   quote: PriceQuote;
   target?: CopyTarget;
@@ -32,6 +33,8 @@ export function QuoteActions({
   inUse?: boolean;
   /** The quote was collected from the site this panel belongs to. */
   ownSite?: boolean;
+  /** Opens the explicit editor when the published expression cannot be copied safely. */
+  onManualEdit?: () => void;
 }) {
   const { t } = useI18n();
   const { client } = useSession();
@@ -151,12 +154,13 @@ export function QuoteActions({
           : ""}
       </p>
       {!calculable ? (
-        <p role="status" className="quote-entry-note">
+        <p role="status" className={`quote-entry-note${quote.raw ? " is-expression" : ""}`}>
           {groupUnresolved
             ? t("billing.quoteGroupUnknown")
             : t("billing.quoteUnavailable", {
                 status: t(`billing.reason.${expired ? "stale_quote" : quote.status}`),
               })}
+          {quote.raw ? <span>{t("billing.expressionManualHint")}</span> : null}
           {quote.raw ? <code>{quote.raw}</code> : null}
         </p>
       ) : null}
@@ -217,21 +221,27 @@ export function QuoteActions({
       ) : null}
       {target ? (
         <div className="quote-entry-actions">
-          <Button
-            variant="secondary"
-            disabled={!calculable}
-            onClick={() => {
-              setCopyTarget({
-                ...target,
-                quote: structuredClone(quote),
-                current: current ? { ...current } : undefined,
-              });
-              setConversion("");
-              copy.reset();
-            }}
-          >
-            {t("billing.copy")}
-          </Button>
+          {quote.raw && quote.status === "unsupported" ? (
+            <Button variant="secondary" onClick={onManualEdit}>
+              {t("billing.manualSetPrice")}
+            </Button>
+          ) : (
+            <Button
+              variant="secondary"
+              disabled={!calculable}
+              onClick={() => {
+                setCopyTarget({
+                  ...target,
+                  quote: structuredClone(quote),
+                  current: current ? { ...current } : undefined,
+                });
+                setConversion("");
+                copy.reset();
+              }}
+            >
+              {t("billing.copy")}
+            </Button>
+          )}
         </div>
       ) : null}
       {copyTarget ? (

@@ -58,7 +58,24 @@ function setup(payload: Record<string, unknown>, logRows: unknown[] = []) {
         return response(logRows);
       }
       if (path === "/admin/sites") {
-        return response([{ id: 7, name: "示例站点", base_url: "https://example.com" }]);
+        return response([
+          { id: 7, name: "示例站点", base_url: "https://example.com", platform: "new-api" },
+          {
+            id: 8,
+            name: "回退汇率站点",
+            base_url: "https://fallback.example",
+            platform: "new-api",
+          },
+          { id: 9, name: "自定义站点", base_url: "https://custom.example", platform: "custom" },
+        ]);
+      }
+      if (path === "/admin/channels/account/finance") {
+        return response({
+          items: [
+            { site_id: 7, quota_per_unit: 500000, quota_per_unit_source: "site" },
+            { site_id: 8, quota_per_unit: 500000, quota_per_unit_source: "default" },
+          ],
+        });
       }
       if (path === "/admin/checkin/run") {
         return response({ items: [], success_count: 2, failure_count: 1, skipped_count: 0 });
@@ -233,5 +250,28 @@ describe("scheduled check-in panel", () => {
     expect(tableWrap?.parentElement).toBe(panel);
     expect(tableWrap).toHaveClass("is-fill");
     expect(panel?.querySelector(":scope > .pagination-bar")).not.toBeNull();
+  });
+
+  it("converts quota with the site's rate and preserves explicit rewards", async () => {
+    const base = {
+      site_id: 7,
+      credential_id: 9,
+      source: "scheduled",
+      status: "success",
+      category: "checked_in",
+      reward: "2500000",
+      latency_ms: 12,
+      ran_at: "2026-12-01T00:00:00Z",
+    };
+    setup(settings({}), [
+      { ...base, id: 1, reward_kind: "quota" },
+      { ...base, id: 2, reward_kind: "reward" },
+      { ...base, id: 3 },
+      { ...base, id: 4, site_id: 8, reward_kind: "quota", reward: "2500000" },
+      { ...base, id: 5, site_id: 9, reward_kind: "quota" },
+    ]);
+    expect(await screen.findByText("5 余额")).toBeInTheDocument();
+    expect(screen.getAllByText("2500000")).toHaveLength(2);
+    expect(screen.getAllByText("约 5 余额")).toHaveLength(2);
   });
 });

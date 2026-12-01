@@ -22,6 +22,8 @@ export const en: Dict = {
   "billing.displayOnly": "Site display: {currency} (presentation only)",
   "billing.reason.partial": "Incomplete quote",
   "billing.reason.unsupported": "Unsupported billing expression",
+  "billing.expressionManualHint":
+    "This expression contains pricing terms that cannot be represented exactly. Review it and enter the rates manually.",
   "billing.reason.unknown_group": "Upstream group not resolved",
   "billing.reason.unknown_unit": "Unknown pricing unit",
   "billing.reason.stale_quote": "Quote expired",
@@ -42,6 +44,9 @@ export const en: Dict = {
     "A price set here only affects later requests; changing it never rewrites past bills.",
   "billing.currentPrice": "Charging now: {rates}",
   "billing.ratesToken": "{input} / 1M input · {output} / 1M output",
+  "billing.ratesCacheRead": "Cache read {amount} / 1M",
+  "billing.ratesCacheWrite": "Cache write {amount} / 1M",
+  "billing.ratesTierRequest": "{fee} per call",
   "billing.ratesRequest": "{fee} per call",
   "billing.change": "Change the price",
   "billing.changeHint": "Free, the model's price, or rates of your own",
@@ -114,6 +119,7 @@ export const en: Dict = {
   "billing.noCatalog.unknown":
     "The model catalog does not know the name “{model}”, so there is no reference price. A catalog price is reference only and never changes what you charge.",
   "billing.copy": "Use as my price",
+  "billing.manualSetPrice": "Set price manually",
   "billing.copyTitle": "Use a reference price as your price",
   "billing.copyHint":
     "Copies this price once. If the other side changes it later, yours does not follow.",
@@ -3050,6 +3056,10 @@ export const en: Dict = {
   "ops.statusFilter": "Status filter",
   "ops.runEnabled": "Run enabled",
   "ops.checkin.settings": "Settings",
+  "ops.checkin.historyTitle": "Check-in history",
+  "ops.checkin.rewardBalance": "{amount} credits",
+  "ops.checkin.rewardEstimated": "≈ {amount} credits",
+  "ops.checkin.rewardBasis": "Raw value: {raw}. Converted at {rate} quota units per credit.",
   "ops.checkin.siteFilter": "Filter site",
   "ops.checkin.allSites": "All sites",
   "ops.checkin.dateFilter": "Check-in date",

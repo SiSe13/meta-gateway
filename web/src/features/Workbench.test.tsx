@@ -11,6 +11,17 @@ import Workbench from "./Workbench";
 const imageData =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8AAAwAB/AF+msuWAAAAAElFTkSuQmCC";
 const clients: QueryClient[] = [];
+const workbenchStoragePrefix = "meta-gateway.state.workbench.v2.";
+
+function storedWorkbenchValue(suffix: string): string | null {
+  for (let index = 0; index < localStorage.length; index++) {
+    const key = localStorage.key(index);
+    if (key?.startsWith(workbenchStoragePrefix) && key.endsWith(`.${suffix}`)) {
+      return localStorage.getItem(key);
+    }
+  }
+  return null;
+}
 
 function capability(model = "gpt-image-2"): ModelCapability {
   const grok = model.startsWith("grok");
@@ -573,14 +584,10 @@ describe("image workbench", () => {
     fireEvent.click(screen.getByRole("button", { name: "Generate image" }));
     expect(await screen.findByAltText("purple cube")).toBeVisible();
     await waitFor(() =>
-      expect(localStorage.getItem("meta-gateway.state.workbench.runs") ?? "").toContain(
-        "data:image/png",
-      ),
+      expect(storedWorkbenchValue("workbench.runs") ?? "").toContain("data:image/png"),
     );
     await waitFor(() =>
-      expect(localStorage.getItem("meta-gateway.state.workbench.image-form") ?? "").toContain(
-        "a purple cube",
-      ),
+      expect(storedWorkbenchValue("workbench.image-form") ?? "").toContain("a purple cube"),
     );
     first.unmount();
     renderWorkbench();
@@ -615,10 +622,7 @@ describe("image workbench", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByText("pong")).toBeInTheDocument();
     await waitFor(
-      () =>
-        expect(localStorage.getItem("meta-gateway.state.workbench.playground") ?? "").toContain(
-          "pong",
-        ),
+      () => expect(storedWorkbenchValue("workbench.playground") ?? "").toContain("pong"),
       { timeout: 3000 },
     );
     first.unmount();

@@ -83,6 +83,32 @@ const MAX_TURN_BYTES = 512 * 1024;
 const RUNS_KEY = "workbench.runs";
 const FORM_KEY = "workbench.image-form";
 const PLAYGROUND_KEY = "workbench.playground";
+const LEGACY_KEYS = [RUNS_KEY, FORM_KEY, PLAYGROUND_KEY] as const;
+const LOCAL_STATE_PREFIX = "meta-gateway.state.";
+
+let legacyCleanup: Promise<void> | null = null;
+
+// 为每组工作台数据附加稳定的账号命名空间。
+function scopedKey(scope: string, key: string): string {
+  return `workbench.v2.${encodeURIComponent(scope)}.${key}`;
+}
+
+/**
+ * 删除旧版浏览器级记录。旧记录无法确认归属，不能复制到首个账号空间。
+ */
+function clearLegacyState(): Promise<void> {
+  legacyCleanup ??= Promise.all(
+    LEGACY_KEYS.map(async (key) => {
+      try {
+        localStorage.removeItem(LOCAL_STATE_PREFIX + key);
+      } catch {
+        /* 本地存储不可用时仍尝试清理主存储。 */
+      }
+      await writeConsoleState(key, null).catch(() => undefined);
+    }),
+  ).then(() => undefined);
+  return legacyCleanup;
+}
 
 function imageSource(image: WorkbenchImage): string {
   return (image.data_url || image.url || "").trim();
@@ -117,8 +143,11 @@ function isRun(value: unknown): value is WorkbenchRun {
   );
 }
 
-export async function loadRuns(): Promise<WorkbenchRun[]> {
-  const stored = await readConsoleState<WorkbenchRun[]>(RUNS_KEY).catch(() => null);
+export async function loadRuns(scope: string): Promise<WorkbenchRun[]> {
+  await clearLegacyState();
+  const stored = await readConsoleState<WorkbenchRun[]>(scopedKey(scope, RUNS_KEY)).catch(
+    () => null,
+  );
   return Array.isArray(stored) ? stored.filter(isRun) : [];
 }
 
@@ -128,11 +157,13 @@ export async function loadRuns(): Promise<WorkbenchRun[]> {
  * through. An image too large for the fallback store leaves an empty history
  * rather than a half-written one — the session copy still has it.
  */
-export async function saveRuns(runs: WorkbenchRun[]): Promise<WorkbenchRun[]> {
+export async function saveRuns(scope: string, runs: WorkbenchRun[]): Promise<WorkbenchRun[]> {
+  await clearLegacyState();
+  const key = scopedKey(scope, RUNS_KEY);
   let kept = trimRuns(runs);
   for (;;) {
     try {
-      await writeConsoleState(RUNS_KEY, kept);
+      await writeConsoleState(key, kept);
       return kept;
     } catch {
       if (kept.length <= 1) {
@@ -145,24 +176,34 @@ export async function saveRuns(runs: WorkbenchRun[]): Promise<WorkbenchRun[]> {
   }
 }
 
-export async function loadImageForm(): Promise<ImageFormState | null> {
-  const stored = await readConsoleState<ImageFormState>(FORM_KEY).catch(() => null);
+export async function loadImageForm(scope: string): Promise<ImageFormState | null> {
+  await clearLegacyState();
+  const stored = await readConsoleState<ImageFormState>(scopedKey(scope, FORM_KEY)).catch(
+    () => null,
+  );
   return stored && typeof stored === "object" ? stored : null;
 }
 
-export async function saveImageForm(form: ImageFormState): Promise<void> {
-  await writeConsoleState(FORM_KEY, form).catch(() => undefined);
+export async function saveImageForm(scope: string, form: ImageFormState): Promise<void> {
+  await clearLegacyState();
+  await writeConsoleState(scopedKey(scope, FORM_KEY), form).catch(() => undefined);
 }
 
-export async function loadPlayground(): Promise<PlaygroundSession | null> {
-  const stored = await readConsoleState<PlaygroundSession>(PLAYGROUND_KEY).catch(() => null);
+export async function loadPlayground(scope: string): Promise<PlaygroundSession | null> {
+  await clearLegacyState();
+  const stored = await readConsoleState<PlaygroundSession>(scopedKey(scope, PLAYGROUND_KEY)).catch(
+    () => null,
+  );
   if (!stored || typeof stored !== "object" || !Array.isArray(stored.turns)) return null;
   return { ...stored, turns: stored.turns.filter(isTurn).map(normalizeTurn) };
 }
 
-export async function savePlayground(session: PlaygroundSession): Promise<void> {
+export async function savePlayground(scope: string, session: PlaygroundSession): Promise<void> {
+  await clearLegacyState();
   const turns = trimTurns(session.turns.map(normalizeTurn));
-  await writeConsoleState(PLAYGROUND_KEY, { ...session, turns }).catch(() => undefined);
+  await writeConsoleState(scopedKey(scope, PLAYGROUND_KEY), { ...session, turns }).catch(
+    () => undefined,
+  );
 }
 
 function isTurn(value: unknown): value is StoredTurn {
