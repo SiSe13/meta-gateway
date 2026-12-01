@@ -179,6 +179,7 @@ type CheckinLog struct {
 	Category     string    `json:"category"`
 	Message      string    `json:"message"`
 	Reward       string    `json:"reward,omitempty"`
+	RewardKind   string    `json:"reward_kind,omitempty"`
 	LatencyMs    int       `json:"latency_ms"`
 	RanAt        time.Time `json:"ran_at"`
 }

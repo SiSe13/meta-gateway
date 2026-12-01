@@ -74,6 +74,7 @@ const DefaultExternalCheckinPath = "/api/checkin/spin"
 // custom headers (applied after this default).
 const defaultExternalCheckinUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
+// Checkin 执行外部签到，并仅对可识别的 ACW 挑战页自动重试一次。
 func (a *ExternalCheckinAdapter) Checkin(ctx context.Context, input CheckinInput) (CheckinResult, error) {
 	if strings.TrimSpace(input.Cookie) == "" {
 		return CheckinResult{}, &CheckinError{Kind: ErrorPayload, Message: "external check-in requires a cookie"}
@@ -105,53 +106,63 @@ func (a *ExternalCheckinAdapter) Checkin(ctx context.Context, input CheckinInput
 	}
 	base.Path = strings.TrimRight(base.Path, "/") + path
 	endpoint := base.String()
-	// A body only makes sense on the action itself; GET stays a bare request.
-	var reader io.Reader
-	if method == http.MethodPost && strings.TrimSpace(input.Body) != "" {
-		reader = strings.NewReader(input.Body)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, endpoint, reader)
-	if err != nil {
-		return CheckinResult{}, &CheckinError{Kind: ErrorInvalidURL}
-	}
-	req.Header.Set("Cookie", input.Cookie)
-	req.Header.Set("Accept", "application/json, text/plain, */*")
-	if method == http.MethodPost {
-		// Matches the native Bohe fetch('/api/checkin/spin') request. Some
-		// middleware validates JSON content type even when the body is empty.
-		req.Header.Set("Content-Type", "application/json")
-	}
-	// Browser-like Origin/Referer so server-side CSRF / hotlink checks pass.
-	req.Header.Set("Origin", origin)
-	req.Header.Set("Referer", origin+"/")
-	// A browser User-Agent avoids the Cloudflare / WAF block that the Go default
-	// UA triggers; custom headers below can still override it.
-	req.Header.Set("User-Agent", defaultExternalCheckinUserAgent)
-	// Site-specific headers (e.g. New-API forks want new-api-user). Host /
-	// Cookie / hop-by-hop headers are never overridable.
-	for key, value := range input.Headers {
-		if key == "" || !checksumHeaderAllowed(key) {
-			continue
+	cookieHeader := input.Cookie
+	var resp *http.Response
+	var body []byte
+	for attempt := 0; attempt < 2; attempt++ {
+		// 每次都重建请求体；只有确认收到 ACW 挑战页时才会进入第二次。
+		var reader io.Reader
+		if method == http.MethodPost && strings.TrimSpace(input.Body) != "" {
+			reader = strings.NewReader(input.Body)
 		}
-		req.Header.Set(key, value)
-	}
+		req, requestErr := http.NewRequestWithContext(ctx, method, endpoint, reader)
+		if requestErr != nil {
+			return CheckinResult{}, &CheckinError{Kind: ErrorInvalidURL}
+		}
+		req.Header.Set("Cookie", cookieHeader)
+		req.Header.Set("Accept", "application/json, text/plain, */*")
+		if method == http.MethodPost {
+			// 一些站点即使空 body 也会校验 JSON Content-Type。
+			req.Header.Set("Content-Type", "application/json")
+		}
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Referer", origin+"/")
+		req.Header.Set("User-Agent", defaultExternalCheckinUserAgent)
+		for key, value := range input.Headers {
+			if key == "" || !checksumHeaderAllowed(key) {
+				continue
+			}
+			req.Header.Set(key, value)
+		}
 
-	resp, err := a.client.Do(req)
-	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return CheckinResult{}, err
+		resp, err = a.client.Do(req)
+		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return CheckinResult{}, err
+			}
+			return CheckinResult{}, &CheckinError{Kind: ErrorTransport}
 		}
-		return CheckinResult{}, &CheckinError{Kind: ErrorTransport}
+		limited := io.LimitReader(resp.Body, maxCheckinResponseBytes+1)
+		body, err = io.ReadAll(limited)
+		if err != nil {
+			resp.Body.Close()
+			return CheckinResult{}, &CheckinError{Kind: ErrorTransport}
+		}
+		if len(body) > maxCheckinResponseBytes {
+			resp.Body.Close()
+			return CheckinResult{}, &CheckinError{Kind: ErrorTooLarge}
+		}
+		if attempt == 0 {
+			if shieldCookie := solveNewAPIACWScV2(resp.Header.Get("Content-Type"), body); shieldCookie != "" {
+				cookieHeader = mergeACWResponseCookies(cookieHeader, resp)
+				cookieHeader = upsertACWCookie(cookieHeader, "acw_sc__v2", shieldCookie)
+				resp.Body.Close()
+				continue
+			}
+		}
+		break
 	}
 	defer resp.Body.Close()
-	limited := io.LimitReader(resp.Body, maxCheckinResponseBytes+1)
-	body, err := io.ReadAll(limited)
-	if err != nil {
-		return CheckinResult{}, &CheckinError{Kind: ErrorTransport}
-	}
-	if len(body) > maxCheckinResponseBytes {
-		return CheckinResult{}, &CheckinError{Kind: ErrorTooLarge}
-	}
 	// A challenge page is not a check-in. Edge WAFs (Aliyun's acw_sc__v2, Cloudflare's
 	// five-second shield) answer 200 with an HTML document and expect the browser to
 	// run a script before the real request; a JSON endpoint never answers a page.

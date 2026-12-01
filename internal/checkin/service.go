@@ -53,6 +53,7 @@ type RunResult struct {
 	Category     string    `json:"category"`
 	Message      string    `json:"message"`
 	Reward       string    `json:"reward,omitempty"`
+	RewardKind   string    `json:"reward_kind,omitempty"`
 	LatencyMs    int       `json:"latency_ms"`
 	RanAt        time.Time `json:"ran_at"`
 }
@@ -238,7 +239,14 @@ func (s *Service) RunCredential(ctx context.Context, credentialID int64, source 
 	if adapterResult.Outcome == adapters.CheckinSkipped {
 		status = StatusSkipped
 	}
-	return s.persist(started, site.ID, credential.ID, source, status, adapterResult.Category, adapterResult.Message, adapterResult.Reward)
+	rewardKind := ""
+	if adapterResult.RewardIsQuota {
+		rewardKind = "quota"
+	} else if adapterResult.Reward != "" {
+		rewardKind = "reward"
+	}
+	return s.persistResult(started, RunResult{SiteID: site.ID, CredentialID: credential.ID, Source: source, Status: status,
+		Category: adapterResult.Category, Message: adapterResult.Message, Reward: adapterResult.Reward, RewardKind: rewardKind})
 }
 
 // RefreshForRelay re-establishes a session/access-token credential for the
@@ -330,20 +338,21 @@ func runAll(ctx context.Context, credentials []domain.Credential, source string,
 }
 
 func (s *Service) persist(started time.Time, siteID, credentialID int64, source, status, category, message, reward string) (RunResult, error) {
+	return s.persistResult(started, RunResult{SiteID: siteID, CredentialID: credentialID, Source: source, Status: status, Category: category, Message: message, Reward: reward})
+}
+
+// 签到即时结果与历史日志保留相同的奖励来源。
+func (s *Service) persistResult(started time.Time, result RunResult) (RunResult, error) {
 	ranAt := s.now()
 	latency := int(ranAt.Sub(started).Milliseconds())
 	if latency < 0 {
 		latency = 0
 	}
-	result := RunResult{
-		SiteID: siteID, CredentialID: credentialID, Source: source,
-		Status: status, Category: category, Message: message, Reward: reward,
-		LatencyMs: latency, RanAt: ranAt,
-	}
+	result.LatencyMs, result.RanAt = latency, ranAt
 	logEntry := domain.CheckinLog{
 		SiteID: result.SiteID, CredentialID: result.CredentialID, Source: result.Source,
 		Status: result.Status, Category: result.Category, Message: result.Message,
-		Reward: result.Reward, LatencyMs: result.LatencyMs, RanAt: result.RanAt,
+		Reward: result.Reward, RewardKind: result.RewardKind, LatencyMs: result.LatencyMs, RanAt: result.RanAt,
 	}
 	if err := s.db.CheckinLog.Create(&logEntry); err != nil {
 		return RunResult{}, internalError("log_persistence")

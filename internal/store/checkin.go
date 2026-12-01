@@ -23,7 +23,7 @@ type CheckinLogFilter struct {
 type CheckinLogStore struct{ db *sql.DB }
 
 func (s *CheckinLogStore) Create(v *domain.CheckinLog) error {
-	_, err := s.db.Exec(`INSERT INTO checkin_logs (site_id, credential_id, source, status, category, message, reward, latency_ms, ran_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, v.SiteID, v.CredentialID, v.Source, v.Status, v.Category, v.Message, v.Reward, v.LatencyMs, v.RanAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"))
+	_, err := s.db.Exec(`INSERT INTO checkin_logs (site_id, credential_id, source, status, category, message, reward, reward_kind, latency_ms, ran_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, v.SiteID, v.CredentialID, v.Source, v.Status, v.Category, v.Message, v.Reward, v.RewardKind, v.LatencyMs, v.RanAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"))
 	if err != nil {
 		return fmt.Errorf("checkin log create: %w", err)
 	}
@@ -65,7 +65,7 @@ func (s *CheckinLogStore) List(f CheckinLogFilter) ([]domain.CheckinLog, error) 
 		args = append(args, f.Until.UTC().Format("2006-01-02T15:04:05.000000000Z07:00"))
 	}
 	args = append(args, limit)
-	rows, err := s.db.Query(`SELECT id, site_id, credential_id, source, status, category, message, reward, latency_ms, ran_at FROM checkin_logs WHERE `+strings.Join(where, " AND ")+` ORDER BY ran_at DESC, id DESC LIMIT ?`, args...)
+	rows, err := s.db.Query(`SELECT id, site_id, credential_id, source, status, category, message, reward, reward_kind, latency_ms, ran_at FROM checkin_logs WHERE `+strings.Join(where, " AND ")+` ORDER BY ran_at DESC, id DESC LIMIT ?`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("checkin log list: %w", err)
 	}
@@ -73,7 +73,7 @@ func (s *CheckinLogStore) List(f CheckinLogFilter) ([]domain.CheckinLog, error) 
 	var out []domain.CheckinLog
 	for rows.Next() {
 		var v domain.CheckinLog
-		if err := rows.Scan(&v.ID, &v.SiteID, &v.CredentialID, &v.Source, &v.Status, &v.Category, &v.Message, &v.Reward, &v.LatencyMs, scanTime(&v.RanAt)); err != nil {
+		if err := rows.Scan(&v.ID, &v.SiteID, &v.CredentialID, &v.Source, &v.Status, &v.Category, &v.Message, &v.Reward, &v.RewardKind, &v.LatencyMs, scanTime(&v.RanAt)); err != nil {
 			return nil, fmt.Errorf("checkin log scan: %w", err)
 		}
 		out = append(out, v)

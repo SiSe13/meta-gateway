@@ -291,3 +291,58 @@ func TestExternalCheckinAdapterRejectsWAFChallengePage(t *testing.T) {
 		t.Fatalf("plain text = %+v err=%v", result, err)
 	}
 }
+
+// TestExternalCheckinAdapterRetriesACWChallenge 验证识别 ACW 挑战后仅重试一次并携带计算出的 Cookie。
+func TestExternalCheckinAdapterRetriesACWChallenge(t *testing.T) {
+	const challenge = `<html><script>var arg1='0102';function f(){var a=['mdaWmq==']}for(var m=[1,2,3,4],p=L(0x115);x;){}</script>acw_sc__v2</html>`
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			w.Header().Add("Set-Cookie", "acw_tc=edge; Path=/")
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = io.WriteString(w, challenge)
+			return
+		}
+		if got := r.Header.Get("Cookie"); !strings.Contains(got, "session=abc") ||
+			!strings.Contains(got, "acw_tc=edge") || !strings.Contains(got, "acw_sc__v2=0103") {
+			t.Errorf("retry cookie = %q, want session and computed shield cookies", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"success":true,"data":{"reward":"5 积分"}}`)
+	}))
+	t.Cleanup(srv.Close)
+
+	result, err := NewExternalCheckinAdapter("external-checkin", srv.Client()).Checkin(
+		context.Background(),
+		CheckinInput{BaseURL: srv.URL, Cookie: "session=abc; acw_sc__v2=stale"},
+	)
+	if err != nil || result.Outcome != CheckinSuccess {
+		t.Fatalf("checkin = %+v, err=%v", result, err)
+	}
+	if calls != 2 {
+		t.Fatalf("request count = %d, want exactly one challenge retry", calls)
+	}
+}
+
+// TestExternalCheckinAdapterDoesNotRetryCloudflare403 确认普通 Cloudflare 403 不会被当作 ACW 挑战重放。
+func TestExternalCheckinAdapterDoesNotRetryCloudflare403(t *testing.T) {
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("Server", "cloudflare")
+		w.Header().Set("CF-Ray", "test-ray")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"error":"blocked"}`)
+	}))
+	t.Cleanup(srv.Close)
+
+	_, err := NewExternalCheckinAdapter("external-checkin", srv.Client()).Checkin(
+		context.Background(),
+		CheckinInput{BaseURL: srv.URL, Cookie: "session=abc"},
+	)
+	if err == nil || calls != 1 {
+		t.Fatalf("error=%v request count=%d, want one non-retried Cloudflare 403", err, calls)
+	}
+}

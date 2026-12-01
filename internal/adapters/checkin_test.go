@@ -30,6 +30,83 @@ func TestJSONCheckinAdapterCookieAuth(t *testing.T) {
 	}
 }
 
+// TestJSONCheckinAdapterRetriesACWChallenge 验证 New-API Cookie 签到能处理 MetaPi 同类 ACW 挑战。
+func TestJSONCheckinAdapterRetriesACWChallenge(t *testing.T) {
+	const challenge = `<html><script>var arg1='0102';function f(){var a=['mdaWmq==']}for(var m=[1,2,3,4],p=L(0x115);x;){}</script>acw_sc__v2</html>`
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if !strings.Contains(r.Header.Get("User-Agent"), "Mozilla/5.0") {
+			t.Errorf("user-agent=%q, want browser-like default", r.Header.Get("User-Agent"))
+		}
+		if r.URL.Path != "/api/user/checkin" {
+			t.Errorf("path=%q", r.URL.Path)
+		}
+		if calls == 1 {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Add("Set-Cookie", "acw_tc=edge; Path=/")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, challenge)
+			return
+		}
+		gotCookie := r.Header.Get("Cookie")
+		for _, want := range []string{"session=abc", "acw_tc=edge", "acw_sc__v2=0103"} {
+			if !strings.Contains(gotCookie, want) {
+				t.Errorf("retry cookie=%q, want it to contain %q", gotCookie, want)
+			}
+		}
+		_, _ = io.WriteString(w, `{"success":true}`)
+	}))
+	defer server.Close()
+
+	result, err := NewJSONCheckinAdapter("new-api", server.Client(), true).Checkin(
+		t.Context(),
+		CheckinInput{
+			BaseURL:       server.URL,
+			Cookie:        "session=abc; acw_sc__v2=stale",
+			CheckinPath:   "/api/user/checkin",
+			CheckinMethod: http.MethodPost,
+		},
+	)
+	if err != nil || result.Outcome != CheckinSuccess {
+		t.Fatalf("result=%+v err=%v", result, err)
+	}
+	if calls != 2 {
+		t.Fatalf("request count=%d, want one ACW retry", calls)
+	}
+}
+
+// TestJSONCheckinAdapterDoesNotRetryCloudflareChallenge 确认 MetaPi 的 ACW 逻辑不会重放普通 Cloudflare 挑战。
+func TestJSONCheckinAdapterDoesNotRetryCloudflareChallenge(t *testing.T) {
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.Header().Set("Server", "cloudflare")
+		w.Header().Set("CF-Ray", "test-ray")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, "<html>browser challenge</html>")
+	}))
+	defer server.Close()
+
+	_, err := NewJSONCheckinAdapter("new-api", server.Client(), true).Checkin(
+		t.Context(),
+		CheckinInput{
+			BaseURL:       server.URL,
+			Cookie:        "session=abc",
+			CheckinPath:   "/api/user/checkin",
+			CheckinMethod: http.MethodPost,
+		},
+	)
+	var checkinErr *CheckinError
+	if !errors.As(err, &checkinErr) || calls != 1 {
+		t.Fatalf("error=%v request count=%d, want one non-retried Cloudflare challenge", err, calls)
+	}
+	if !strings.Contains(checkinErr.Message, "Cloudflare HTML challenge") {
+		t.Fatalf("message=%q, want the Cloudflare challenge explanation", checkinErr.Message)
+	}
+}
+
 func TestJSONCheckinAdapter(t *testing.T) {
 	var gotAuth string
 	gotUsers := map[string]string{}
@@ -202,7 +279,7 @@ func TestJSONCheckinAdapterReadsQuotaAwardedReward(t *testing.T) {
 		BaseURL: server.URL,
 		Secret:  "session-secret",
 	})
-	if err != nil || result.Reward != "1250" {
+	if err != nil || result.Reward != "1250" || !result.RewardIsQuota {
 		t.Fatalf("reward=%q err=%v", result.Reward, err)
 	}
 }

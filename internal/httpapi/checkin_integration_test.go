@@ -145,6 +145,9 @@ func TestCheckinAdminWorkflow(t *testing.T) {
 	if logs[0]["id"].(float64) <= logs[1]["id"].(float64) {
 		t.Fatalf("logs not newest first: %v", logs)
 	}
+	if logs[0]["reward_kind"] != "reward" || logs[0]["reward"] != "3.5" {
+		t.Fatalf("explicit reward lost in history: %v", logs[0])
+	}
 	latestLogID := logs[0]["id"]
 	latestLogTime := logs[0]["ran_at"].(string)
 	status, raw = requestJSON(http.MethodGet, "/admin/checkin/logs?since="+latestLogTime, nil, true)

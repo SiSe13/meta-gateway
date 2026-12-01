@@ -40,10 +40,11 @@ type CheckinInput struct {
 }
 
 type CheckinResult struct {
-	Outcome  CheckinOutcome
-	Category string
-	Message  string
-	Reward   string
+	Outcome       CheckinOutcome
+	Category      string
+	Message       string
+	Reward        string
+	RewardIsQuota bool
 }
 
 type CheckinAdapter interface {
@@ -242,78 +243,93 @@ func shouldFallbackCheckin(result CheckinResult, err error) bool {
 	return false
 }
 
-// checkinRequest sends one auth variant and normalizes its response.
+// checkinRequest 发送一种认证方式，并仅对可识别的 ACW 挑战页重试一次。
 func (a *JSONCheckinAdapter) checkinRequest(ctx context.Context, endpoint, method, body string, input CheckinInput, auth checkinAuth, browserAction bool) (CheckinResult, error) {
-	var reader io.Reader
-	if method == http.MethodPost && body != "" {
-		reader = strings.NewReader(body)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, endpoint, reader)
-	if err != nil {
-		return CheckinResult{}, &CheckinError{Kind: ErrorInvalidURL}
-	}
-	if auth.cookie != "" {
-		req.Header.Set("Cookie", auth.cookie)
-	} else if auth.bearer != "" {
-		req.Header.Set("Authorization", "Bearer "+auth.bearer)
-	}
-	req.Header.Set("Accept", "application/json, text/plain, */*")
-	if method == http.MethodPost {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if browserAction {
-		req.Header.Set("X-Requested-With", "XMLHttpRequest")
+	var resp *http.Response
+	var responseBody []byte
+	for attempt := 0; attempt < 2; attempt++ {
+		// 重建请求体，只有收到可解码的 ACW 挑战时才会重放该请求一次。
+		var reader io.Reader
+		if method == http.MethodPost && body != "" {
+			reader = strings.NewReader(body)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, endpoint, reader)
+		if err != nil {
+			return CheckinResult{}, &CheckinError{Kind: ErrorInvalidURL}
+		}
+		if auth.cookie != "" {
+			req.Header.Set("Cookie", auth.cookie)
+		} else if auth.bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+auth.bearer)
+		}
+		req.Header.Set("Accept", "application/json, text/plain, */*")
 		req.Header.Set("User-Agent", defaultCheckinUserAgent)
-		if parsed, parseErr := url.Parse(endpoint); parseErr == nil {
-			origin := parsed.Scheme + "://" + parsed.Host
-			req.Header.Set("Origin", origin)
-			req.Header.Set("Referer", origin+"/")
+		if method == http.MethodPost {
+			req.Header.Set("Content-Type", "application/json")
 		}
-	}
-	if a.userHeader {
-		ApplyCompatUserIDHeaders(req.Header, input.PlatformUserID)
-	}
-	for key, value := range input.Headers {
-		if key != "" && checksumHeaderAllowed(key) {
-			req.Header.Set(key, value)
+		if browserAction {
+			req.Header.Set("X-Requested-With", "XMLHttpRequest")
+			if parsed, parseErr := url.Parse(endpoint); parseErr == nil {
+				origin := parsed.Scheme + "://" + parsed.Host
+				req.Header.Set("Origin", origin)
+				req.Header.Set("Referer", origin+"/")
+			}
 		}
-	}
+		if a.userHeader {
+			ApplyCompatUserIDHeaders(req.Header, input.PlatformUserID)
+		}
+		for key, value := range input.Headers {
+			if key != "" && checksumHeaderAllowed(key) {
+				req.Header.Set(key, value)
+			}
+		}
 
-	resp, err := a.client.Do(req)
-	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return CheckinResult{}, err
+		resp, err = a.client.Do(req)
+		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return CheckinResult{}, err
+			}
+			return CheckinResult{}, &CheckinError{Kind: ErrorTransport}
 		}
-		return CheckinResult{}, &CheckinError{Kind: ErrorTransport}
+		if resp.StatusCode == http.StatusNotFound {
+			resp.Body.Close()
+			return CheckinResult{Outcome: CheckinSkipped, Category: "unsupported", Message: "check-in is not supported"}, nil
+		}
+		if (resp.StatusCode < 200 || resp.StatusCode >= 300) && resp.StatusCode != http.StatusForbidden {
+			resp.Body.Close()
+			return CheckinResult{}, &CheckinError{
+				Kind: ErrorStatus, Status: resp.StatusCode, Message: explainCheckinHTTPStatus(resp.StatusCode),
+			}
+		}
+		limited := io.LimitReader(resp.Body, maxCheckinResponseBytes+1)
+		responseBody, err = io.ReadAll(limited)
+		if err != nil {
+			resp.Body.Close()
+			return CheckinResult{}, &CheckinError{Kind: ErrorTransport}
+		}
+		if len(responseBody) > maxCheckinResponseBytes {
+			resp.Body.Close()
+			return CheckinResult{}, &CheckinError{Kind: ErrorTooLarge}
+		}
+		if attempt == 0 && auth.cookie != "" {
+			if shieldCookie := solveNewAPIACWScV2(resp.Header.Get("Content-Type"), responseBody); shieldCookie != "" {
+				auth.cookie = mergeACWResponseCookies(auth.cookie, resp)
+				auth.cookie = upsertACWCookie(auth.cookie, "acw_sc__v2", shieldCookie)
+				resp.Body.Close()
+				continue
+			}
+		}
+		break
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
-		return CheckinResult{Outcome: CheckinSkipped, Category: "unsupported", Message: "check-in is not supported"}, nil
-	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		message := explainCheckinHTTPStatus(resp.StatusCode)
 		if resp.StatusCode == http.StatusForbidden {
-			limited := io.LimitReader(resp.Body, maxCheckinResponseBytes+1)
-			responseBody, readErr := io.ReadAll(limited)
-			if readErr != nil {
-				return CheckinResult{}, &CheckinError{Kind: ErrorTransport}
-			}
-			if len(responseBody) > maxCheckinResponseBytes {
-				return CheckinResult{}, &CheckinError{Kind: ErrorTooLarge}
-			}
 			message = explainCheckinForbidden(resp, responseBody)
 		}
 		return CheckinResult{}, &CheckinError{
 			Kind: ErrorStatus, Status: resp.StatusCode, Message: message,
 		}
-	}
-	limited := io.LimitReader(resp.Body, maxCheckinResponseBytes+1)
-	responseBody, err := io.ReadAll(limited)
-	if err != nil {
-		return CheckinResult{}, &CheckinError{Kind: ErrorTransport}
-	}
-	if len(responseBody) > maxCheckinResponseBytes {
-		return CheckinResult{}, &CheckinError{Kind: ErrorTooLarge}
 	}
 	var payload struct {
 		Success *bool  `json:"success"`
@@ -335,10 +351,11 @@ func (a *JSONCheckinAdapter) checkinRequest(ctx context.Context, endpoint, metho
 			reward = payload.Data.QuotaAwarded
 		}
 		return CheckinResult{
-			Outcome:  CheckinSuccess,
-			Category: "checked_in",
-			Message:  "check-in succeeded",
-			Reward:   rewardString(reward),
+			Outcome:       CheckinSuccess,
+			Category:      "checked_in",
+			Message:       "check-in succeeded",
+			Reward:        rewardString(reward),
+			RewardIsQuota: payload.Data.Reward == nil && payload.Data.QuotaAwarded != nil,
 		}, nil
 	}
 	if alreadyCheckedIn(payload.Message) {
