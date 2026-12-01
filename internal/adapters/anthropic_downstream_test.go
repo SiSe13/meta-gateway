@@ -2,6 +2,7 @@ package adapters
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -52,6 +53,89 @@ func TestMessagesToOpenAIChat(t *testing.T) {
 	}
 	if !outbound.StreamOptions.IncludeUsage {
 		t.Fatalf("stream_options.include_usage must be set")
+	}
+}
+
+func TestMessagesToOpenAIChatPreservesImages(t *testing.T) {
+	body := []byte(`{
+		"model":"m",
+		"messages":[{"role":"user","content":[
+			{"type":"text","text":"first"},
+			{"type":"image","source":{"type":"base64","media_type":"image/png","data":"aGVsbG8="}},
+			{"type":"text","text":"second"},
+			{"type":"image","source":{"type":"url","url":"https://example.test/image.jpg"}}
+		]}]
+	}`)
+	converted, err := MessagesToOpenAIChat(body)
+	if err != nil {
+		t.Fatalf("MessagesToOpenAIChat: %v", err)
+	}
+	var outbound struct {
+		Messages []struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(converted, &outbound); err != nil {
+		t.Fatal(err)
+	}
+	if len(outbound.Messages) != 1 || outbound.Messages[0].Role != "user" {
+		t.Fatalf("unexpected messages: %s", converted)
+	}
+	var parts []struct {
+		Type     string `json:"type"`
+		Text     string `json:"text"`
+		ImageURL struct {
+			URL string `json:"url"`
+		} `json:"image_url"`
+	}
+	if err := json.Unmarshal(outbound.Messages[0].Content, &parts); err != nil {
+		t.Fatalf("user content is not a multimodal array: %v (%s)", err, outbound.Messages[0].Content)
+	}
+	if len(parts) != 4 ||
+		parts[0].Type != "text" || parts[0].Text != "first" ||
+		parts[1].Type != "image_url" || parts[1].ImageURL.URL != "data:image/png;base64,aGVsbG8=" ||
+		parts[2].Type != "text" || parts[2].Text != "second" ||
+		parts[3].Type != "image_url" || parts[3].ImageURL.URL != "https://example.test/image.jpg" {
+		t.Fatalf("multimodal parts lost or reordered: %+v", parts)
+	}
+}
+
+func TestMessagesToOpenAIChatRejectsUnsupportedImageSource(t *testing.T) {
+	body := []byte(`{
+		"model":"m",
+		"messages":[{"role":"user","content":[
+			{"type":"image","source":{"type":"file","file_id":"file_123"}}
+		]}]
+	}`)
+	if _, err := MessagesToOpenAIChat(body); !errors.Is(err, ErrUnsupportedFeature) {
+		t.Fatalf("unsupported source error = %v, want ErrUnsupportedFeature", err)
+	}
+}
+
+func TestMessagesToOpenAIChatRejectsImagesOutsideUserMessages(t *testing.T) {
+	body := []byte(`{
+		"model":"m",
+		"messages":[{"role":"assistant","content":[
+			{"type":"image","source":{"type":"url","url":"https://example.test/image.png"}}
+		]}]
+	}`)
+	if _, err := MessagesToOpenAIChat(body); !errors.Is(err, ErrUnsupportedFeature) {
+		t.Fatalf("assistant image error = %v, want ErrUnsupportedFeature", err)
+	}
+}
+
+func TestMessagesToOpenAIChatRejectsImageToolResult(t *testing.T) {
+	body := []byte(`{
+		"model":"m",
+		"messages":[{"role":"user","content":[
+			{"type":"tool_result","tool_use_id":"call_1","content":[
+				{"type":"image","source":{"type":"url","url":"https://example.test/result.png"}}
+			]}
+		]}]
+	}`)
+	if _, err := MessagesToOpenAIChat(body); !errors.Is(err, ErrUnsupportedFeature) {
+		t.Fatalf("image tool result error = %v, want ErrUnsupportedFeature", err)
 	}
 }
 
@@ -272,10 +356,83 @@ func TestOpenAIStreamToAnthropicStreamToolCalls(t *testing.T) {
 	if delta["stop_reason"] != "tool_use" {
 		t.Fatalf("stop_reason = %v, want tool_use", delta["stop_reason"])
 	}
-	if got := sseEventNames(text); got != "message_start,content_block_start,content_block_delta,content_block_delta,content_block_stop,message_delta,message_stop" {
+	if got := sseEventNames(text); got != "message_start,content_block_start,content_block_delta,content_block_stop,message_delta,message_stop" {
 		t.Fatalf("event sequence = %s\n%s", got, text)
 	}
 	assertSSEPayloadTypes(t, text)
+}
+
+func TestOpenAIStreamToAnthropicStreamInterleavedToolCalls(t *testing.T) {
+	upstream := strings.NewReader(
+		`data: {"id":"cmpl-3","model":"m","choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_0","type":"function","function":{"name":"first","arguments":"{\"a\":"}}]}}]}` + "\n\n" +
+			`data: {"id":"cmpl-3","model":"m","choices":[{"delta":{"tool_calls":[{"index":1,"id":"call_1","type":"function","function":{"name":"second","arguments":"{\"b\":"}}]}}]}` + "\n\n" +
+			`data: {"id":"cmpl-3","model":"m","choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"1}"}}]}}]}` + "\n\n" +
+			`data: {"id":"cmpl-3","model":"m","choices":[{"delta":{"tool_calls":[{"index":1,"function":{"arguments":"2}"}}]}}]}` + "\n\n" +
+			`data: {"id":"cmpl-3","model":"m","choices":[{"delta":{},"finish_reason":"tool_calls"}]}` + "\n\n" +
+			"data: [DONE]\n\n",
+	)
+	stream := NewOpenAIStreamToAnthropicStream(io.NopCloser(upstream))
+	raw, err := io.ReadAll(stream)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+
+	type toolBlock struct {
+		id        string
+		arguments strings.Builder
+	}
+	tools := map[int]*toolBlock{}
+	events := make([]string, 0)
+	for _, frame := range strings.Split(string(raw), "\n\n") {
+		lines := strings.Split(strings.TrimSpace(frame), "\n")
+		if len(lines) < 2 || !strings.HasPrefix(lines[0], "event: ") || !strings.HasPrefix(lines[1], "data: ") {
+			continue
+		}
+		eventName := strings.TrimPrefix(lines[0], "event: ")
+		events = append(events, eventName)
+		var payload struct {
+			Index        int `json:"index"`
+			ContentBlock struct {
+				Type string `json:"type"`
+				ID   string `json:"id"`
+			} `json:"content_block"`
+			Delta struct {
+				Type        string `json:"type"`
+				PartialJSON string `json:"partial_json"`
+			} `json:"delta"`
+		}
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(lines[1], "data: ")), &payload); err != nil {
+			t.Fatalf("decode %s: %v", eventName, err)
+		}
+		switch eventName {
+		case "content_block_start":
+			if payload.ContentBlock.Type != "tool_use" {
+				continue
+			}
+			tools[payload.Index] = &toolBlock{id: payload.ContentBlock.ID}
+		case "content_block_delta":
+			if payload.Delta.Type != "input_json_delta" {
+				continue
+			}
+			if tools[payload.Index] == nil {
+				t.Fatalf("tool delta for unopened block %d", payload.Index)
+			}
+			tools[payload.Index].arguments.WriteString(payload.Delta.PartialJSON)
+		}
+	}
+	if len(tools) != 2 {
+		t.Fatalf("tool blocks = %d, want 2:\n%s", len(tools), raw)
+	}
+	got := map[string]string{}
+	for _, tool := range tools {
+		got[tool.id] = tool.arguments.String()
+	}
+	if got["call_0"] != `{"a":1}` || got["call_1"] != `{"b":2}` {
+		t.Fatalf("interleaved arguments were not preserved by call id: %+v\n%s", got, raw)
+	}
+	if strings.Join(events, ",") != "message_start,content_block_start,content_block_delta,content_block_stop,content_block_start,content_block_delta,content_block_stop,message_delta,message_stop" {
+		t.Fatalf("Anthropic block sequence is not sequential: %s", strings.Join(events, ","))
+	}
 }
 
 // TestMessagesToOpenAIChatTools covers the request direction: tool declarations

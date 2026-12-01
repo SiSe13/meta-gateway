@@ -1,8 +1,7 @@
 // Responses-API stream reshaping: chat.completion.chunk SSE in, Responses
 // SSE events out. The wrapper emits the canonical event sequence OpenAI
 // Responses streaming clients (Codex, the OpenAI SDK wire_api=responses)
-// expect, including the terminal response.completed that carries the whole
-// answer and its usage.
+// expect, including the terminal event that carries the whole answer and usage.
 //
 // Two contracts matter to those clients and are easy to get wrong:
 //   - the terminal events are authoritative. A client renders the deltas for
@@ -41,15 +40,16 @@ type ChatStreamToResponsesStream struct {
 
 	pending bytes.Buffer
 
-	respID       string
-	msgID        string
-	model        string
-	started      int64
-	seq          int
-	preambleSent bool
-	finished     bool
-	completed    bool
-	usage        map[string]any
+	respID           string
+	msgID            string
+	model            string
+	started          int64
+	seq              int
+	preambleSent     bool
+	finished         bool
+	completed        bool
+	incompleteReason string
+	usage            map[string]any
 
 	// outputText accumulates every streamed text delta. The terminal events
 	// (output_text.done / content_part.done / output_item.done and the
@@ -129,6 +129,7 @@ type chatStreamToolCall struct {
 	} `json:"function"`
 }
 
+// handleFrame 转换一个 Chat SSE frame，并记录可能的不完整终止原因。
 func (s *ChatStreamToResponsesStream) handleFrame(data string) {
 	data = strings.TrimSpace(data)
 	if data == "" || data == "[DONE]" {
@@ -212,6 +213,9 @@ func (s *ChatStreamToResponsesStream) handleFrame(data string) {
 			})
 		}
 		if choice.FinishReason != nil {
+			if reason := responsesIncompleteReason(*choice.FinishReason); reason != "" {
+				s.incompleteReason = reason
+			}
 			s.preamble()
 		}
 	}
@@ -328,9 +332,8 @@ func (s *ChatStreamToResponsesStream) nextSeq() int {
 	return s.seq
 }
 
-// finish emits the terminal events after the last delta: the done events for
-// every output item, followed by response.completed carrying the assembled
-// output array and usage.
+// finish emits item completion events and the appropriate terminal response.
+// 根据 Chat 的 finish_reason 选择正常完成或不完整响应事件。
 func (s *ChatStreamToResponsesStream) finish() {
 	if s.finished {
 		return
@@ -343,6 +346,10 @@ func (s *ChatStreamToResponsesStream) finish() {
 		s.announceMessage()
 	}
 	outText := s.outputText.String()
+	itemStatus := "completed"
+	if s.incompleteReason != "" {
+		itemStatus = "incomplete"
+	}
 
 	type outputItem struct {
 		index int
@@ -361,7 +368,7 @@ func (s *ChatStreamToResponsesStream) finish() {
 			"item_id": s.msgID, "output_index": s.msgIndex, "content_index": 0,
 			"part": map[string]any{"type": "output_text", "text": outText, "annotations": []any{}},
 		})
-		items = append(items, outputItem{index: s.msgIndex, item: s.messageItem(outText, "completed")})
+		items = append(items, outputItem{index: s.msgIndex, item: s.messageItem(outText, itemStatus)})
 	}
 	for _, tc := range s.toolCalls {
 		arguments := tc.args.String()
@@ -370,7 +377,7 @@ func (s *ChatStreamToResponsesStream) finish() {
 			"type": "response.function_call_arguments.done", "sequence_number": s.nextSeq(),
 			"item_id": tc.itemID, "output_index": tc.outputIndex, "arguments": arguments,
 		})
-		items = append(items, outputItem{index: tc.outputIndex, item: s.functionCallItem(tc, arguments, "completed")})
+		items = append(items, outputItem{index: tc.outputIndex, item: s.functionCallItem(tc, arguments, itemStatus)})
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].index < items[j].index })
 	output := make([]any, 0, len(items))
@@ -407,15 +414,25 @@ func (s *ChatStreamToResponsesStream) finish() {
 			}
 		}
 	}
-	s.pending.WriteString("event: response.completed\n")
+	status, terminalEvent := "completed", "response.completed"
+	if s.incompleteReason != "" {
+		status, terminalEvent = "incomplete", "response.incomplete"
+	}
+	response := map[string]any{
+		"id": s.respID, "object": "response", "created_at": s.started,
+		"status": status, "model": s.model,
+		"output": output,
+		"usage":  usage,
+	}
+	if s.incompleteReason != "" {
+		response["incomplete_details"] = map[string]any{"reason": s.incompleteReason}
+	}
+	s.pending.WriteString("event: ")
+	s.pending.WriteString(terminalEvent)
+	s.pending.WriteString("\n")
 	s.writeData(map[string]any{
-		"type": "response.completed", "sequence_number": s.nextSeq(),
-		"response": map[string]any{
-			"id": s.respID, "object": "response", "created_at": s.started,
-			"status": "completed", "model": s.model,
-			"output": output,
-			"usage":  usage,
-		},
+		"type": terminalEvent, "sequence_number": s.nextSeq(),
+		"response": response,
 	})
 	s.completed = true
 }

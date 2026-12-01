@@ -215,6 +215,35 @@ func TestChatToResponsesToolCall(t *testing.T) {
 	}
 }
 
+func TestChatToResponsesLengthIsIncomplete(t *testing.T) {
+	converted, err := ChatToResponses([]byte(`{
+		"created":1720000000,"model":"gpt",
+		"choices":[{"index":0,"message":{"role":"assistant","content":"partial"},"finish_reason":"length"}]
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var response struct {
+		Status string `json:"status"`
+		Output []struct {
+			Status string `json:"status"`
+		} `json:"output"`
+		IncompleteDetails struct {
+			Reason string `json:"reason"`
+		} `json:"incomplete_details"`
+	}
+	if err := json.Unmarshal(converted, &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Status != "incomplete" || response.IncompleteDetails.Reason != "max_output_tokens" {
+		t.Fatalf("truncated response status = %q, details = %+v; document: %s",
+			response.Status, response.IncompleteDetails, converted)
+	}
+	if len(response.Output) != 1 || response.Output[0].Status != "incomplete" {
+		t.Fatalf("truncated output item status = %+v; document: %s", response.Output, converted)
+	}
+}
+
 func TestChatStreamToResponsesStream(t *testing.T) {
 	source := "data: {\"id\":\"cmpl-1\",\"model\":\"gpt\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"}}]}\n\n" +
 		"data: {\"id\":\"cmpl-1\",\"model\":\"gpt\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hello\"}}]}\n\n" +
@@ -272,6 +301,39 @@ func TestChatStreamToResponsesStream(t *testing.T) {
 	}
 	if got := completedOutputText(t, events); got != "Hello world" {
 		t.Fatalf("response.completed output text = %q, want %q", got, "Hello world")
+	}
+}
+
+func TestChatStreamToResponsesStreamLengthIsIncomplete(t *testing.T) {
+	source := `data: {"id":"cmpl-limit","model":"gpt","choices":[{"index":0,"delta":{"content":"partial"}}]}` + "\n\n" +
+		`data: {"id":"cmpl-limit","model":"gpt","choices":[{"index":0,"delta":{},"finish_reason":"length"}]}` + "\n\n" +
+		`data: [DONE]` + "\n\n"
+	wrapped := NewChatStreamToResponsesStream(io.NopCloser(strings.NewReader(source)))
+	defer wrapped.Close()
+
+	events := drainStream(t, wrapped)
+	if !strings.Contains(events, "event: response.incomplete") {
+		t.Fatalf("truncated stream missing response.incomplete: %s", events)
+	}
+	if strings.Contains(events, "event: response.completed") {
+		t.Fatalf("truncated stream was marked completed: %s", events)
+	}
+	payload := sseData(t, events, "response.incomplete")
+	response, _ := payload["response"].(map[string]any)
+	if response["status"] != "incomplete" {
+		t.Fatalf("terminal response status = %v: %s", response["status"], events)
+	}
+	details, _ := response["incomplete_details"].(map[string]any)
+	if details["reason"] != "max_output_tokens" {
+		t.Fatalf("incomplete reason = %v: %s", details["reason"], events)
+	}
+	output, _ := response["output"].([]any)
+	if len(output) != 1 {
+		t.Fatalf("incomplete output count = %d: %s", len(output), events)
+	}
+	item, _ := output[0].(map[string]any)
+	if item["status"] != "incomplete" {
+		t.Fatalf("incomplete output item status = %v: %s", item["status"], events)
 	}
 }
 

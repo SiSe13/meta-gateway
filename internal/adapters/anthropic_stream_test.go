@@ -107,3 +107,29 @@ func TestAnthropicToOpenAIStreamCacheUsage(t *testing.T) {
 		t.Fatalf("missing cache_creation passthrough: %s", text)
 	}
 }
+
+func TestAnthropicToOpenAIStreamPreservesErrorEvent(t *testing.T) {
+	anthropicSSE := strings.Join([]string{
+		"event: message_start",
+		`data: {"type":"message_start","message":{"id":"msg_error","model":"claude-x","content":[]}}`,
+		"",
+		"event: error",
+		`data: {"type":"error","error":{"type":"overloaded_error","message":"busy","code":"overloaded"}}`,
+		"",
+	}, "\n")
+	stream := adapters.NewAnthropicToOpenAIStream(io.NopCloser(strings.NewReader(anthropicSSE)))
+	out, err := io.ReadAll(stream)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(out)
+	if !strings.Contains(text, "event: error\n") ||
+		!strings.Contains(text, `"type":"overloaded_error"`) ||
+		!strings.Contains(text, `"message":"busy"`) ||
+		!strings.Contains(text, `"code":"overloaded"`) {
+		t.Fatalf("upstream error was not preserved: %s", text)
+	}
+	if strings.Contains(text, "data: [DONE]") || strings.Contains(text, `"finish_reason":"stop"`) {
+		t.Fatalf("error stream was marked as a normal completion: %s", text)
+	}
+}

@@ -82,13 +82,23 @@ func (s *AnthropicToOpenAIStream) pullEvent() error {
 	return nil
 }
 
+// handleEvent 将单个 Anthropic SSE 事件转换为 Chat chunk 或显式错误事件。
 func (s *AnthropicToOpenAIStream) handleEvent(eventType, data string) {
 	data = strings.TrimSpace(data)
-	if data == "" || data == "[DONE]" {
+	if data == "" {
+		if eventType == "error" {
+			s.emitError("", nil)
+		}
+		return
+	}
+	if data == "[DONE]" {
 		return
 	}
 	var payload map[string]any
 	if err := json.Unmarshal([]byte(data), &payload); err != nil {
+		if eventType == "error" {
+			s.emitError(data, nil)
+		}
 		return
 	}
 	// Prefer explicit event: line; fall back to payload type.
@@ -111,14 +121,46 @@ func (s *AnthropicToOpenAIStream) handleEvent(eventType, data string) {
 	case "message_stop":
 		s.emitDone()
 		s.done = true
-	case "ping", "error":
-		// skip ping; errors still surface via HTTP status on non-2xx bodies
+	case "ping":
+		// keep-alive 事件不影响对话内容。
+	case "error":
+		s.emitError("", payload)
 	default:
 		// Some hosts only send data without event lines; try type inside.
 		if typ, ok := payload["type"].(string); ok && typ != eventType {
 			s.handleEvent(typ, data)
 		}
 	}
+}
+
+// emitError 把 Anthropic 的流内错误转为 OpenAI SSE error 事件，避免伪装成正常完成。
+func (s *AnthropicToOpenAIStream) emitError(raw string, payload map[string]any) {
+	errorPayload, _ := payload["error"].(map[string]any)
+	message, _ := errorPayload["message"].(string)
+	errorType, _ := errorPayload["type"].(string)
+	code, _ := errorPayload["code"].(string)
+	if message == "" {
+		message = strings.TrimSpace(raw)
+	}
+	if message == "" {
+		message = "upstream stream error"
+	}
+	if errorType == "" {
+		errorType = "upstream_error"
+	}
+	errorObject := map[string]any{"message": message, "type": errorType}
+	if code != "" {
+		errorObject["code"] = code
+	}
+	encoded, err := json.Marshal(map[string]any{"error": errorObject})
+	if err != nil {
+		return
+	}
+	s.pending.WriteString("event: error\n")
+	s.pending.WriteString("data: ")
+	s.pending.Write(encoded)
+	s.pending.WriteString("\n\n")
+	s.done = true
 }
 
 func (s *AnthropicToOpenAIStream) onMessageStart(payload map[string]any) {

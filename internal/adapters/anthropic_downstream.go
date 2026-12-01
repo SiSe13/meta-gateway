@@ -32,7 +32,7 @@ type anthropicContentBlock struct {
 	Input     json.RawMessage `json:"input"`
 	ToolUseID string          `json:"tool_use_id"`
 	Content   json.RawMessage `json:"content"`
-	IsError   bool            `json:"is_error"`
+	Source    json.RawMessage `json:"source"`
 }
 
 // anthropicTool is one Anthropic tool declaration (input_schema → parameters).
@@ -44,6 +44,7 @@ type anthropicTool struct {
 
 // MessagesToOpenAIChat converts a native Anthropic Messages request body into
 // an OpenAI chat/completions body (system extracted, stream flag preserved).
+// 将用户图片映射为 Chat 多模态内容，并拒绝无法表达的图像来源。
 func MessagesToOpenAIChat(body []byte) ([]byte, error) {
 	var incoming struct {
 		Model       string                    `json:"model"`
@@ -79,7 +80,10 @@ func MessagesToOpenAIChat(body []byte) ([]byte, error) {
 		case "assistant":
 			// One Anthropic assistant turn carries text and tool_use blocks;
 			// OpenAI splits those into content and tool_calls.
-			text, calls := anthropicAssistantBlocks(message.Content)
+			text, calls, err := anthropicAssistantBlocks(message.Content)
+			if err != nil {
+				return nil, err
+			}
 			entry := map[string]any{"role": "assistant"}
 			if text != "" {
 				entry["content"] = text
@@ -94,14 +98,28 @@ func MessagesToOpenAIChat(body []byte) ([]byte, error) {
 		case "user":
 			// tool_result blocks become the role:tool messages that pair with
 			// the assistant's tool_calls; the rest of the turn stays user text.
-			toolMessages, text := anthropicUserBlocks(message.Content)
+			toolMessages, content, err := anthropicUserBlocks(message.Content)
+			if err != nil {
+				return nil, err
+			}
 			messages = append(messages, toolMessages...)
-			if text != "" || len(toolMessages) == 0 {
-				messages = append(messages, map[string]any{"role": "user", "content": text})
+			hasContent := content != nil
+			switch typed := content.(type) {
+			case string:
+				hasContent = typed != ""
+			case []any:
+				hasContent = len(typed) > 0
+			}
+			if hasContent || len(toolMessages) == 0 {
+				messages = append(messages, map[string]any{"role": "user", "content": content})
 			}
 		default:
 			// Unknown roles carry text only; OpenAI chat has no equivalent.
-			messages = append(messages, map[string]any{"role": role, "content": anthropicPartsToOpenAIContent(message.Content)})
+			content, err := anthropicPartsToOpenAIContent(message.Content)
+			if err != nil {
+				return nil, err
+			}
+			messages = append(messages, map[string]any{"role": role, "content": content})
 		}
 	}
 
@@ -141,16 +159,18 @@ func MessagesToOpenAIChat(body []byte) ([]byte, error) {
 	return json.Marshal(outbound)
 }
 
-// anthropicPartsToOpenAIContent flattens Anthropic content (string or block
-// array) into OpenAI string content (text blocks only).
-func anthropicPartsToOpenAIContent(raw json.RawMessage) string {
+// anthropicPartsToOpenAIContent 将 Anthropic 文本块转换为 OpenAI Chat 字符串。
+func anthropicPartsToOpenAIContent(raw json.RawMessage) (string, error) {
 	var builder strings.Builder
 	for _, block := range anthropicBlocks(raw) {
-		if block.Type == "text" || block.Type == "" {
+		switch block.Type {
+		case "text", "":
 			builder.WriteString(block.Text)
+		case "image":
+			return "", fmt.Errorf("%w: images are only supported in Anthropic user messages", ErrUnsupportedFeature)
 		}
 	}
-	return builder.String()
+	return builder.String(), nil
 }
 
 // anthropicBlocks decodes a message's content into blocks. A plain string (or
@@ -196,10 +216,8 @@ func anthropicSystemText(raw json.RawMessage) string {
 	return ""
 }
 
-// anthropicAssistantBlocks splits an assistant turn into its text and its
-// tool_use calls: OpenAI keeps those in different fields, Anthropic in one
-// block array.
-func anthropicAssistantBlocks(raw json.RawMessage) (string, []map[string]any) {
+// anthropicAssistantBlocks splits an assistant turn into text and tool calls.
+func anthropicAssistantBlocks(raw json.RawMessage) (string, []map[string]any, error) {
 	var builder strings.Builder
 	var calls []map[string]any
 	for _, block := range anthropicBlocks(raw) {
@@ -218,60 +236,143 @@ func anthropicAssistantBlocks(raw json.RawMessage) (string, []map[string]any) {
 					"arguments": jsonObjectOrEmpty(block.Input),
 				},
 			})
+		case "image":
+			return "", nil, fmt.Errorf("%w: images are only supported in Anthropic user messages", ErrUnsupportedFeature)
 		}
 	}
-	return builder.String(), calls
+	return builder.String(), calls, nil
 }
 
-// anthropicUserBlocks turns tool_result blocks into OpenAI tool messages (the
-// only shape an OpenAI upstream pairs with tool_calls) and returns the user's
-// own text separately.
-func anthropicUserBlocks(raw json.RawMessage) ([]map[string]any, string) {
+// anthropicUserBlocks maps user text/images and tool results into Chat messages.
+// 以标准 Chat 内容类型保留图像，遇到无法表达的工具图像结果时显式失败。
+func anthropicUserBlocks(raw json.RawMessage) ([]map[string]any, any, error) {
 	var tools []map[string]any
-	var builder strings.Builder
+	var text strings.Builder
+	var parts []any
+	hasImage := false
+	appendText := func(value string) {
+		if value == "" {
+			return
+		}
+		if !hasImage {
+			text.WriteString(value)
+			return
+		}
+		parts = append(parts, map[string]any{"type": "text", "text": value})
+	}
 	for _, block := range anthropicBlocks(raw) {
 		switch block.Type {
 		case "text", "":
-			builder.WriteString(block.Text)
+			appendText(block.Text)
+		case "image":
+			imagePart, err := anthropicImageToOpenAI(block.Source)
+			if err != nil {
+				return nil, nil, err
+			}
+			if !hasImage {
+				if text.Len() > 0 {
+					parts = append(parts, map[string]any{"type": "text", "text": text.String()})
+					text.Reset()
+				}
+				hasImage = true
+			}
+			parts = append(parts, imagePart)
 		case "tool_result":
 			id := strings.TrimSpace(block.ToolUseID)
 			if id == "" {
 				continue
 			}
+			// Chat 工具消息没有标准 is_error 字段，因此不添加私有字段或改写工具文本。
+			result, err := anthropicToolResultText(block.Content)
+			if err != nil {
+				return nil, nil, err
+			}
 			tools = append(tools, map[string]any{
 				"role":         "tool",
 				"tool_call_id": id,
-				"content":      anthropicToolResultText(block.Content),
+				"content":      result,
 			})
 		}
 	}
-	return tools, builder.String()
+	if hasImage {
+		return tools, parts, nil
+	}
+	return tools, text.String(), nil
 }
 
 // anthropicToolResultText flattens a tool_result payload (string or block
-// array). Non-text results (images) have no OpenAI chat equivalent, so the raw
-// JSON is handed through rather than silently dropped.
-func anthropicToolResultText(raw json.RawMessage) string {
+// array). Chat tool messages have no image part, so image results are rejected.
+// 将工具结果压平为 Chat 工具消息可承载的文本。
+func anthropicToolResultText(raw json.RawMessage) (string, error) {
 	if len(raw) == 0 || string(raw) == "null" {
-		return ""
+		return "", nil
 	}
 	var text string
 	if err := json.Unmarshal(raw, &text); err == nil {
-		return text
+		return text, nil
 	}
 	var blocks []anthropicContentBlock
 	if err := json.Unmarshal(raw, &blocks); err == nil {
 		var builder strings.Builder
 		for _, block := range blocks {
+			if block.Type == "image" {
+				return "", fmt.Errorf("%w: image tool results require an Anthropic-native upstream", ErrUnsupportedFeature)
+			}
 			if block.Type == "text" || block.Type == "" {
 				builder.WriteString(block.Text)
 			}
 		}
 		if builder.Len() > 0 {
-			return builder.String()
+			return builder.String(), nil
 		}
 	}
-	return strings.TrimSpace(string(raw))
+	return strings.TrimSpace(string(raw)), nil
+}
+
+// anthropicImageToOpenAI maps representable Anthropic image sources to Chat image_url parts.
+// 只转换 Chat 能直接读取的 base64 与 URL 图像来源。
+func anthropicImageToOpenAI(raw json.RawMessage) (map[string]any, error) {
+	var source struct {
+		Type      string `json:"type"`
+		MediaType string `json:"media_type"`
+		Data      string `json:"data"`
+		URL       string `json:"url"`
+	}
+	if err := json.Unmarshal(raw, &source); err != nil {
+		return nil, fmt.Errorf("%w: malformed Anthropic image source", ErrUnsupportedFeature)
+	}
+	var imageURL string
+	switch source.Type {
+	case "base64":
+		if source.Data == "" {
+			return nil, fmt.Errorf("%w: malformed Anthropic base64 image source", ErrUnsupportedFeature)
+		}
+		if !isChatImageMediaType(source.MediaType) {
+			return nil, fmt.Errorf("%w: Chat does not support image media type %q", ErrUnsupportedFeature, source.MediaType)
+		}
+		imageURL = "data:" + source.MediaType + ";base64," + source.Data
+	case "url":
+		if source.URL == "" {
+			return nil, fmt.Errorf("%w: malformed Anthropic URL image source", ErrUnsupportedFeature)
+		}
+		imageURL = source.URL
+	default:
+		return nil, fmt.Errorf("%w: Anthropic image source %q requires a native upstream", ErrUnsupportedFeature, source.Type)
+	}
+	return map[string]any{
+		"type":      "image_url",
+		"image_url": map[string]any{"url": imageURL},
+	}, nil
+}
+
+// isChatImageMediaType 限定为 OpenAI Chat 图像输入支持的数据类型。
+func isChatImageMediaType(mediaType string) bool {
+	switch strings.ToLower(mediaType) {
+	case "image/jpeg", "image/png", "image/gif", "image/webp":
+		return true
+	default:
+		return false
+	}
 }
 
 // jsonObjectOrEmpty returns raw as-is when it is a JSON object, else "{}" —
@@ -446,11 +547,14 @@ func mapOpenAIStopReason(reason string) string {
 // it, deltas fill it, content_block_stop closes it before the next one.
 type anthropicStreamBlock struct {
 	index   int
-	kind    string // "text" or "tool_use"
-	toolIdx int    // upstream tool-call index when kind == "tool_use", else -1
 	stopped bool
-	id      string
-	name    string
+}
+
+// anthropicStreamToolCall 缓存一项 Chat 工具调用，直到参数完整后再输出。
+type anthropicStreamToolCall struct {
+	id        string
+	name      string
+	arguments strings.Builder
 }
 
 // OpenAIStreamToAnthropicStream converts OpenAI chat.completion.chunk SSE into
@@ -475,11 +579,12 @@ type OpenAIStreamToAnthropicStream struct {
 	done      bool
 	sourceErr error
 
-	started   bool                          // message_start already written
-	nextIndex int                           // next content block index
-	open      *anthropicStreamBlock         // the block currently being filled
-	text      *anthropicStreamBlock         // the text block (created on demand)
-	tools     map[int]*anthropicStreamBlock // upstream tool-call index → block
+	started   bool                  // message_start already written
+	nextIndex int                   // next content block index
+	open      *anthropicStreamBlock // the block currently being filled
+	text      *anthropicStreamBlock // the text block (created on demand)
+	tools     map[int]*anthropicStreamToolCall
+	toolOrder []int
 
 	// Usage and finish_reason are collected as they arrive and emitted once, in
 	// the single message_delta the protocol expects (Anthropic sends exactly one).
@@ -497,7 +602,7 @@ func NewOpenAIStreamToAnthropicStream(source io.ReadCloser) *OpenAIStreamToAnthr
 		frames:       newSSEFrameReader(source, false),
 		model:        "claude",
 		created:      nowUnix(),
-		tools:        map[int]*anthropicStreamBlock{},
+		tools:        map[int]*anthropicStreamToolCall{},
 	}
 }
 
@@ -670,7 +775,7 @@ func (s *OpenAIStreamToAnthropicStream) ensureTextBlock() *anthropicStreamBlock 
 		return s.text
 	}
 	s.closeOpenBlock()
-	block := &anthropicStreamBlock{index: s.nextIndex, kind: "text", toolIdx: -1}
+	block := &anthropicStreamBlock{index: s.nextIndex}
 	s.nextIndex++
 	s.text = block
 	s.open = block
@@ -689,52 +794,55 @@ func (s *OpenAIStreamToAnthropicStream) writeTextDelta(text string) {
 	})
 }
 
-// writeToolCall folds one upstream tool-call fragment into its tool_use block.
-// Arguments stream as input_json_delta (partial_json), which is how Anthropic
-// delivers tool input — a client that never sees the block start drops them.
+// writeToolCall 按上游 index 收集工具调用，等参数完整后再按 Anthropic 顺序输出。
 func (s *OpenAIStreamToAnthropicStream) writeToolCall(call chatStreamToolCall) {
 	index := 0
 	if call.Index != nil {
 		index = *call.Index
 	}
-	block := s.tools[index]
-	if block == nil {
-		block = &anthropicStreamBlock{index: s.nextIndex, kind: "tool_use", toolIdx: index}
-		s.nextIndex++
-		s.tools[index] = block
+	toolCall := s.tools[index]
+	if toolCall == nil {
+		toolCall = &anthropicStreamToolCall{}
+		s.tools[index] = toolCall
+		s.toolOrder = append(s.toolOrder, index)
 	}
 	if call.ID != "" {
-		block.id = call.ID
+		toolCall.id = call.ID
 	}
 	if call.Function != nil && call.Function.Name != "" {
-		block.name = call.Function.Name
+		toolCall.name = call.Function.Name
 	}
-	if block.id == "" {
-		block.id = fmt.Sprintf("toolu_%d_%d", s.created, index)
+	if call.Function != nil {
+		toolCall.arguments.WriteString(call.Function.Arguments)
 	}
-	if block.stopped {
-		// A fragment for an already closed block cannot be replayed without
-		// reopening it, which the protocol forbids. Upstreams stream arguments
-		// for one call back to back, so this only drops malformed input.
-		return
-	}
-	if s.open != block {
-		s.closeOpenBlock()
-		s.open = block
+}
+
+// flushToolCalls 在所有参数收齐后顺序输出独立的 Anthropic tool_use 块。
+func (s *OpenAIStreamToAnthropicStream) flushToolCalls() {
+	for _, upstreamIndex := range s.toolOrder {
+		toolCall := s.tools[upstreamIndex]
+		blockIndex := s.nextIndex
+		s.nextIndex++
+		id := toolCall.id
+		if id == "" {
+			id = fmt.Sprintf("toolu_%d_%d", s.created, upstreamIndex)
+		}
 		s.writeEvent("content_block_start", map[string]any{
-			"index": block.index,
+			"index": blockIndex,
 			"content_block": map[string]any{
-				"type": "tool_use", "id": block.id, "name": block.name, "input": map[string]any{},
+				"type": "tool_use", "id": id, "name": toolCall.name, "input": map[string]any{},
 			},
 		})
+		if toolCall.arguments.Len() > 0 {
+			s.writeEvent("content_block_delta", map[string]any{
+				"index": blockIndex,
+				"delta": map[string]any{
+					"type": "input_json_delta", "partial_json": toolCall.arguments.String(),
+				},
+			})
+		}
+		s.writeEvent("content_block_stop", map[string]any{"index": blockIndex})
 	}
-	if call.Function == nil || call.Function.Arguments == "" {
-		return
-	}
-	s.writeEvent("content_block_delta", map[string]any{
-		"index": block.index,
-		"delta": map[string]any{"type": "input_json_delta", "partial_json": call.Function.Arguments},
-	})
 }
 
 func (s *OpenAIStreamToAnthropicStream) closeOpenBlock() {
@@ -795,6 +903,7 @@ func (s *OpenAIStreamToAnthropicStream) finish() {
 	s.done = true
 	s.ensureStarted()
 	s.closeOpenBlock()
+	s.flushToolCalls()
 	s.writeMessageDelta()
 	s.writeEvent("message_stop", map[string]any{})
 }

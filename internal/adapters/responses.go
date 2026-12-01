@@ -482,6 +482,7 @@ type chatCompletionResponse struct {
 // ChatToResponses converts a chat completion response into the Responses
 // response document. Tool calls become function_call output items; usage is
 // mirrored under both the standard and metering-readable keys.
+// 同时保留因输出上限或内容过滤而产生的不完整状态。
 func ChatToResponses(chatBody []byte) ([]byte, error) {
 	var chat chatCompletionResponse
 	if err := json.Unmarshal(chatBody, &chat); err != nil {
@@ -489,11 +490,19 @@ func ChatToResponses(chatBody []byte) ([]byte, error) {
 	}
 	status := "completed"
 	incomplete := ""
-	if len(chat.Choices) > 0 && chat.Choices[0].FinishReason == "length" {
-		incomplete = "length"
+	for _, choice := range chat.Choices {
+		if reason := responsesIncompleteReason(choice.FinishReason); reason != "" {
+			incomplete = reason
+			status = "incomplete"
+			break
+		}
 	}
 	output := make([]any, 0, 2)
 	for _, choice := range chat.Choices {
+		itemStatus := "completed"
+		if responsesIncompleteReason(choice.FinishReason) != "" {
+			itemStatus = "incomplete"
+		}
 		message := choice.Message
 		if len(message.ToolCalls) > 0 {
 			for _, call := range message.ToolCalls {
@@ -507,7 +516,7 @@ func ChatToResponses(chatBody []byte) ([]byte, error) {
 					"type":      "function_call",
 					"name":      call.Function.Name,
 					"arguments": call.Function.Arguments,
-					"status":    "completed",
+					"status":    itemStatus,
 				})
 			}
 			continue
@@ -515,7 +524,7 @@ func ChatToResponses(chatBody []byte) ([]byte, error) {
 		output = append(output, map[string]any{
 			"id":     "msg_" + hex.EncodeToString(randomIDBytes(12)),
 			"type":   "message",
-			"status": "completed",
+			"status": itemStatus,
 			"role":   "assistant",
 			"content": []any{map[string]any{
 				"type":        "output_text",
@@ -585,6 +594,18 @@ func ChatToResponses(chatBody []byte) ([]byte, error) {
 		return nil, fmt.Errorf("responses: encode response: %w", err)
 	}
 	return encoded, nil
+}
+
+// responsesIncompleteReason 将 Chat 的结束原因映射为 Responses API 的原因值。
+func responsesIncompleteReason(finishReason string) string {
+	switch finishReason {
+	case "length":
+		return "max_output_tokens"
+	case "content_filter":
+		return "content_filter"
+	default:
+		return ""
+	}
 }
 
 func randomIDBytes(n int) []byte {
