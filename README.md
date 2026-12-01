@@ -73,9 +73,9 @@ curl -sS http://localhost:4100/v1/chat/completions \
 
 ## 数据与升级
 
-- **数据位置：** 仓库的 [Compose 配置](docker-compose.yml) 把宿主机 `./data` 挂到容器 `/data`，容器以 UID/GID `10001` 运行。单独妥善备份 `.env` 中的 `MASTER_KEY`，恢复原库时需要它才能解密已保存的凭据。
+- **数据位置：** 仓库的 [Compose 配置](docker-compose.yml) 把宿主机 `./data` 作为 bind mount 挂到容器 `/data`，容器以 UID/GID `10001` 运行。Linux 首次部署需先按上面的命令创建并授权目录；已有目录也要确保该用户可写。单独妥善备份 `.env` 中的 `MASTER_KEY`，恢复原库时需要它才能解密已保存的凭据。
 - **升级正式镜像：** 先备份，再在原部署目录重新执行上面的 `pull` 和 `up`。若旧部署使用 Docker 命名卷，切换到 `./data` 之前须停机迁移原卷数据并确认权限，否则启动后会看到一个空实例。
-- **控制台一键更新：** 上面的最小启动命令只运行网关。使用发布镜像且需要一键更新时，可在同一目录执行 `docker compose up -d compose-updater`。该服务会使用宿主机 Docker 套接字，在控制台发起更新时重新拉取镜像并重建网关。
+- **控制台一键更新：** 上面的启动命令只运行网关；需要时才显式执行 `docker compose up -d compose-updater`。该侧车持有宿主机 Docker 套接字，权限近似宿主机 root；只在信任此更新机制并接受该权限时启用。直接运行不带服务名的 `docker compose up -d` 会启动 Compose 文件声明的所有服务，包括更新侧车。
 
 ## 开发与文档
 

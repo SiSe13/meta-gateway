@@ -5,14 +5,17 @@
 一个进程、一个 SQLite 数据库。复制 `.env.example` 到私有环境文件，为 `MASTER_KEY`、`METRICS_TOKEN` 配置各自独立的随机值，然后：
 
 ```bash
-docker compose up -d --build
+sudo install -d -m 0700 -o 10001 -g 10001 ./data
+docker compose up -d --build meta-gateway
 docker compose ps
 curl --fail http://127.0.0.1:4100/readyz
 ```
 
 首次启动后从控制台创建管理员账号；服务端启动日志会输出一次性初始化码。Compose 不再要求设置 `ADMIN_TOKEN`。
 
-镜像以 UID/GID `10001` 运行，数据库与备份存在 `/data`。新建的**命名卷**会继承正确属主；升级已有的 **bind mount 或旧卷**之前，先停服务并把数据目录改成 `10001` 可写。
+Compose 默认将宿主机 `./data` 作为 **bind mount** 挂到容器 `/data`，镜像以 UID/GID `10001` 运行。Linux 首次部署时先用上面的命令创建并授权目录；已有目录或旧数据卷也必须确保该用户可写。若自行改用 Docker 命名卷，新建卷会继承镜像目录的属主。
+
+仓库 Compose 还声明了 `compose-updater`。指定 `meta-gateway` 启动时不会启动它；不指定服务名运行 `docker compose up` 则会启动所有服务，包括持有宿主机 Docker socket 的更新侧车。Docker socket 权限近似宿主机 root。需要控制台一键更新且接受此信任边界时，再显式运行 `docker compose up -d compose-updater`；否则保持侧车停止即可。
 
 ## Web 控制台的构建顺序
 
