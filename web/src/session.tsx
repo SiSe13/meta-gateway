@@ -45,7 +45,7 @@ interface SessionValue {
   role: ConsoleRole | null;
   token: string | null;
   client: ApiClient | null;
-  connect: (token: string, remember: boolean) => void;
+  connect: (token: string, remember?: boolean) => void;
   /**
    * Adopt a session that a team sign-in just established.
    *
@@ -166,9 +166,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       active = false;
     };
   }, [token, teamAttempt, requiresLogin]);
-  const connect = useCallback((next: string, remember: boolean) => {
+  const connect = useCallback((next: string, remember?: boolean) => {
     const trimmed = next.trim();
-    storeToken(trimmed, remember);
+    // 换发令牌时沿用当前浏览器的记住登录选项。
+    let persist = remember ?? false;
+    if (remember === undefined) {
+      try {
+        persist = localStorage.getItem(SESSION_KEY) !== null;
+      } catch {
+        /* storage unavailable */
+      }
+    }
+    storeToken(trimmed, persist);
     setRole(null);
     setToken(trimmed);
     setSessionReady(true);

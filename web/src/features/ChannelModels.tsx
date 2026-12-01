@@ -1,7 +1,7 @@
-import { ArrowLeft, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { Button as HeroButton, Checkbox as HeroCheckbox, Input as HeroInput } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
-import { Fragment, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useAvailability } from "../hooks/useAvailability";
 import { AvailabilityIndicator } from "../components/AvailabilityIndicator";
@@ -9,7 +9,7 @@ import { api } from "../api/client";
 import { useToast } from "../toast";
 import type { Channel, DiscoveredModel, RouteMember, RouteOverview } from "../api/types";
 import { EntityState } from "../components/EntityState";
-import { TelemetryStrip } from "../components/TelemetryStrip";
+import { TelemetrySecondary, TelemetryStrip } from "../components/TelemetryStrip";
 import { Button, ConfirmDialog, ErrorState, Page, Panel } from "../components/ui";
 import { useAdminMutation } from "../hooks/useAdminMutation";
 import { useI18n } from "../i18n";
@@ -35,11 +35,11 @@ const INVALIDATE = [
  */
 export function ChannelModelsPanel({
   channelId,
-  header,
+  dialogSync,
   initialQuery,
 }: {
   channelId: number;
-  header?: ReactNode;
+  dialogSync?: { pending: boolean; run: () => void };
   // Seeds the search box so a deep link (?model=…) lands filtered on that
   // model — e.g. arriving from a routing member row.
   initialQuery?: string;
@@ -490,11 +490,10 @@ export function ChannelModelsPanel({
     return [...known, ...extra];
   }, [filtered]);
 
+  const Stats = dialogSync ? TelemetrySecondary : TelemetryStrip;
   return (
     <>
-      {header !== undefined ? (
-        header
-      ) : (
+      {!dialogSync && (
         <div className="channel-models-panel-head">
           <div>
             <p className="page-kicker">{channel?.name ?? `#${channelId}`}</p>
@@ -507,11 +506,13 @@ export function ChannelModelsPanel({
       <div className={`channel-models-syncbar is-${syncMode}`}>
         <div className="channel-models-syncbar-copy">
           <strong>{t("channels.syncMode")}</strong>
-          <span>
-            {syncMode === "auto"
-              ? t("channels.modelsSyncBannerAuto")
-              : t("channels.modelsSyncBannerManual")}
-          </span>
+          {!dialogSync && (
+            <span>
+              {syncMode === "auto"
+                ? t("channels.modelsSyncBannerAuto")
+                : t("channels.modelsSyncBannerManual")}
+            </span>
+          )}
         </div>
         <div
           className="channel-models-syncbar-switch"
@@ -525,7 +526,7 @@ export function ChannelModelsPanel({
               variant="ghost"
               className={`channel-models-syncbar-option${syncMode === mode ? " is-active" : ""}`}
               aria-pressed={syncMode === mode}
-              isDisabled={setSyncMode.isPending || !channel}
+              isDisabled={setSyncMode.isPending || dialogSync?.pending || !channel}
               ref={(element) => {
                 if (!element) return;
                 element.setAttribute(
@@ -541,9 +542,20 @@ export function ChannelModelsPanel({
             </HeroButton>
           ))}
         </div>
+        {dialogSync && (
+          <Button
+            variant="secondary"
+            className="channel-models-sync-now"
+            icon={<RefreshCw size={14} className={dialogSync.pending ? "spin" : undefined} />}
+            disabled={dialogSync.pending || setSyncMode.isPending}
+            onClick={dialogSync.run}
+          >
+            {t("channels.fetchModels")}
+          </Button>
+        )}
       </div>
 
-      <TelemetryStrip
+      <Stats
         items={[
           {
             label: t("channels.modelsTotalStat"),
@@ -561,7 +573,7 @@ export function ChannelModelsPanel({
           { label: t("channels.aliasStat"), value: aliasedCount },
         ]}
       />
-      {syncMode === "manual" && models.length > 0 ? (
+      {!dialogSync && syncMode === "manual" && models.length > 0 ? (
         <p className="detail-section-empty is-quiet channel-models-tip">
           {t("channels.adoptHint")}
         </p>

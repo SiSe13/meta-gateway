@@ -32,14 +32,18 @@ it("resumes observing an update after remount without submitting it twice", asyn
   ).toHaveLength(1);
 });
 
-it("shows the persisted failure when reopening without starting another update", async () => {
-  const fetcher = stubFetch(
-    {},
-    { phase: "failed", error: "previous update failed; inspect the deployment logs" },
-  );
+it.each([
+  "previous update failed; inspect the deployment logs",
+  "the previous update failed; inspect the deployment logs",
+])("localizes a persisted failure from the server (%s)", async (error) => {
+  const fetcher = stubFetch({}, { phase: "failed", error });
   vi.stubGlobal("fetch", fetcher);
-  mount(<UpdateDialog update={noUpdate} onClose={() => {}} />);
-  expect(await screen.findByRole("alert")).toHaveTextContent("previous update failed");
+  mount(<UpdateDialog update={noUpdate} onClose={() => {}} />, "zh-CN");
+
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("上次更新未完成");
+  expect(alert).toHaveTextContent("IMAGE_TAG");
+  expect(alert).not.toHaveTextContent(error);
   expect(fetcher.mock.calls.some(([path]) => String(path).includes("/self-update/apply"))).toBe(
     false,
   );
@@ -61,22 +65,6 @@ it("translates the update deadline failure in Chinese", async () => {
   expect(alert).toHaveTextContent("更新未完成：");
   expect(alert).toHaveTextContent("未在等待时间内确认更新完成");
   expect(alert).not.toHaveTextContent("update completion was not confirmed");
-});
-
-it("explains the persisted previous update failure in Chinese", async () => {
-  vi.stubGlobal(
-    "fetch",
-    stubFetch(
-      {},
-      { phase: "failed", error: "the previous update failed; inspect the deployment logs" },
-    ),
-  );
-  mount(<UpdateDialog update={noUpdate} onClose={() => {}} />, "zh-CN");
-
-  const alert = await screen.findByRole("alert");
-  expect(alert).toHaveTextContent("上次更新未完成");
-  expect(alert).toHaveTextContent("IMAGE_TAG");
-  expect(alert).not.toHaveTextContent("the previous update failed");
 });
 
 it("renders the release changelog as a readable external link", async () => {

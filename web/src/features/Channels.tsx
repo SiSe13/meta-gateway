@@ -78,6 +78,9 @@ export function Channels() {
   const board = useChannelBoard({ service, params, setParams });
   // Shared "pin to top" list: server-side, so every admin sees the same order.
   const channelPins = useConsolePins("channel");
+  const [recentlyCreatedChannelId, setRecentlyCreatedChannelId] = useState<number | null>(() =>
+    readChannelTab<number | null>("recentlyCreated", null),
+  );
   const {
     overviews,
     sites,
@@ -118,6 +121,7 @@ export function Channels() {
     updateFilterParam,
   } = filters;
   const verifyAfterCreate = useRef(false);
+  const syncKeysAfterCreate = useRef(false);
   const runVerifyRef = useRef<(channelId: number, name: string) => void>(() => undefined);
 
   const refresh = useAdminMutation({
@@ -156,10 +160,6 @@ export function Channels() {
   const [keepaliveOpen, setKeepaliveOpen] = useState(false);
 
   const createConnection = useAdminMutation({
-    // The advanced fields the dialog collects go through the same update path an
-    // existing channel uses, and they go BEFORE the verify step: 调用策略 decides
-    // whether this site may be probed at all, so a create-then-verify that ran the
-    // probe first would knock on a door the operator just declared off limits.
     mutationFn: async (input: CreateConnectionInput) => {
       const created = await service.createConnection({
         name: input.name.trim(),
@@ -172,21 +172,47 @@ export function Channels() {
         // Explicit choice from the dialog; undefined would silently inherit
         // the system default, which is exactly what used to confuse people.
         model_sync_mode: input.model_sync_mode,
+        ...input.advanced,
       });
-      if (input.advanced && Object.keys(input.advanced).length > 0) {
-        await service.updateChannel(created.channel.id, input.advanced);
+      // 同站点密钥进入 API Key 池，渠道本身仍只绑定一个凭据作为主密钥。
+      let additionalKeysFailed = 0;
+      const siteId = created.channel.site_id ?? created.site?.id;
+      for (const secret of input.additionalSecrets ?? []) {
+        if (!siteId) {
+          additionalKeysFailed += 1;
+          continue;
+        }
+        try {
+          await service.createCredential(siteId, {
+            kind: "api_key",
+            secret,
+            status: "enabled",
+          });
+        } catch {
+          additionalKeysFailed += 1;
+        }
       }
-      return created;
+      return { ...created, additionalKeysFailed };
     },
-    invalidateKeys: [...INVALIDATE],
+    invalidateKeys: [...INVALIDATE, ["credentials"]],
     toastOnError: false,
     onSuccess: (result) => {
+      if (result.additionalKeysFailed > 0) {
+        toast.push({
+          tone: "error",
+          message: t("channels.additionalKeysFailed", { count: result.additionalKeysFailed }),
+        });
+      }
       setAddOpen(false);
-      const nextParams = new URLSearchParams(params);
-      nextParams.set("id", String(result.channel.id));
-      setParams(nextParams, { replace: true });
+      setRecentlyCreatedChannelId(result.channel.id);
+      writeChannelTab("recentlyCreated", result.channel.id);
+      setSelectedId(result.channel.id);
+      writeChannelTab("selected", result.channel.id);
+      setInspectorOpen(false);
       const shouldVerify = verifyAfterCreate.current;
+      const shouldSyncKeys = syncKeysAfterCreate.current;
       verifyAfterCreate.current = false;
+      syncKeysAfterCreate.current = false;
       setStageMessage({
         kind: "created",
         name: result.channel.name,
@@ -195,9 +221,14 @@ export function Channels() {
       if (shouldVerify) {
         runVerifyRef.current(result.channel.id, result.channel.name);
       }
+      if (shouldSyncKeys) {
+        syncKeys.reset();
+        syncKeys.mutate(result.channel.id);
+      }
     },
     onError: () => {
       verifyAfterCreate.current = false;
+      syncKeysAfterCreate.current = false;
     },
   });
   const refreshAll = useAdminMutation({
@@ -627,10 +658,18 @@ export function Channels() {
         ch.name.toLowerCase().includes(term) || base.includes(term) || String(ch.id).includes(term)
       );
     });
-    // Pinned connections rise to the top (pin order), the rest keep their order.
-    // Pinned connections rise to the top (pin order), the rest keep their order.
-    return sortChannelsByPin(filtered, (overview) => String(overview.channel.id));
-  }, [overviews.data, query, siteById, passesFilters, sortChannelsByPin]);
+    // 新创建的站点优先展示；其余站点继续遵循共享置顶顺序和接口顺序。
+    const sorted = sortChannelsByPin(filtered, (overview) => String(overview.channel.id));
+    const createdIndex = sorted.findIndex(
+      (overview) => overview.channel.id === recentlyCreatedChannelId,
+    );
+    if (createdIndex <= 0) return sorted;
+    return [
+      sorted[createdIndex]!,
+      ...sorted.slice(0, createdIndex),
+      ...sorted.slice(createdIndex + 1),
+    ];
+  }, [overviews.data, query, siteById, passesFilters, sortChannelsByPin, recentlyCreatedChannelId]);
 
   // The same term also searches MODELS, and that answer needs the catalog rather
   // than the loaded page: it arrives debounced and lands in its own group below
@@ -667,6 +706,11 @@ export function Channels() {
   }, [modelSearch.data, modelTerm, rows, overviews.data, passesFilters]);
 
   const pagination = useClientPagination(rows, 20, "channels");
+  const setPaginationPage = pagination.setPage;
+  // 创建后回到第一页，确保置顶的新站点立即出现在列表中。
+  useEffect(() => {
+    if (recentlyCreatedChannelId != null) setPaginationPage(1);
+  }, [recentlyCreatedChannelId, setPaginationPage]);
   const pageRows = pagination.pageItems;
   const pageAllSelected =
     pageRows.length > 0 && pageRows.every((o) => bulkSelected.has(o.channel.id));
@@ -777,11 +821,16 @@ export function Channels() {
   const openAdd = () => {
     createConnection.reset();
     verifyAfterCreate.current = false;
+    syncKeysAfterCreate.current = false;
     setAddOpen(true);
   };
 
-  const submitCreate = (value: CreateConnectionInput, options: { verify: boolean }) => {
+  const submitCreate = (
+    value: CreateConnectionInput,
+    options: { verify: boolean; syncKeys?: boolean },
+  ) => {
     verifyAfterCreate.current = options.verify;
+    syncKeysAfterCreate.current = options.syncKeys ?? false;
     createConnection.mutate(value);
   };
 
@@ -1037,6 +1086,10 @@ export function Channels() {
               setCheckin={(input) => setCheckin.mutateAsync(input)}
               toggleCheckin={(input) => setCheckin.mutate(input)}
               openAdd={openAdd}
+              onManageModels={(channel) => {
+                selectRow(channel.id);
+                setModelsChannel(channel);
+              }}
               selectRow={selectRow}
               setInspectorOpen={setInspectorOpen}
               setContextMenu={setContextMenu}

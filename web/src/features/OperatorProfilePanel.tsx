@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Dialog, Field, Loading, TextInput } from "../components/ui";
 import { useI18n } from "../i18n";
 import { useSession } from "../session";
+import { setTeamCSRF } from "../team/transport";
 
 /**
  * The deployment owner's own credential: one username plus a stored password,
@@ -31,7 +32,7 @@ export function OperatorClaimPanel({
   onBusyChange?: (busy: boolean) => void;
   onDismiss?: () => void;
 }) {
-  const { client } = useSession();
+  const { client, connect, disconnect } = useSession();
   const { t } = useI18n();
   const qc = useQueryClient();
   const state = useQuery({
@@ -46,20 +47,31 @@ export function OperatorClaimPanel({
   const [code, setCode] = useState("");
   const save = useMutation({
     mutationFn: () =>
-      client!.post("/admin/operator/claim", {
+      client!.post<{
+        session_token?: string;
+        csrf?: string;
+        reauthenticate?: boolean;
+        onboarding: Onboarding;
+      }>("/admin/operator/claim", {
         username: name ?? state.data?.username,
         password,
         token,
         ...(currentPassword ? { current_password: currentPassword } : {}),
         totp_code: code,
       }),
-    onSuccess: async () => {
+    onSuccess: (result) => {
+      if (result.reauthenticate) {
+        disconnect();
+        return;
+      }
+      if (result.session_token) connect(result.session_token);
+      if (result.csrf) setTeamCSRF(result.csrf);
       setPassword("");
       setConfirm("");
       setToken("");
       setCurrentPassword("");
       setCode("");
-      await qc.invalidateQueries({ queryKey: ["operator-onboarding"] });
+      qc.setQueryData(["operator-onboarding"], result.onboarding);
       onSaved?.();
     },
   });

@@ -226,6 +226,10 @@
 .channels-directory .channels-filter-select .searchable-select-trigger { min-height: 42px; padding: 0 12px; border-color: var(--line); border-radius: 9px; background: var(--surface); font: 13px var(--font); box-shadow: 0 1px 2px #171d2e08; }
 .channels-directory .channels-filter-select .searchable-select-trigger:hover { border-color: var(--line-strong); background: var(--surface); }
 .channels-directory .channels-filter-select .searchable-select-trigger:focus-visible { outline: 3px solid var(--primary-soft); outline-offset: 1px; }
+.channel-group-picker { display: flex; align-items: center; gap: 8px; }
+.channel-group-picker > .searchable-select { flex: 1; min-width: 0; }
+.channel-group-picker > .icon-button { flex: 0 0 38px; width: 38px; height: 38px; border: 1px solid var(--line-strong); border-radius: 8px; color: var(--danger); }
+.channel-group-picker > .icon-button:hover:not(:disabled) { background: var(--danger-soft); }
 .channels-directory .workspace-list-caption { padding-right: 2px; }
 .channels-maintenance-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 7px; }
 .channels-maintenance-actions .button { min-height: 36px; padding-inline: 11px; font-size: 12px; }
@@ -257,10 +261,56 @@
 .channels-directory .channel-model-counts,
 .channels-directory .channel-finance-cell { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .channels-directory .channel-model-counts { min-width: 112px; text-align: center; }
-.channels-directory .channel-model-count-pair { display: inline-flex; align-items: center; justify-content: center; gap: 7px; white-space: nowrap; }
+.channels-directory .channel-model-count-pair {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 76px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  box-shadow: none;
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.channels-directory .channel-model-count-pair svg { flex: none; margin-inline-end: 2px; color: var(--muted); }
+.channels-directory .channel-model-count-pair .muted { font-weight: 400; }
+.channels-directory .channel-model-count-pair:is(:hover, :focus-visible) {
+  border-color: color-mix(in srgb, var(--primary) 38%, var(--line));
+  background: var(--primary-soft);
+}
+.channels-directory .channel-model-count-pair:is(:hover, :focus-visible) svg { color: var(--primary); }
+.channels-directory .channel-model-count-pair:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.channel-models-dialog .channel-models-syncbar { justify-content: flex-start; gap: 6px 10px; margin: 0; padding: 0; border: 0; background: transparent; }
+.channel-models-dialog .channel-models-sync-now { margin-inline-start: auto; }
+.channel-models-dialog .telemetry-secondary { margin: 8px 0 12px; padding: 0; gap: 4px 18px; }
+.channel-models-dialog .channel-model-list.is-page { padding-top: 0; }
 .channels-directory .channel-finance-cell { min-width: 144px; }
-.channels-directory .channel-finance-values { display: grid; gap: 3px; }
-.channels-directory .channel-finance-values > span { color: var(--muted); font-size: 11px; }
+.channels-directory .channel-finance-values { display: inline-grid; justify-items: center; gap: 3px; font-variant-numeric: tabular-nums; }
+.channels-directory .channel-finance-amount { position: relative; display: inline-flex; align-items: center; font-size: 14px; font-weight: 600; line-height: 18px; }
+.channels-directory .channel-finance-used { display: inline-flex; align-items: baseline; gap: 5px; color: var(--muted); font-size: 11px; font-weight: 400; line-height: 15px; }
+.channels-directory .channel-balance-refresh {
+  height: auto;
+  min-height: 44px;
+  padding: 4px 18px;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.channels-directory .channel-finance-amount svg { position: absolute; inset-inline-start: calc(100% + 5px); color: var(--primary); opacity: 0; }
+.channels-directory .channel-balance-refresh:is(:hover, :focus-visible, [aria-busy="true"]) .channel-finance-amount { color: var(--primary); }
+.channels-directory .channel-balance-refresh:is(:hover, :focus-visible, [aria-busy="true"]) svg { opacity: 1; }
+.channels-directory .channel-balance-refresh:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+@media (hover: none) {
+  .channels-directory .channel-finance-amount svg { opacity: 1; color: var(--muted); }
+}
 .channels-directory .channel-finance-unavailable { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; white-space: nowrap; }
 .channels-directory .table-wrap thead th:has(.channel-group-heading),
 .channels-directory .table-wrap thead th:has(.channel-status-heading),

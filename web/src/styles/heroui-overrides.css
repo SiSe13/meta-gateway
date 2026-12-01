@@ -264,6 +264,14 @@
   padding-top: 10px;
 }
 
+:root[data-appearance="metapi"] .dialog.channel-models-dialog [data-slot="modal-header"] {
+  padding-block: 6px;
+}
+
+:root[data-appearance="metapi"] .dialog.channel-models-dialog [data-slot="modal-heading"] {
+  overflow-wrap: anywhere;
+}
+
 :root[data-appearance="metapi"] .dialog.channel-models-dialog .channel-model-status-filter {
   min-height: 32px;
   gap: 3px;

@@ -1,17 +1,20 @@
-import { Cable, ChevronDown, ListPlus } from "lucide-react";
+import { Cable, ChevronDown, KeyRound, ListPlus, Trash2 } from "lucide-react";
 import { Button as HeroButton } from "@heroui/react";
 import { useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import { ModelPicker } from "../../components/ModelPicker";
 import { SearchableSelect, type SelectOption } from "../../components/SearchableSelect";
 import {
   Button,
+  ConfirmDialog,
   Dialog,
   ErrorState,
   Field,
+  IconButton,
   InfoTip,
   TextInput,
+  TextAreaControl,
   SelectControl,
 } from "../../components/ui";
 import { useI18n } from "../../i18n";
@@ -19,6 +22,7 @@ import { formatGroupName } from "../../lib/format";
 import { PROVIDER_BASE_URLS } from "../../connectionTypes";
 import { apiKeyLooksWrong, keyHintFor } from "../../lib/apiKeyPaste";
 import { useSession } from "../../session";
+import { useToast } from "../../toast";
 import { TYPE_OPTIONS } from "./helpers";
 import {
   TYPE_GROUPS,
@@ -66,11 +70,13 @@ export function AddChannelDialog({
   pending: boolean;
   error: unknown;
   onClose: () => void;
-  onSave: (value: CreateConnectionInput, options: { verify: boolean }) => void;
+  onSave: (value: CreateConnectionInput, options: { verify: boolean; syncKeys?: boolean }) => void;
 }) {
   const { t } = useI18n();
   const { client } = useSession();
   const service = api(client!);
+  const queryClient = useQueryClient();
+  const toast = useToast();
   const [name, setName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [secret, setSecret] = useState("");
@@ -86,6 +92,7 @@ export function AddChannelDialog({
   // the heuristic overwrite the operator's choice.
   const typeTouched = useRef(false);
   const [groupName, setGroupName] = useState("default");
+  const [groupToDelete, setGroupToDelete] = useState<string | null>(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
   // The endpoint the gateway would actually call for this base URL AND type.
   // The provider presets are only as good as the URL builder, and a preset whose
@@ -103,6 +110,7 @@ export function AddChannelDialog({
   const [picked, setPicked] = useState<string[]>([]);
   const [fetchingModels, setFetchingModels] = useState(false);
   const [modelsError, setModelsError] = useState<unknown>(null);
+  const [modelsPartialFailures, setModelsPartialFailures] = useState(0);
   // Only fields the operator touched. An empty patch means "whatever the
   // backend defaults to", which is why the values start undefined instead of
   // being pre-filled with what the form happens to render.
@@ -112,11 +120,35 @@ export function AddChannelDialog({
     value: ConnectionAdvancedPatch[K],
   ) => setAdvanced((current) => ({ ...current, [key]: value }));
 
-  const canSubmit = Boolean(baseUrl.trim() && secret.trim());
+  const apiKeys = Array.from(
+    new Set(
+      secret
+        .split(/\r?\n/)
+        .map((key) => key.trim())
+        .filter(Boolean),
+    ),
+  );
+  const canSubmit = Boolean(baseUrl.trim() && apiKeys.length > 0);
   const canFetchModels = canSubmit && !pending && !fetchingModels;
   const groupOptions: SelectOption[] = Array.from(
     new Set(["default", ...existingGroups.map((group) => group.trim()).filter(Boolean)]),
   ).map((group) => ({ value: group, label: formatGroupName(group, t), group: "existing" }));
+  const selectedGroupIsDeletable =
+    groupName !== "default" && existingGroups.some((group) => group.trim() === groupName);
+  // 分组只是渠道标签；删除时将该组的渠道统一移入默认分组。
+  const deleteGroup = useMutation({
+    mutationFn: (group: string) => service.deleteChannelGroup(group),
+    onSuccess: async (_result, group) => {
+      setGroupName("default");
+      setGroupToDelete(null);
+      toast.push({ tone: "success", message: t("channels.groupDeletedToast", { name: group }) });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["channel-overviews"] }),
+        queryClient.invalidateQueries({ queryKey: ["channels"] }),
+        queryClient.invalidateQueries({ queryKey: ["finance"] }),
+      ]);
+    },
+  });
 
   // Re-resolved whenever either half of the answer changes: the base URL and
   // the type are separate questions, and the preview is the join of the two.
@@ -142,7 +174,7 @@ export function AddChannelDialog({
   // A hint, not a rule: relay sites issue whatever token they like, so a
   // mismatch only ever earns a note next to the field.
   const secretHint = keyHintFor(typeHint);
-  const secretLooksWrong = apiKeyLooksWrong(typeHint, secret);
+  const secretLooksWrong = apiKeyLooksWrong(typeHint, apiKeys[0] ?? "");
 
   // The sync mode is a per-channel decision with a real operational cost, so
   // it is asked up front instead of being silently inherited. The system
@@ -180,31 +212,45 @@ export function AddChannelDialog({
   const fetchModels = async () => {
     setFetchingModels(true);
     setModelsError(null);
-    try {
-      const result = await service.previewChannelModels({
-        base_url: baseUrl.trim(),
-        secret: secret.trim(),
-        type_hint: typeHint,
-      });
-      setUpstreamModels(result.models);
+    setModelsPartialFailures(0);
+    const models = new Set<string>();
+    let failed = 0;
+    let firstError: unknown;
+    // 逐把查询，避免并发请求给同一上游造成突发压力；模型名按原样去重并保留首次出现顺序。
+    for (const key of apiKeys) {
+      try {
+        const result = await service.previewChannelModels({
+          base_url: baseUrl.trim(),
+          secret: key,
+          type_hint: typeHint,
+        });
+        result.models.forEach((model) => models.add(model));
+      } catch (err) {
+        failed += 1;
+        firstError ??= err;
+      }
+    }
+    if (failed === apiKeys.length) {
+      setModelsError(firstError);
+      setUpstreamModels(null);
+      setPicked([]);
+    } else {
+      setUpstreamModels(Array.from(models));
       // Fetching lists what the upstream serves; it is not a decision to serve
       // all of it. Nothing is ticked until the operator ticks it.
       setPicked([]);
-    } catch (err) {
-      setModelsError(err);
-      setUpstreamModels(null);
-      setPicked([]);
-    } finally {
-      setFetchingModels(false);
+      setModelsPartialFailures(failed);
     }
+    setFetchingModels(false);
   };
 
-  const submit = (options: { verify: boolean }) =>
+  const submit = (options: { verify: boolean; syncKeys?: boolean }) =>
     onSave(
       {
         name,
         base_url: baseUrl,
-        secret,
+        secret: apiKeys[0] ?? "",
+        additionalSecrets: apiKeys.slice(1),
         type_hint: typeHint,
         group_name: groupName,
         model_sync_mode: effectiveSyncMode,
@@ -221,7 +267,7 @@ export function AddChannelDialog({
       className="channels-add-dialog"
       title={t("channels.add")}
       onClose={onClose}
-      busy={pending}
+      busy={pending || deleteGroup.isPending}
       preventBackdropDismiss={typePickerOpen}
       actions={
         <>
@@ -356,28 +402,54 @@ export function AddChannelDialog({
           />
         </Field>
         <Field label={t("channels.group")} hint={t("channels.groupHint")}>
-          <SearchableSelect
-            options={groupOptions}
-            groups={["existing"]}
-            value={groupName}
-            onChange={setGroupName}
-            disabled={pending}
-            allowCustom
-            placeholder={t("channels.group")}
-            customLabel={t("channels.groupCustom")}
-            customPlaceholder={t("channels.groupCustomPlaceholder")}
-            ariaLabel={t("channels.group")}
-          />
+          <div className="channel-group-picker">
+            <SearchableSelect
+              options={groupOptions}
+              groups={["existing"]}
+              value={groupName}
+              onChange={setGroupName}
+              disabled={pending || deleteGroup.isPending}
+              allowCustom
+              placeholder={t("channels.group")}
+              customLabel={t("channels.groupCustom")}
+              customPlaceholder={t("channels.groupCustomPlaceholder")}
+              ariaLabel={t("channels.group")}
+            />
+            {selectedGroupIsDeletable ? (
+              <IconButton
+                label={t("channels.groupDeleteAction", { name: formatGroupName(groupName, t) })}
+                title={t("channels.groupDeleteAction", { name: formatGroupName(groupName, t) })}
+                disabled={pending || deleteGroup.isPending}
+                onClick={() => {
+                  deleteGroup.reset();
+                  setGroupToDelete(groupName);
+                }}
+              >
+                <Trash2 size={15} />
+              </IconButton>
+            ) : null}
+          </div>
         </Field>
         <Field label={t("common.secret")} hint={secretHint || undefined}>
-          <TextInput
-            type="password"
-            autoComplete="new-password"
-            required
-            value={secret}
-            onChange={(e) => setSecret(e.target.value)}
-            disabled={pending}
-          />
+          <div className="channels-secret-sync">
+            <TextAreaControl
+              className="channels-secret-input"
+              aria-label={t("common.secret")}
+              required
+              value={secret}
+              onChange={(e) => setSecret(e.target.value)}
+              placeholder={t("channels.multipleKeysHint")}
+              disabled={pending}
+            />
+            <Button
+              variant="secondary"
+              icon={<KeyRound size={16} />}
+              disabled={pending || !canSubmit}
+              onClick={() => submit({ verify: false, syncKeys: true })}
+            >
+              {t("channels.saveAndSyncKeys")}
+            </Button>
+          </div>
           {secretLooksWrong ? (
             <p className="map-row-error">
               {t("channels.keyFormatMismatch", {
@@ -428,6 +500,11 @@ export function AddChannelDialog({
           <p className="detail-section-empty is-quiet">{t("channels.modelsFetchHint")}</p>
         ) : null}
         {modelsError ? <ErrorState error={modelsError} /> : null}
+        {modelsPartialFailures > 0 ? (
+          <p className="field-preview">
+            {t("channels.modelsPartialFailures", { count: modelsPartialFailures })}
+          </p>
+        ) : null}
         {upstreamModels !== null ? (
           <>
             <p className="muted">
@@ -621,6 +698,22 @@ export function AddChannelDialog({
       ) : null}
 
       {error ? <ErrorState error={error} /> : null}
+      {groupToDelete ? (
+        <ConfirmDialog
+          title={t("channels.groupDeleteTitle")}
+          message={t("channels.groupDeleteConfirm", {
+            name: formatGroupName(groupToDelete, t),
+          })}
+          pending={deleteGroup.isPending}
+          error={deleteGroup.error}
+          onClose={() => {
+            if (deleteGroup.isPending) return;
+            setGroupToDelete(null);
+            deleteGroup.reset();
+          }}
+          onConfirm={() => deleteGroup.mutate(groupToDelete)}
+        />
+      ) : null}
     </Dialog>
   );
 }

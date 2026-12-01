@@ -7,12 +7,13 @@ export const TYPE_OPTIONS: SelectOption[] = [
   ...CONNECTION_TYPE_OPTIONS.map((option) => ({
     value: option.value,
     label: option.label,
+    labelKey: `channels.type.${option.value}`,
     group: option.group,
   })),
-  { value: "__custom__", label: "Custom…", group: "other" },
+  { value: "__custom__", label: "Custom…", labelKey: "channels.type.custom", group: "other" },
 ];
 
-export const TYPE_GROUPS = ["core", "relay", "other"];
+export const TYPE_GROUPS = ["core", "cn", "intl", "relay", "other"];
 
 /**
  * Which user-account credential fields a channel type can make use of.
@@ -97,6 +98,7 @@ export type CreateConnectionInput = {
   name: string;
   base_url: string;
   secret: string;
+  additionalSecrets?: string[];
   type_hint: string;
   group_name?: string;
   /** Empty/undefined = inherit the Admin-configured default. */

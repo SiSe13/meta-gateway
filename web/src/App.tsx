@@ -34,7 +34,6 @@ const GuidedTour = lazy(() =>
 const SetupWizard = lazy(() =>
   import("./features/SetupWizard").then((module) => ({ default: module.SetupWizard })),
 );
-import { channelHealthState } from "./features/channelHealth";
 import { KatanaCanvas } from "./components/KatanaCanvas";
 import { createEdgeSparkHost } from "./lib/katanafx";
 import { useHiddenPlugins } from "./lib/pluginNav";
@@ -822,15 +821,13 @@ function AuthenticatedShell({ onUnauthorized }: { onUnauthorized: () => void }) 
   // ONLINE. It is the gateway's own plumbing, so a member never asks for it —
   // the readout simply reports nothing rather than an error.
   const channelStats = useQuery({
-    queryKey: ["channel-overviews"],
-    queryFn: ({ signal }) => api(client!).channelOverviews(signal),
-    enabled: isStaff(role),
+    queryKey: ["channel-health-counts"],
+    queryFn: ({ signal }) => api(client!).channelHealthCounts(signal),
+    enabled: role === null || role === "owner",
     refetchInterval: 30_000,
   });
-  const healthy = (channelStats.data ?? []).filter(
-    (o) => channelHealthState(o) === "healthy",
-  ).length;
-  const total = channelStats.data?.length ?? 0;
+  const healthy = channelStats.data?.healthy ?? 0;
+  const total = channelStats.data?.total ?? 0;
 
   // Build identity: /healthz is public and reports the injected version.
   const [gatewayVersion, setGatewayVersion] = useState("dev");
@@ -883,7 +880,7 @@ function AuthenticatedShell({ onUnauthorized }: { onUnauthorized: () => void }) 
     )
       return;
     if (!channelStats.isSuccess) return;
-    if ((channelStats.data?.length ?? 0) !== 0) return;
+    if (channelStats.data?.total !== 0) return;
     if (window.localStorage.getItem("mg.setup-wizard.done") === "1") return;
     setSetupWizardOpen(true);
   }, [channelStats.isSuccess, channelStats.data, location.pathname, location.search]);
@@ -1051,7 +1048,12 @@ function AuthenticatedShell({ onUnauthorized }: { onUnauthorized: () => void }) 
         theme={theme}
         onThemeChange={changeTheme}
         onDisconnect={onUnauthorized}
-        health={{ healthy, total, loading: channelStats.isPending, available: isStaff(role) }}
+        health={{
+          healthy,
+          total,
+          loading: channelStats.isPending,
+          available: role === null || role === "owner",
+        }}
         update={
           (role === null || role === "owner") && updateCheck.data?.has_update
             ? updateCheck.data

@@ -461,7 +461,8 @@ summary:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--primary-soft)
 .action-menu { display: inline-flex; position: relative; }
 .action-menu-trigger { width: 30px; height: 30px; background: transparent; }
 .action-menu-panel { padding: 6px; border: 1px solid var(--surface-glass-border); border-radius: 14px; background: var(--surface-glass); backdrop-filter: blur(24px) saturate(1.2); box-shadow: var(--shadow-md); transform-origin: top right; animation: menu-arrive var(--dur-base) var(--ease-out); }
-.action-menu-panel.action-menu-panel-floating { position: fixed; top: 0; left: 0; right: auto; z-index: 1100; width: max-content; height: fit-content; min-height: 0; max-height: calc(100dvh - 16px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+/* 菜单翻到按钮上方时，HeroUI 用 bottom 定位；这里不要另设 top。 */
+.action-menu-panel.action-menu-panel-floating { z-index: 1100; width: max-content; height: fit-content; min-height: 0; max-height: calc(100dvh - 16px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .action-menu-item { display: flex; align-items: center; width: 100%; gap: 10px; min-height: 36px; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-soft); text-align: left; font: 500 12px/1.5 var(--font); cursor: pointer; }
 .action-menu-item:hover, .action-menu-item:focus-visible { outline: none; background: var(--surface-hover); color: var(--ink); }
 .action-menu-item[aria-disabled="true"] { color: var(--muted-dark); cursor: not-allowed; }

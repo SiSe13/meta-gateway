@@ -98,6 +98,8 @@ function keyEditFetch() {
       return jsonResponse(key);
     }
     if (path === "/admin/downstream-keys") return jsonResponse([key]);
+    if (String(input) === "/admin/downstream-keys/activity?active=1")
+      return jsonResponse([{ id: key.id, current_concurrent: key.current_concurrent }]);
     if (path === "/admin/mode")
       return jsonResponse({ mode: "team", has_owner: true, role: "owner" });
     if (path === "/admin/team/users")

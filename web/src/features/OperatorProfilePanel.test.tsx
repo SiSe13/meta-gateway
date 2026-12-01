@@ -32,6 +32,7 @@ it("claims the owner account by confirming the token and TOTP, then clears sensi
     if (String(input).includes("/admin/operator/claim")) {
       return new Response(
         JSON.stringify({
+          session_token: "rotated-owner-token",
           onboarding: {
             required: false,
             username: "new-admin",
@@ -81,8 +82,11 @@ it("claims the owner account by confirming the token and TOTP, then clears sensi
     totp_code: "123456",
   });
   await waitFor(() =>
-    expect(screen.getByLabelText("Current deployment token (ADMIN_TOKEN)")).toHaveValue(""),
+    expect(
+      screen.queryByLabelText("Current deployment token (ADMIN_TOKEN)"),
+    ).not.toBeInTheDocument(),
   );
+  expect(localStorage.getItem("meta-gateway.admin-token")).toBe("rotated-owner-token");
 });
 
 it("refuses to submit a password that does not match its confirmation", async () => {

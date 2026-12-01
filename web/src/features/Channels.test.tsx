@@ -119,7 +119,41 @@ describe("Channels two-phase create", () => {
       });
     });
 
-    const overviews: unknown[] = [];
+    const overviews: unknown[] = [
+      {
+        channel: {
+          id: 20,
+          name: "existing-channel",
+          site_id: null,
+          credential_id: null,
+          base_url: "https://existing.example.com",
+          models_csv: "",
+          group_name: "default",
+          priority: 0,
+          weight: 100,
+          status: "enabled",
+          type_hint: "openai-compatible",
+          created_at: "",
+          updated_at: "",
+        },
+        credential_kind: "api_key",
+        checkin_enabled: false,
+        has_user_credential: false,
+        has_platform_user_id: false,
+        has_api_key: true,
+        site_usable: true,
+        credential_usable: true,
+        model_count: 0,
+        discovered_model_count: 0,
+        cooling_member_count: 0,
+        failure_count: 0,
+        checkin_supported: true,
+        account_supported: true,
+        last_error: "",
+        last_checked_at: null,
+        last_latency_ms: 0,
+      },
+    ];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -159,7 +193,10 @@ describe("Channels two-phase create", () => {
         if (path === "/admin/discovery/channels/21/refresh" && method === "POST") {
           const response = await refreshChannel();
           if (response.ok) {
-            const current = overviews[0] as {
+            const current = overviews.find((item) => {
+              const overview = item as { channel: { id: number } };
+              return overview.channel.id === 21;
+            }) as {
               model_count: number;
               channel: { id: number };
             };
@@ -178,7 +215,7 @@ describe("Channels two-phase create", () => {
     const readyStat = screen.getByRole("button", { name: /Ready/ });
     fireEvent.click(readyStat);
     expect(readyStat).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(screen.getByRole("button", { name: /Sites/ }));
+    fireEvent.click(readyStat);
 
     fireEvent.click(screen.getAllByRole("button", { name: "Add site" })[0]!);
     fireEvent.click(screen.getByRole("button", { name: "Type" }));
@@ -191,13 +228,20 @@ describe("Channels two-phase create", () => {
     fireEvent.change(screen.getByPlaceholderText("https://api.example.com"), {
       target: { value: "https://api.example.com" },
     });
-    const secretInput = document.querySelector('input[type="password"]') as HTMLInputElement;
+    const secretInput = screen.getByRole("textbox", { name: "Secret" });
     fireEvent.change(secretInput, { target: { value: "sk-test" } });
     fireEvent.click(screen.getByRole("button", { name: "Save & verify" }));
 
     await waitFor(() => expect(createConnection).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(refreshChannel).toHaveBeenCalledTimes(1));
     expect(await screen.findByText(/was saved, but model sync failed/i)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => {
+      const rows = Array.from(document.querySelectorAll(".channels-directory tbody tr"));
+      expect(rows[0]).toHaveTextContent("api.example.com");
+      expect(rows[1]).toHaveTextContent("existing-channel");
+      expect(rows[0]).toHaveClass("is-selected");
+    });
 
     fireEvent.click(screen.getByRole("button", { name: "Retry verify" }));
     await waitFor(() => expect(refreshChannel).toHaveBeenCalledTimes(2));
@@ -1732,7 +1776,11 @@ describe("Channels key-pool deep-link", () => {
           return jsonResponse({ channel_id: 21, models: ["gpt-key-only", "gemini-key-only"] });
         }
         if (path.startsWith("/admin/discovery/models")) {
-          if (withModelSync) return jsonResponse([{ model_name: "gpt-key-only" }]);
+          if (withModelSync)
+            return jsonResponse([
+              { id: 1, model_name: "gpt-key-only" },
+              ...(modelSyncCalls.length ? [{ id: 2, model_name: "gemini-key-only" }] : []),
+            ]);
           return jsonResponse([]);
         }
         return jsonResponse({ error: `unexpected ${method} ${path}` }, 500);
@@ -1740,6 +1788,86 @@ describe("Channels key-pool deep-link", () => {
     );
     return { credentialFetches, modelSyncCalls };
   }
+
+  it("opens model management from the row count and syncs just that site in place", async () => {
+    const { modelSyncCalls } = stubTwoSites(true);
+    renderChannelsAt("/");
+    fireEvent.click(await screen.findByRole("button", { name: /Manage models for WorkBuddy/ }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Manage models for WorkBuddy" });
+    const search = within(dialog).getByRole("searchbox");
+    fireEvent.change(search, { target: { value: "key-only" } });
+    expect(await within(dialog).findByText("gpt-key-only")).toBeInTheDocument();
+    expect(within(dialog).queryByText("gemini-key-only")).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Sync models" }));
+    expect(await within(dialog).findByText("gemini-key-only")).toBeInTheDocument();
+    expect(modelSyncCalls).toEqual(["/admin/discovery/channels/21/refresh"]);
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("refreshes only the clicked balance, including zero, and keeps it after a failed retry", async () => {
+    let finishProbe!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      finishProbe = resolve;
+    });
+    const probes: string[] = [];
+    const accounts = [
+      { ...overview(21, "WorkBuddy", 1), has_user_credential: true },
+      overview(22, "Other", 2),
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input).split("?")[0];
+        if (path === "/admin/channels/overview") return jsonResponse(accounts);
+        if (path === "/admin/channels/account/finance")
+          return jsonResponse({
+            items: [
+              {
+                channel_id: 21,
+                balance_known: true,
+                balance: 13225,
+                quota_used: 12424,
+                quota_per_unit: 100,
+                unit: { kind: "site_credit" },
+                observed_at: "2026-11-29T00:00:00Z",
+              },
+            ],
+          });
+        if (init?.method === "POST") {
+          probes.push(String(path));
+          if (probes.length === 1) return pending;
+          return jsonResponse({ error: "upstream_failure" }, 502);
+        }
+        return jsonResponse([]);
+      }),
+    );
+    renderChannels();
+    const button = await screen.findByRole("button", {
+      name: /Refresh balance for WorkBuddy.*132\.25/,
+    });
+    expect(screen.queryByRole("button", { name: /Refresh balance for Other/ })).toBeNull();
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toBeDisabled());
+    expect(button).toHaveTextContent("132.25");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    finishProbe(
+      jsonResponse({
+        channel_id: 21,
+        quota: 0,
+        used_quota: 25649,
+        checked_at: "2026-11-30T00:00:00Z",
+      }),
+    );
+    await within(button).findByText("0.00");
+    expect(button).toHaveTextContent("Used 256.49");
+    fireEvent.click(button);
+    await waitFor(() => expect(probes).toEqual(Array(2).fill("/admin/channels/21/account/probe")));
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(within(button).getByText("0.00")).toBeInTheDocument();
+  });
 
   // The log chain's key hop links to /channels?keys=<channel>, and that channel
   // owns the pool it names. The drawer used to render whatever pool the LIST

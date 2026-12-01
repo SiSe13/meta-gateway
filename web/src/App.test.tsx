@@ -132,6 +132,8 @@ function stubAdminFetch(
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).split("?")[0];
     const method = init?.method ?? "GET";
+    if (path === "/admin/plugins/jev-router/embed-token" && method === "POST")
+      return jsonResponse({ token: "mg-embed.fixture" });
     if (path === "/admin/setup/status")
       return jsonResponse({ required: overrides.setupRequired ?? false });
     // The public options document: the CSRF cookie the invitation and
@@ -166,6 +168,7 @@ function stubAdminFetch(
         ],
       );
     }
+    if (path === "/admin/channels/health-counts") return jsonResponse({ total: 0, healthy: 0 });
     if (path === "/admin/plugins/hooks") {
       return jsonResponse({ hooks: overrides.hooks ?? [] });
     }
@@ -781,8 +784,10 @@ describe("channel-first shell", () => {
     await waitFor(() =>
       expect(screen.getByTestId("location")).toHaveTextContent(/^\/plugins\/jev-router$/),
     );
-    expect(document.querySelector("iframe.plugin-host-frame")?.getAttribute("src")).toContain(
-      "/admin/plugins/jev-router/proxy/",
+    await waitFor(() =>
+      expect(document.querySelector("iframe.plugin-host-frame")?.getAttribute("src")).toBe(
+        "/admin/plugins/jev-router/proxy/?t=mg-embed.fixture",
+      ),
     );
   });
 });

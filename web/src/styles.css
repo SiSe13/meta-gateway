@@ -3178,6 +3178,26 @@ td.actions {
 .connection-subpanel {
   box-sizing: border-box;
 }
+.channels-secret-sync {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.channels-secret-sync > :first-child {
+  min-width: 0;
+  flex: 1;
+}
+.channels-secret-sync > button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  margin-top: 2px;
+}
+.channels-secret-input {
+  width: 100%;
+}
+.channels-secret-input textarea {
+  min-height: 84px;
+}
 .connection-manage-button {
   min-width: 104px;
   height: 36px;

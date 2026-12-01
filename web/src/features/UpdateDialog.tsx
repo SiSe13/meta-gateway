@@ -109,8 +109,11 @@ export function UpdateDialog({
     (!watch && !applyError && availability?.phase === "failed" && availability.error
       ? { target: availability.target ?? status.latest, reason: availability.error }
       : null);
+  // 兼容旧版服务端省略冠词的持久化失败文案。
   const previousUpdateFailure =
-    lastFailure?.reason === "the previous update failed; inspect the deployment logs";
+    /^(?:the )?previous update failed; inspect the deployment logs$/i.test(
+      lastFailure?.reason.trim() ?? "",
+    );
   // A failed handoff says why. "Permission denied" on the Docker socket is the
   // one that actually happens, and the raw message names neither the cause nor
   // the fix.

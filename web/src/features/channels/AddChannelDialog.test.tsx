@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider, translate } from "../../i18n";
 import { SessionProvider } from "../../session";
@@ -163,6 +163,62 @@ describe("AddChannelDialog endpoint preview", () => {
     expect(screen.getByRole("button", { name: "Channel group" })).toHaveTextContent("paid");
   });
 
+  it("moves channels from a selected group to Default when deleting it", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const raw = String(input);
+      const path = raw.split("?")[0] ?? "";
+      if (path === "/admin/channel-groups") {
+        return jsonResponse({ status: "deleted", group_name: "paid", channels_moved: 2 });
+      }
+      if (path === "/admin/sites") return jsonResponse([]);
+      if (path === "/admin/runtime-settings") {
+        return jsonResponse({ editable: { default_model_sync_mode: "manual" } });
+      }
+      if (path === "/admin/endpoint-preview") {
+        return jsonResponse({
+          base_url: "https://api.example.com",
+          protocol: "openai",
+          chat_url: "https://api.example.com/v1/chat/completions",
+        });
+      }
+      return jsonResponse({ error: `unexpected ${path} ${init?.method ?? "GET"}` }, 500);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderDialog({ existingGroups: ["paid"] });
+
+    fireEvent.click(screen.getByRole("button", { name: "Channel group" }));
+    fireEvent.click(await screen.findByRole("option", { name: "paid" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete “paid” group" }));
+
+    const confirmation = screen.getByRole("dialog", { name: "Delete channel group" });
+    expect(within(confirmation).getByText(/moves every channel in it to “Default”/)).toBeVisible();
+    fireEvent.click(within(confirmation).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/admin/channel-groups?name=paid",
+        expect.objectContaining({ method: "DELETE" }),
+      ),
+    );
+    expect(screen.getByRole("button", { name: "Channel group" })).toHaveTextContent("default");
+    expect(screen.queryByRole("button", { name: "Delete “paid” group" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the group when the delete confirmation is canceled", async () => {
+    stubPreview();
+    renderDialog({ existingGroups: ["paid"] });
+
+    fireEvent.click(screen.getByRole("button", { name: "Channel group" }));
+    fireEvent.click(await screen.findByRole("option", { name: "paid" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete “paid” group" }));
+
+    const confirmation = screen.getByRole("dialog", { name: "Delete channel group" });
+    fireEvent.click(within(confirmation).getByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByRole("dialog", { name: "Delete channel group" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Channel group" })).toHaveTextContent("paid");
+  });
+
   it("shows the default group in Chinese and submits its original identifier", async () => {
     localStorage.setItem("meta-gateway.locale", "zh-CN");
     stubPreview();
@@ -176,7 +232,7 @@ describe("AddChannelDialog endpoint preview", () => {
     fireEvent.change(screen.getByPlaceholderText("https://api.example.com"), {
       target: { value: "https://api.example.com" },
     });
-    fireEvent.change(document.querySelector('input[type="password"]')!, {
+    fireEvent.change(document.querySelector("textarea")!, {
       target: { value: "sk-test" },
     });
     fireEvent.click(
@@ -184,6 +240,23 @@ describe("AddChannelDialog endpoint preview", () => {
     );
     await waitFor(() => expect(onSave).toHaveBeenCalled());
     expect(onSave.mock.calls[0]?.[0].group_name).toBe("default");
+  });
+
+  it("groups and localizes the site type options in Chinese", async () => {
+    localStorage.setItem("meta-gateway.locale", "zh-CN");
+    stubPreview();
+    renderDialog();
+
+    fireEvent.click(screen.getByRole("button", { name: translate("zh-CN", "common.type") }));
+
+    const groupLabels = Array.from(
+      document.querySelectorAll(".searchable-select-group-label"),
+      (element) => element.textContent,
+    );
+    expect(groupLabels).toEqual(["核心协议", "国内模型服务", "国际模型服务", "中转站", "其他"]);
+    expect(await screen.findByRole("option", { name: "Anthropic（Claude 官方）" })).toBeVisible();
+    expect(screen.getByRole("option", { name: "DeepSeek" })).toBeVisible();
+    expect(screen.getByRole("option", { name: "自定义（端点映射）" })).toBeVisible();
   });
 
   it("lets the operator type a new channel group", async () => {
@@ -199,13 +272,69 @@ describe("AddChannelDialog endpoint preview", () => {
     fireEvent.change(screen.getByPlaceholderText("https://api.example.com"), {
       target: { value: "https://api.example.com" },
     });
-    fireEvent.change(document.querySelector('input[type="password"]')!, {
+    fireEvent.change(document.querySelector("textarea")!, {
       target: { value: "sk-test" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save & verify" }));
 
     await waitFor(() => expect(onSave).toHaveBeenCalled());
     expect(onSave.mock.calls[0]?.[0].group_name).toBe("internal-team");
+  });
+
+  it("saves multiple keys as a primary key and additional pool keys", async () => {
+    stubPreview();
+    const onSave = vi.fn();
+    renderDialog({ onSave });
+
+    fireEvent.change(screen.getByPlaceholderText("https://api.example.com"), {
+      target: { value: "https://api.example.com" },
+    });
+    fireEvent.change(document.querySelector("textarea")!, {
+      target: { value: "sk-primary\nsk-secondary\nsk-tertiary" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save and sync keys" }));
+
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0]?.[0].secret).toBe("sk-primary");
+    expect(onSave.mock.calls[0]?.[0].additionalSecrets).toEqual(["sk-secondary", "sk-tertiary"]);
+    expect(onSave.mock.calls[0]?.[1]).toEqual({ verify: false, syncKeys: true });
+  });
+
+  it("fetches models with every key and merges duplicate model names", async () => {
+    const previewSecrets: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const raw = String(input);
+        const path = raw.split("?")[0] ?? "";
+        if (path === "/admin/discovery/models-preview") {
+          const body = JSON.parse(String(init?.body)) as { secret: string };
+          previewSecrets.push(body.secret);
+          return jsonResponse({
+            adapter: "openai",
+            models: body.secret === "sk-one" ? ["shared", "model-one"] : ["shared", "model-two"],
+          });
+        }
+        if (path === "/admin/sites") return jsonResponse([]);
+        if (path === "/admin/runtime-settings") {
+          return jsonResponse({ editable: { default_model_sync_mode: "manual" } });
+        }
+        return jsonResponse({ error: `unexpected ${path}` }, 500);
+      }),
+    );
+    renderDialog();
+
+    fireEvent.change(screen.getByPlaceholderText("https://api.example.com"), {
+      target: { value: "https://api.example.com" },
+    });
+    fireEvent.change(document.querySelector("textarea")!, {
+      target: { value: "sk-one\nsk-two" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Fetch models" }));
+
+    expect(await screen.findByText("3 models upstream")).toBeVisible();
+    expect(previewSecrets).toEqual(["sk-one", "sk-two"]);
+    expect(screen.getAllByText("shared")).toHaveLength(1);
   });
 
   // The upstream can speak one of three wire shapes, and the dialog has to answer

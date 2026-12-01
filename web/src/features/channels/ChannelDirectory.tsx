@@ -9,7 +9,8 @@ import { EmptyHero } from "../../components/EmptyHero";
 import { EntityState } from "../../components/EntityState";
 import { ListShell } from "../../components/ListShell";
 import { PaginationBar } from "../../components/PaginationBar";
-import { Button, DataTable, InfoTip, Panel, CheckboxControl } from "../../components/ui";
+import { Button, DataTable, Panel, CheckboxControl } from "../../components/ui";
+import { ChannelBalanceCell } from "./ChannelBalanceCell";
 import { ChannelStatusBadges } from "./badges";
 import { Pin } from "lucide-react";
 import { SearchableSelect, type SelectOption } from "../../components/SearchableSelect";
@@ -139,6 +140,7 @@ export type ChannelDirectoryProps = {
   toggleCheckin: (input: { credentialId: number; enabled: boolean }) => void;
   /* Row interaction. */
   openAdd: () => void;
+  onManageModels: (channel: ChannelOverview["channel"]) => void;
   selectRow: (id: number) => void;
   setInspectorOpen: (open: boolean) => void;
   setContextMenu: (value: { channelId: number; top: number; left: number } | null) => void;
@@ -197,15 +199,6 @@ export function ChannelDirectory(props: ChannelDirectoryProps) {
   const financeByChannel = new Map<number, FinanceItem>(
     (finance.data?.items ?? []).map((item) => [item.channel_id, item]),
   );
-  const formatUpstreamQuota = (value: number, item: FinanceItem) => {
-    const amount = item.quota_per_unit > 0 ? value / item.quota_per_unit : value;
-    const formatted = amount.toLocaleString(undefined, {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
-    if (!item.unit) return t("billing.quotaPoints", { value: formatted });
-    return item.unit.kind === "iso" ? `${formatted} ${item.unit.code}` : formatted;
-  };
   const {
     t,
     query,
@@ -240,6 +233,7 @@ export function ChannelDirectory(props: ChannelDirectoryProps) {
     setCheckin,
     toggleCheckin,
     openAdd,
+    onManageModels,
     selectRow,
     setInspectorOpen,
     setContextMenu,
@@ -527,17 +521,24 @@ export function ChannelDirectory(props: ChannelDirectoryProps) {
                         ) : null}
                       </div>
                     </td>
-                    <td
-                      className="channel-model-counts"
-                      title={`${t("channels.modelsTotalHint")} · ${t("channels.modelsAdoptedHint")}`}
-                    >
-                      <span className="channel-model-count-pair">
+                    <td className="channel-model-counts">
+                      <Button
+                        variant="quiet"
+                        className="channel-model-count-pair"
+                        icon={<Boxes size={14} aria-hidden="true" />}
+                        aria-haspopup="dialog"
+                        title={t("channels.manageSiteModels", { name: ch.name })}
+                        onClick={() => onManageModels(ch)}
+                      >
+                        <span className="sr-only">
+                          {t("channels.manageSiteModels", { name: ch.name })}:{" "}
+                        </span>
                         <strong>
                           {overview.last_checked_at ? overview.discovered_model_count : "—"}
                         </strong>
                         <span className="muted">/</span>
                         <strong>{overview.model_count}</strong>
-                      </span>
+                      </Button>
                     </td>
                     <td className="channel-latency-cell">
                       {overview.last_checked_at
@@ -545,20 +546,7 @@ export function ChannelDirectory(props: ChannelDirectoryProps) {
                         : "—"}
                     </td>
                     <td className="channel-finance-cell channel-finance-data-cell">
-                      {financeItem?.balance_known ? (
-                        <div className="channel-finance-values">
-                          <strong>{formatUpstreamQuota(financeItem.balance, financeItem)}</strong>
-                          <span>
-                            {t("channels.used")}:{" "}
-                            {formatUpstreamQuota(financeItem.quota_used ?? 0, financeItem)}
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="channel-finance-unavailable">
-                          <span>{t("channels.balanceUnavailable")}</span>
-                          <InfoTip label={t("channels.balanceUnavailableHint")} />
-                        </span>
-                      )}
+                      <ChannelBalanceCell overview={overview} snapshot={financeItem} />
                     </td>
                     <td
                       className="channel-checkin-cell"

@@ -1067,7 +1067,8 @@ export function KeysView({
                       ) : null}
                       {caps.concurrency ? (
                         <td className="key-current-concurrent">
-                          {currentConcurrencyByKey.get(k.id) ?? k.current_concurrent ?? 0}
+                          {currentConcurrencyByKey.get(k.id) ??
+                            (keyActivity.data ? 0 : (k.current_concurrent ?? 0))}
                         </td>
                       ) : null}
                       <td>

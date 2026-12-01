@@ -456,21 +456,37 @@ export const api = (client: ApiClient) => ({
   ) => client.put<ExternalCheckin>(`/admin/checkin/external/${siteId}`, body),
   deleteExternalCheckin: (siteId: number) => client.delete(`/admin/checkin/external/${siteId}`),
   channels: (signal?: AbortSignal) => client.getList<Channel>("/admin/channels", signal),
-  createConnection: (body: {
-    name?: string;
-    base_url: string;
-    secret: string;
-    type_hint?: string;
-    platform?: string;
-    status?: string;
-    models_csv?: string;
-    group_name?: string;
-    /** Omit to inherit runtime_settings.default_model_sync_mode. */
-    model_sync_mode?: "auto" | "manual";
-  }) => client.post<ConnectionCreateResponse>("/admin/connections", body),
+  createConnection: (
+    body: Pick<
+      Partial<Channel>,
+      | "priority"
+      | "weight"
+      | "max_reasoning_effort"
+      | "max_concurrent"
+      | "non_stream_timeout_seconds"
+      | "stream_policy"
+      | "proxy_url"
+      | "call_policy"
+    > & {
+      name?: string;
+      base_url: string;
+      secret: string;
+      type_hint?: string;
+      platform?: string;
+      status?: string;
+      models_csv?: string;
+      group_name?: string;
+      /** Omit to inherit runtime_settings.default_model_sync_mode. */
+      model_sync_mode?: "auto" | "manual";
+    },
+  ) => client.post<ConnectionCreateResponse>("/admin/connections", body),
   channelOverviews: (signal?: AbortSignal) =>
     client.getList<ChannelOverview>("/admin/channels/overview", signal),
+  channelHealthCounts: (signal?: AbortSignal) =>
+    client.get<{ total: number; healthy: number }>("/admin/channels/health-counts", signal),
   createChannel: (body: Partial<Channel>) => client.post<Channel>("/admin/channels", body),
+  deleteChannelGroup: (name: string) =>
+    client.delete(`/admin/channel-groups?name=${encodeURIComponent(name)}`),
   updateChannel: (id: number, body: Partial<Channel>) =>
     client.put<Channel>(`/admin/channels/${id}`, body),
   deleteChannel: (id: number) => client.delete(`/admin/channels/${id}`),
@@ -542,7 +558,7 @@ export const api = (client: ApiClient) => ({
   sticky: (signal?: AbortSignal) => client.get<StickySnapshot>("/admin/sticky", signal),
   keys: (signal?: AbortSignal) => client.getList<DownstreamKey>("/admin/downstream-keys", signal),
   keyActivity: (signal?: AbortSignal) =>
-    client.getList<DownstreamKeyActivity>("/admin/downstream-keys/activity", signal),
+    client.getList<DownstreamKeyActivity>("/admin/downstream-keys/activity?active=1", signal),
   createKey: (body: KeyCreateInput) =>
     client.post<CreatedDownstreamKey>("/admin/downstream-keys", body),
   updateKey: (id: number, body: KeyUpdateInput) =>

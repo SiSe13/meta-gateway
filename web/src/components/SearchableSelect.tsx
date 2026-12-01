@@ -2,6 +2,7 @@ import { Check, ChevronDown, Search } from "lucide-react";
 import {
   useEffect,
   useId,
+  useCallback,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -17,6 +18,7 @@ import { focusAfterPopover } from "./overlayFocus";
 export type SelectOption = {
   value: string;
   label: string;
+  labelKey?: string;
   group?: string;
 };
 
@@ -243,7 +245,11 @@ export function SearchableSelect({
     if (customMode) setOpen(false);
   }, [customMode]);
 
-  const selectedLabel = options.find((option) => option.value === value)?.label;
+  const optionLabel = useCallback(
+    (option: SelectOption) => (option.labelKey ? t(option.labelKey) : option.label),
+    [t],
+  );
+  const selectedOption = options.find((option) => option.value === value);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -251,10 +257,12 @@ export function SearchableSelect({
       if (option.value === "__custom__") return false;
       if (!needle) return true;
       return (
-        option.label.toLowerCase().includes(needle) || option.value.toLowerCase().includes(needle)
+        optionLabel(option).toLowerCase().includes(needle) ||
+        option.label.toLowerCase().includes(needle) ||
+        option.value.toLowerCase().includes(needle)
       );
     });
-  }, [options, query]);
+  }, [optionLabel, options, query]);
 
   const byGroup = useMemo(() => {
     const order = groups ?? [];
@@ -302,7 +310,7 @@ export function SearchableSelect({
     ? // The marker itself is not a name: showing it here printed
       // "__custom__" in the trigger whenever custom entry was left untyped.
       (value === "__custom__" ? "" : value) || customValue || placeholder || ""
-    : selectedLabel || placeholder || value;
+    : (selectedOption ? optionLabel(selectedOption) : undefined) || placeholder || value;
 
   return (
     <div className={["searchable-select", className].filter(Boolean).join(" ")} ref={rootRef}>
@@ -408,7 +416,11 @@ export function SearchableSelect({
                   // typed. Committing the first row blindly silently substituted a
                   // prefix match for the typed name ("gpt-4" became "gpt-4o-mini").
                   const match =
-                    filtered.find((option) => option.label.toLowerCase() === needle) ??
+                    filtered.find(
+                      (option) =>
+                        optionLabel(option).toLowerCase() === needle ||
+                        option.label.toLowerCase() === needle,
+                    ) ??
                     filtered.find((option) => option.value.toLowerCase() === needle) ??
                     (filtered.length === 1 ? filtered[0] : undefined);
                   if (match) commit(match.value);
@@ -446,7 +458,11 @@ export function SearchableSelect({
                 {byGroup.map(({ key, options: groupOptions }) => (
                   <div key={key} className="searchable-select-group">
                     {key !== "*" && byGroup.length > 1 ? (
-                      <div className="searchable-select-group-label">{key}</div>
+                      <div className="searchable-select-group-label">
+                        {t(`select.group.${key}`) === `select.group.${key}`
+                          ? key
+                          : t(`select.group.${key}`)}
+                      </div>
                     ) : null}
                     {groupOptions.map((option) => (
                       <HeroButton
@@ -465,7 +481,7 @@ export function SearchableSelect({
                           commit(option.value);
                         }}
                       >
-                        <span className="truncate">{option.label}</span>
+                        <span className="truncate">{optionLabel(option)}</span>
                         {option.value === value ? <Check size={14} /> : null}
                       </HeroButton>
                     ))}

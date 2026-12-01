@@ -71,12 +71,14 @@ it("reports a failure instead of framing an unauthenticated page", async () => {
   expect(frame()).toBeNull();
 });
 
-it("uses the token it already holds and asks for nothing", () => {
+it("keeps an existing administrator bearer out of the iframe URL", async () => {
   session.client.getToken = () => "mg-sess.existing";
+  session.client.request.mockResolvedValue({ token: "mg-embed.scoped" });
   renderHost();
 
-  expect(frame()?.getAttribute("src")).toBe(
-    "/admin/plugins/opencode-host/proxy/?t=mg-sess.existing",
+  await waitFor(() =>
+    expect(frame()?.getAttribute("src")).toBe(
+      "/admin/plugins/opencode-host/proxy/?t=mg-embed.scoped",
+    ),
   );
-  expect(session.client.request).not.toHaveBeenCalled();
 });

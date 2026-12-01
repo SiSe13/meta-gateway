@@ -171,6 +171,7 @@ export function CommandPalette({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
       if (e.key === "Escape") {
         e.preventDefault();
         onClose();
@@ -202,11 +203,9 @@ export function CommandPalette({
   if (!open) return null;
 
   // Group commands for display while retaining the flat index for keyboard.
-  let flatIndex = -1;
   const rows: ReactNode[] = [];
   let lastGroup = "";
-  for (const command of commands) {
-    flatIndex += 1;
+  for (const [flatIndex, command] of commands.entries()) {
     if (command.group !== lastGroup) {
       lastGroup = command.group;
       rows.push(

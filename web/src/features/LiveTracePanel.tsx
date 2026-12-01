@@ -55,6 +55,18 @@ function isSettled(frame: LiveTraceRequest) {
   return frame.status !== "running";
 }
 
+// 同一批内最后一帧覆盖旧状态；按完成时间截取历史，运行中的请求始终保留。
+export function mergeLiveFrames(current: LiveTraceRequest[], incoming: LiveTraceRequest[]) {
+  const byId = new Map(current.map((frame) => [frame.request_id, frame]));
+  for (const frame of incoming) byId.set(frame.request_id, frame);
+  const updatedAt = (frame: LiveTraceRequest) =>
+    Date.parse(frame.started_at) + (isSettled(frame) ? frame.duration_ms : 0);
+  let settled = 0;
+  return [...byId.values()]
+    .sort((a, b) => updatedAt(b) - updatedAt(a))
+    .filter((frame) => !isSettled(frame) || ++settled <= RETAIN_SETTLED);
+}
+
 function formatBytes(n: number): string {
   if (n >= 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
   if (n >= 1024) return `${(n / 1024).toFixed(1)} KB`;
@@ -247,8 +259,6 @@ export function LiveTracePanel() {
   // One-second heartbeat so running rows tick without waiting for backend
   // frames (durations are recomputed from started_at on each render).
   const [, tick] = useReducer((n: number) => n + 1, 0);
-  const pausedRef = useRef(false);
-  const pausedBuffer = useRef<LiveTraceRequest[]>([]);
   const channelNames = useRef<Map<number, string>>(new Map());
 
   // Channel name resolution: keep a lightweight map for nicer labels.
@@ -269,26 +279,18 @@ export function LiveTracePanel() {
 
   const runningCount = frames.filter((f) => f.status === "running").length;
   useEffect(() => {
-    if (runningCount === 0) return;
+    if (paused || runningCount === 0) return;
     const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
-  }, [runningCount]);
+  }, [runningCount, paused]);
 
   const togglePaused = () => {
-    const next = !pausedRef.current;
-    pausedRef.current = next;
-    setPaused(next);
-    if (!next) {
-      // Resume: fold everything that arrived while frozen into the view.
-      const buffered = pausedBuffer.current;
-      pausedBuffer.current = [];
-      if (buffered.length > 0) mergeFrames(buffered);
-    }
+    setPaused((value) => !value);
   };
 
   // SSE lifecycle: connect → read frames → merge; backoff reconnect on drop.
   useEffect(() => {
-    if (!client) return;
+    if (!client || paused) return;
     let disposed = false;
     let backoff = BASE_BACKOFF_MS;
     let retryTimer = 0;
@@ -299,6 +301,9 @@ export function LiveTracePanel() {
       try {
         setConn((c) => (c === "live" ? "reconnecting" : c));
         const res = await client.openLiveTrace(abort.signal);
+        if (disposed) return;
+        // 每次订阅都重放服务端快照，清掉断线期间已离开保留窗口的请求。
+        setFrames([]);
         const decoder = new TextDecoder();
         let buffer = "";
         setConn("live");
@@ -319,7 +324,7 @@ export function LiveTracePanel() {
             if (chunks.length === 0) continue;
             const parsed = parseLiveFrames(chunks.join("\n\n"));
             if (parsed.length === 0) continue;
-            mergeFrames(parsed);
+            setFrames((current) => mergeLiveFrames(current, parsed));
           }
         } finally {
           reader.releaseLock();
@@ -351,47 +356,7 @@ export function LiveTracePanel() {
       window.clearTimeout(retryTimer);
       abort?.abort();
     };
-  }, [client]);
-
-  const mergeFrames = (incoming: LiveTraceRequest[]) => {
-    if (pausedRef.current) {
-      // Inspection mode: hold frames, fold them in on resume.
-      pausedBuffer.current.push(...incoming);
-      return;
-    }
-    setFrames((current) => {
-      const byId = new Map<string, LiveTraceRequest>();
-      // Newest snapshot frames come first from the backend; preserve the
-      // order of first appearance so newest stay on top.
-      const order: string[] = [];
-      const settledCount = current.filter(isSettled).length;
-      let settledToDrop = settledCount + incoming.filter(isSettled).length - RETAIN_SETTLED;
-      for (const frame of incoming) {
-        if (!byId.has(frame.request_id)) {
-          order.push(frame.request_id);
-          byId.set(frame.request_id, frame);
-        }
-      }
-      for (const frame of current) {
-        if (!byId.has(frame.request_id)) {
-          order.push(frame.request_id);
-          byId.set(frame.request_id, frame);
-        }
-      }
-      // Drop oldest settled frames beyond the cap, starting from the tail
-      // (oldest first? — order is newest first, so drop from the end).
-      const visible: LiveTraceRequest[] = [];
-      for (const id of order) {
-        const frame = byId.get(id)!;
-        if (isSettled(frame) && settledToDrop > 0) {
-          settledToDrop -= 1;
-          continue;
-        }
-        visible.push(frame);
-      }
-      return visible;
-    });
-  };
+  }, [client, paused]);
 
   const interrupt = (requestId: string) => {
     if (!client) return;

@@ -6,32 +6,24 @@ import { setPluginNavHidden, useHiddenPlugins } from "../lib/pluginNav";
 import { useI18n } from "../i18n";
 import { useSession } from "../session";
 
-/**
- * PluginHost embeds a registered sidecar plugin's page in an iframe inside
- * the gateway shell — the sidebar stays visible so the plugin is a first-class
- * nav destination (like check-in / exchange), and the iframe fills the whole
- * content area. The iframe points at the admin proxy endpoint with a session
- * token as ?t= — the backend accepts it as the Authorization equivalent so a
- * plain iframe (which cannot send headers) authenticates.
- *
- * A cookie-session console (team mode) holds no token at all, so it asks for a
- * short-lived one first: requesting the page without it was answered with
- * {"error":"unauthorized"} no matter how often the operator signed in.
- */
 export function PluginHost() {
   const { id } = useParams<{ id: string }>();
+  return id ? <PluginPage key={id} id={id} /> : null;
+}
+
+// 切换插件时重新申请专属票据，避免在新 iframe 中复用旧地址。
+function PluginPage({ id }: { id: string }) {
   const { t } = useI18n();
   const { client } = useSession();
   const [error, setError] = useState(false);
-  const bearer = client?.getToken() ?? "";
-  const [embedToken, setEmbedToken] = useState(bearer);
+  const [embedToken, setEmbedToken] = useState("");
   const modules = useModules();
   const hiddenPlugins = useHiddenPlugins();
   const pluginName = modules.modules.find((item) => item.id === id)?.name ?? id;
   const navHidden = id ? hiddenPlugins.has(id) : false;
 
   useEffect(() => {
-    if (!id || !client || bearer) return;
+    if (!client) return;
     let live = true;
     client
       .request<{ token: string }>(`/admin/plugins/${encodeURIComponent(id)}/embed-token`, {
@@ -46,9 +38,8 @@ export function PluginHost() {
     return () => {
       live = false;
     };
-  }, [id, client, bearer]);
+  }, [id, client]);
 
-  if (!id) return null;
   const src = embedToken
     ? `/admin/plugins/${encodeURIComponent(id)}/proxy/?t=${encodeURIComponent(embedToken)}`
     : "";
