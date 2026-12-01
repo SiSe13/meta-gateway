@@ -15,15 +15,15 @@ func handleRobots(w http.ResponseWriter, request *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=3600")
 	if request.Method != http.MethodHead {
-		_, _ = w.Write([]byte("User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /auth\nDisallow: /me\nDisallow: /v1\nSitemap: https://balbo.cn/sitemap.xml\n"))
+		_, _ = w.Write([]byte("User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /auth\nDisallow: /me\nDisallow: /v1\nSitemap: https://ai.balbo.cn/sitemap.xml\n"))
 	}
 }
 
-// handleSitemap 返回空站点地图，因为当前没有公开收录页面。
+// handleSitemap 返回公开落地页的站点地图。
 func handleSitemap(w http.ResponseWriter, request *http.Request) {
 	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=3600")
 	if request.Method != http.MethodHead {
-		_, _ = w.Write([]byte("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"></urlset>\n"))
+		_, _ = w.Write([]byte("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>https://ai.balbo.cn/</loc></url></urlset>\n"))
 	}
 }

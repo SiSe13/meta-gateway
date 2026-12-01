@@ -49,7 +49,7 @@ func TestConsoleEntry(t *testing.T) {
 
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/robots.txt", nil))
-	for _, want := range []string{"Disallow: /admin\n", "Disallow: /v1\n", "Sitemap: https://balbo.cn/sitemap.xml\n"} {
+	for _, want := range []string{"Disallow: /admin\n", "Disallow: /v1\n", "Sitemap: https://ai.balbo.cn/sitemap.xml\n"} {
 		if !strings.Contains(response.Body.String(), want) {
 			t.Errorf("robots.txt missing %q", want)
 		}
@@ -64,7 +64,7 @@ func TestConsoleEntry(t *testing.T) {
 	if err := xml.Unmarshal(response.Body.Bytes(), &sitemap); err != nil {
 		t.Fatal(err)
 	}
-	if len(sitemap.URLs) != 0 {
-		t.Fatalf("sitemap should not list the console: %+v", sitemap.URLs)
+	if len(sitemap.URLs) != 1 || sitemap.URLs[0] != "https://ai.balbo.cn/" {
+		t.Fatalf("sitemap URLs = %+v, want only the public landing page", sitemap.URLs)
 	}
 }
