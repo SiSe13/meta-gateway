@@ -4,6 +4,24 @@ All notable changes to Meta Gateway are documented here. Versions follow
 [SemVer](https://semver.org/); each entry lands together with its git tag and
 Docker image (`sise13/meta-gateway:<version>`).
 
+## [v1.2.0] - 2026-12-01
+
+### Added
+
+- **扩展控制台管理能力。** 改进渠道管理、运行时代理与控制台鉴权，并补充站点管理、余额刷新和请求追踪。
+
+### Fixed
+
+- **修复 Responses 工具调用续接与压缩会话兼容。** 对 Codex 自动附带且缺少 `call_id` 的已知独立上下文作安全规范化，避免 HTTP Responses 请求持续被上游拒绝；收紧工具请求重试，并修正 Responses 转换、流式结束状态与转发超时处理。
+- **修复 Anthropic 协议转换边界。** 补全图片内容和并行工具调用参数转换，并让流内上游错误与 Responses 不完整状态正确传递。
+- **修复签到与额度数据。** 处理签到挑战和奖励单位问题；工厂重置时同时清零团队账户的已用金额。
+- **改进审计关联。** 请求 ID 由服务端生成，避免客户端重复提交同一 ID 导致审计记录关联混淆。
+- 修正控制台交互与计价展示，并明确 Compose 部署目录和更新侧车的权限边界。
+
+### Tests
+
+- 增加 Responses 自动上下文、协议转换、审计请求 ID 和团队金额用量重置的回归覆盖。
+
 ## [v1.1.1] - 2026-11-30
 
 ### Fixed
