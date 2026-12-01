@@ -552,22 +552,22 @@ func (s *Service) GetPricing(ctx context.Context, channelID int64) ([]adapters.M
 // the upstream did not report a quota — a missing balance must never be
 // presented as a zero one.
 type FinanceItem struct {
-	ChannelID     int64                                `json:"channel_id"`
-	AccountID     int64                                `json:"account_id,omitempty"`
-	SiteID        int64                                `json:"site_id,omitempty"`
-	UpstreamGroup string                               `json:"upstream_group,omitempty"`
-	Balance       int64                                `json:"balance"`
-	BalanceKnown  bool                                 `json:"balance_known"`
-	BalanceStatus string                               `json:"balance_status"`
-	QuotaTotal    int64                                `json:"quota_total,omitempty"`
-	QuotaUsed     int64                                `json:"quota_used,omitempty"`
+	ChannelID          int64                                `json:"channel_id"`
+	AccountID          int64                                `json:"account_id,omitempty"`
+	SiteID             int64                                `json:"site_id,omitempty"`
+	UpstreamGroup      string                               `json:"upstream_group,omitempty"`
+	Balance            int64                                `json:"balance"`
+	BalanceKnown       bool                                 `json:"balance_known"`
+	BalanceStatus      string                               `json:"balance_status"`
+	QuotaTotal         int64                                `json:"quota_total,omitempty"`
+	QuotaUsed          int64                                `json:"quota_used,omitempty"`
 	QuotaPerUnit       int64                                `json:"quota_per_unit"`
 	QuotaPerUnitSource string                               `json:"quota_per_unit_source,omitempty"`
-	Unit          domain.QuoteUnit                     `json:"unit"`
-	ObservedAt    string                               `json:"observed_at,omitempty"`
-	RefreshError  string                               `json:"refresh_error,omitempty"`
-	Prices        map[string]adapters.ModelPrice       `json:"prices"`
-	Quotes        map[string]domain.PriceQuoteSnapshot `json:"quotes,omitempty"`
+	Unit               domain.QuoteUnit                     `json:"unit"`
+	ObservedAt         string                               `json:"observed_at,omitempty"`
+	RefreshError       string                               `json:"refresh_error,omitempty"`
+	Prices             map[string]adapters.ModelPrice       `json:"prices"`
+	Quotes             map[string]domain.PriceQuoteSnapshot `json:"quotes,omitempty"`
 }
 
 // FinanceSnapshot is the console's finance read model: the last known
@@ -617,20 +617,20 @@ type financeTarget struct {
 // financeFacts are the probed values shared by every channel in one dedupe
 // group (same credential, site, base URL and upstream group).
 type financeFacts struct {
-	failed        bool
-	refreshError  string
-	pricingFailed bool
-	balanceKnown  bool
-	balanceStatus string
-	balance       int64
-	quotaTotal    int64
-	quotaUsed     int64
+	failed             bool
+	refreshError       string
+	pricingFailed      bool
+	balanceKnown       bool
+	balanceStatus      string
+	balance            int64
+	quotaTotal         int64
+	quotaUsed          int64
 	quotaPerUnit       int64
 	quotaPerUnitSource string
-	unit          domain.QuoteUnit
-	prices        map[string]adapters.ModelPrice
-	quotes        map[string]domain.PriceQuoteSnapshot
-	observedAt    time.Time
+	unit               domain.QuoteUnit
+	prices             map[string]adapters.ModelPrice
+	quotes             map[string]domain.PriceQuoteSnapshot
+	observedAt         time.Time
 }
 
 // FinanceSnapshot returns the console's finance view from the last
@@ -968,22 +968,22 @@ func (s *Service) probeFinanceGroup(ctx context.Context, resolved *resolvedTarge
 // instead of reporting a false zero.
 func (s *Service) financeItemForChannel(channelID int64, key financeGroupKey, facts financeFacts) FinanceItem {
 	item := FinanceItem{
-		ChannelID:     channelID,
-		AccountID:     key.credentialID,
-		SiteID:        key.siteID,
-		UpstreamGroup: key.group,
-		Balance:       facts.balance,
-		BalanceKnown:  facts.balanceKnown,
-		BalanceStatus: facts.balanceStatus,
-		QuotaTotal:    facts.quotaTotal,
-		QuotaUsed:     facts.quotaUsed,
+		ChannelID:          channelID,
+		AccountID:          key.credentialID,
+		SiteID:             key.siteID,
+		UpstreamGroup:      key.group,
+		Balance:            facts.balance,
+		BalanceKnown:       facts.balanceKnown,
+		BalanceStatus:      facts.balanceStatus,
+		QuotaTotal:         facts.quotaTotal,
+		QuotaUsed:          facts.quotaUsed,
 		QuotaPerUnit:       facts.quotaPerUnit,
 		QuotaPerUnitSource: facts.quotaPerUnitSource,
-		Unit:          facts.unit,
-		ObservedAt:    facts.observedAt.UTC().Format(time.RFC3339Nano),
-		RefreshError:  facts.refreshError,
-		Prices:        facts.prices,
-		Quotes:        facts.quotes,
+		Unit:               facts.unit,
+		ObservedAt:         facts.observedAt.UTC().Format(time.RFC3339Nano),
+		RefreshError:       facts.refreshError,
+		Prices:             facts.prices,
+		Quotes:             facts.quotes,
 	}
 	if facts.pricingFailed {
 		if prev, ok := s.previousItem(channelID); ok && prev.AccountID == key.credentialID && prev.SiteID == key.siteID && prev.UpstreamGroup == key.group {

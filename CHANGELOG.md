@@ -4,6 +4,29 @@ All notable changes to Meta Gateway are documented here. Versions follow
 [SemVer](https://semver.org/); each entry lands together with its git tag and
 Docker image (`sise13/meta-gateway:<version>`).
 
+## [v1.2.1] - 2026-12-01
+
+本版本包含原计划在 v1.2.0 发布、但因 CI 格式检查未通过而未能发布的全部内容，并补上格式修复。
+
+### Added
+
+- **扩展控制台管理能力。** 改进渠道管理、运行时代理与控制台鉴权，并补充站点管理、余额刷新和请求追踪。
+
+### Fixed
+
+- **修复 Responses 工具调用续接与压缩会话兼容。** 对 Codex 自动附带且缺少 `call_id` 的已知独立上下文作安全规范化，避免 HTTP Responses 请求持续被上游拒绝；收紧工具请求重试，并修正 Responses 转换、流式结束状态与转发超时处理。
+- **修复 Anthropic 协议转换边界。** 补全图片内容和并行工具调用参数转换，并让流内上游错误与 Responses 不完整状态正确传递。
+- **修复签到与额度数据。** 处理签到挑战和奖励单位问题；工厂重置时同时清零团队账户的已用金额。
+- **改进审计关联。** 请求 ID 由服务端生成，避免客户端重复提交同一 ID 导致审计记录关联混淆。
+- 修正控制台交互与计价展示，并明确 Compose 部署目录和更新侧车的权限边界。
+- **修复公开落地页的规范链接与站点地图。** 统一使用 `https://ai.balbo.cn/`，并在站点地图中列出公开首页。
+- **修复 Go 格式检查。** 按 CI 使用的 Go 1.26.4 对齐财务快照结构体字段，避免格式检查阻断发布。
+
+### Tests
+
+- 增加 Responses 自动上下文、协议转换、审计请求 ID 和团队金额用量重置的回归覆盖。
+- 更新落地页 robots.txt 与 sitemap 的域名及首页断言。
+
 ## [v1.2.0] - 2026-12-01
 
 ### Added
