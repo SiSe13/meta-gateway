@@ -65,7 +65,7 @@ func (db *DB) FactoryReset() (map[string]int64, error) {
 	if _, err := tx.Exec(`UPDATE team_policies SET members_json='[]',models_json='[]',all_models=0;
 		DELETE FROM team_sessions;
 		UPDATE team_invites SET revoked=1;
-		UPDATE team_users SET quota_used_tokens=0`); err != nil {
+		UPDATE team_users SET quota_used_tokens=0,quota_used_cost=0`); err != nil {
 		return nil, fmt.Errorf("factory reset team authorization: %w", err)
 	}
 	// Reset AUTOINCREMENT counters so fresh ids start at 1.
