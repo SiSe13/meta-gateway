@@ -574,7 +574,7 @@ describe("Keys page", () => {
     expect(screen.queryByText("Tenant group")).not.toBeInTheDocument();
   });
 
-  it("shows a member's tokens in the management table with one-click copy", async () => {
+  it("shows compact token usage in the management table with one-click copy", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -588,12 +588,12 @@ describe("Keys page", () => {
           id: 7,
           name: "cursor",
           enabled: true,
-          quota_used_tokens: 2500,
+          quota_used_tokens: 90_921_028,
           quota_total_tokens: 0,
           cost: 1.25,
-          today_tokens: 2500,
+          today_tokens: 17_017_116,
           today_cost: 1.25,
-          last_30_days_tokens: 2500,
+          last_30_days_tokens: 90_659_642,
           last_30_days_cost: 1.25,
           current_concurrent: 3,
           authorization_groups: ["Standard", "Research"],
@@ -610,7 +610,8 @@ describe("Keys page", () => {
         ["deepseek-v4.1-flash", "glm-5.3", "glm-5.3-flash", "kimi-k3", "minimax-m3"].map(
           (model_name) => ({ model_name }),
         ),
-      usageSummary: async () => ({ request_count: 0, total_tokens: 0, total_cost: 0 }) as never,
+      usageSummary: async () =>
+        ({ request_count: 0, total_tokens: 90_921_028, total_cost: 0 }) as never,
       routeOverviews: async () => [],
       routeGroups: async () => ({ groups: [] }),
       modelMetadata: async () => ({ items: [] }),
@@ -644,6 +645,10 @@ describe("Keys page", () => {
     expect(screen.getByText("Can call 4 models")).toBeInTheDocument();
     expect(screen.getByText("3", { selector: ".key-current-concurrent" })).toBeInTheDocument();
     expect(screen.getByText("mg-••••••••")).toBeInTheDocument();
+    expect(screen.getByText("90.9M")).toBeInTheDocument();
+    const keyRow = screen.getByRole("row", { name: /cursor/ });
+    expect(keyRow).toHaveTextContent("17.0M Token");
+    expect(keyRow).toHaveTextContent("90.7M Token");
 
     fireEvent.click(screen.getByRole("button", { name: "Copy token" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("sk-member-secret"));

@@ -54,7 +54,12 @@ import { useOperatingMode } from "../hooks/useOperatingMode";
 import { memberKeysSource } from "../member/MemberKeysSource";
 import { parseQuotaInput } from "./keys/quotaInput";
 import { mappingRealName } from "../lib/alias";
-import { formatCost as formatLedgerCost, formatGroupName, useCurrency } from "../lib/format";
+import {
+  formatCost as formatLedgerCost,
+  formatGroupName,
+  formatTokens,
+  useCurrency,
+} from "../lib/format";
 import {
   ADMIN_KEY_CAPS,
   MEMBER_KEY_CAPS,
@@ -831,7 +836,7 @@ export function KeysView({
               value:
                 query.isPending || usage.isPending || usage.isError
                   ? "—"
-                  : formatNumber(usage.data?.total_tokens ?? totalUsed),
+                  : formatTokens(usage.data?.total_tokens ?? totalUsed),
               tone: "info",
             },
             {
@@ -1032,12 +1037,12 @@ export function KeysView({
                           <div className="key-usage-cell">
                             <span>
                               <strong>{t("keys.todayUsage")}</strong>
-                              {formatCost(k.today_cost)} · {formatNumber(k.today_tokens)} Token
+                              {formatCost(k.today_cost)} · {formatTokens(k.today_tokens ?? 0)} Token
                             </span>
                             <span>
                               <strong>{t("keys.last30DaysUsage")}</strong>
                               {formatCost(k.last_30_days_cost)} ·{" "}
-                              {formatNumber(k.last_30_days_tokens)} Token
+                              {formatTokens(k.last_30_days_tokens ?? 0)} Token
                             </span>
                           </div>
                         </td>
