@@ -705,6 +705,13 @@ export function DashboardView({
               <ul className="cockpit-log-list">
                 {recentLogs.map((log: ProxyLog) => {
                   const tone = statusTone(log.status);
+                  const routeName = log.route_pattern?.trim();
+                  const routeLabel =
+                    routeName && routeName !== log.model
+                      ? ` · ${routeName}`
+                      : log.route_id && !routeName
+                        ? ` #${log.route_id}`
+                        : "";
                   return (
                     <li key={log.id} className="cockpit-log-item">
                       <span className={`cockpit-log-status is-${tone}`} aria-hidden="true" />
@@ -714,7 +721,7 @@ export function DashboardView({
                           to={`/models?model=${encodeURIComponent(log.model)}`}
                         >
                           {log.model}
-                          {log.route_id ? ` #${log.route_id}` : ""}
+                          {routeLabel}
                         </Link>
                       ) : (
                         // The route id is the gateway's internal handle for a

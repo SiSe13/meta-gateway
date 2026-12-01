@@ -1377,21 +1377,34 @@
 }
 .plugin-nav-switch:hover { color: var(--ink); }
 
-/* One-click update dialog (opened from the top-bar version pill).
-   The notes are the release body verbatim — a pre block because it is
-   upstream-authored markdown, and pretending we re-typeset it reliably would
-   mean shipping a markdown renderer for one dialog. */
-.update-dialog-body { display: flex; flex-direction: column; gap: 10px; }
+/* 更新说明较长时只在说明区滚动，避免内容撑高弹窗并出现双滚动条。 */
+.dialog.update-dialog > .dialog-body {
+  display: flex;
+  overflow: hidden;
+}
+.dialog.update-dialog > .dialog-body > .overlay-fields {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.update-dialog-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
 .update-version-row {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.update-check-row { display: flex; align-items: center; gap: 10px; }
 .update-notes {
   margin: 0;
-  max-height: 46vh;
+  min-height: 0;
+  max-height: min(46dvh, 420px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -1460,8 +1473,6 @@
 .update-last-failure summary { cursor: pointer; color: var(--danger, #c0392b); font-weight: 600; }
 .update-last-failure pre {
   margin: 6px 0 0;
-  max-height: 160px;
-  overflow: auto;
   padding: 8px 10px;
   border-radius: var(--radius-sm);
   background: var(--surface-subtle);
@@ -1492,8 +1503,15 @@
   justify-self: start;
   margin-right: 0;
 }
-.update-dialog-actions--centered > button {
+.update-dialog-actions--centered .update-dialog-action-group {
   grid-column: 2;
+}
+.update-dialog-action-group {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .update-release-link {
   display: inline-flex;
@@ -1510,8 +1528,15 @@
     justify-items: center;
   }
   .update-dialog-actions--centered .update-release-link,
-  .update-dialog-actions--centered > button {
+  .update-dialog-actions--centered .update-dialog-action-group {
     grid-column: 1;
+  }
+  .update-dialog-action-group {
+    width: 100%;
+    flex-direction: column;
+  }
+  .update-dialog-action-group > button {
+    width: min(100%, 320px);
   }
 }
 

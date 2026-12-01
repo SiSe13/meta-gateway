@@ -45,12 +45,12 @@ describe("chrome preferences", () => {
     expect(readChromePrefs()).toEqual(defaultChromePrefs());
   });
 
-  it("ignores the retired search control from saved preferences", () => {
+  it("ignores retired controls from saved preferences", () => {
     localStorage.setItem(
       STORAGE_KEY,
-      `{"controls":{"search":false,"update":false},"hiddenNav":[]}`,
+      `{"controls":{"search":false,"update":false,"theme":false},"hiddenNav":[]}`,
     );
-    expect(readChromePrefs().controls).toEqual({ update: false, theme: true, language: true });
+    expect(readChromePrefs().controls).toEqual({ theme: false, language: true });
   });
 
   it("ignores a hand-edited value instead of throwing", () => {
@@ -87,7 +87,6 @@ describe("chrome preferences", () => {
     const prefs = readChromePrefs();
     expect(prefs.hiddenNav).toEqual(["/checkins"]);
     expect(prefs.controls).toEqual({
-      update: true,
       theme: false,
       language: true,
     });

@@ -1,4 +1,4 @@
-import { Cable, ChevronDown, KeyRound, ListPlus, Trash2 } from "lucide-react";
+import { Cable, ChevronDown, ListPlus, Trash2 } from "lucide-react";
 import { Button as HeroButton } from "@heroui/react";
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -70,7 +70,7 @@ export function AddChannelDialog({
   pending: boolean;
   error: unknown;
   onClose: () => void;
-  onSave: (value: CreateConnectionInput, options: { verify: boolean; syncKeys?: boolean }) => void;
+  onSave: (value: CreateConnectionInput, options: { verify: boolean }) => void;
 }) {
   const { t } = useI18n();
   const { client } = useSession();
@@ -244,7 +244,7 @@ export function AddChannelDialog({
     setFetchingModels(false);
   };
 
-  const submit = (options: { verify: boolean; syncKeys?: boolean }) =>
+  const submit = (options: { verify: boolean }) =>
     onSave(
       {
         name,
@@ -431,25 +431,15 @@ export function AddChannelDialog({
           </div>
         </Field>
         <Field label={t("common.secret")} hint={secretHint || undefined}>
-          <div className="channels-secret-sync">
-            <TextAreaControl
-              className="channels-secret-input"
-              aria-label={t("common.secret")}
-              required
-              value={secret}
-              onChange={(e) => setSecret(e.target.value)}
-              placeholder={t("channels.multipleKeysHint")}
-              disabled={pending}
-            />
-            <Button
-              variant="secondary"
-              icon={<KeyRound size={16} />}
-              disabled={pending || !canSubmit}
-              onClick={() => submit({ verify: false, syncKeys: true })}
-            >
-              {t("channels.saveAndSyncKeys")}
-            </Button>
-          </div>
+          <TextAreaControl
+            className="channels-secret-input"
+            aria-label={t("common.secret")}
+            required
+            value={secret}
+            onChange={(e) => setSecret(e.target.value)}
+            placeholder={t("channels.multipleKeysHint")}
+            disabled={pending}
+          />
           {secretLooksWrong ? (
             <p className="map-row-error">
               {t("channels.keyFormatMismatch", {

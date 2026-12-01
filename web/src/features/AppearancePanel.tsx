@@ -1,4 +1,4 @@
-import { Check, Download, Languages, Moon, RotateCcw, Sun } from "lucide-react";
+import { Check, Languages, Moon, RotateCcw, Sun } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button as HeroButton } from "@heroui/react";
@@ -28,7 +28,6 @@ import {
 // One glyph per entry, so the picker reads as a picture of the chrome it is
 // configuring rather than a list of ids.
 const CONTROL_ICONS: Record<TopBarControlId, ReactNode> = {
-  update: <Download size={16} />,
   theme: <Moon size={16} />,
   language: <Languages size={16} />,
 };

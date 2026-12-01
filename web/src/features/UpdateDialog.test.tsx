@@ -103,7 +103,11 @@ it("adds a manual update check button and disables it when update checks are off
   vi.stubGlobal("fetch", fetcher);
   mount(<UpdateDialog update={{ ...noUpdate, enabled: false }} onClose={() => {}} />, "zh-CN");
 
-  expect(await screen.findByRole("button", { name: "检测更新" })).toBeDisabled();
+  const check = await screen.findByRole("button", { name: "检测更新" });
+  expect(check).toBeDisabled();
+  expect(check.closest(".update-dialog-action-group")).toBe(
+    screen.getByRole("button", { name: "无可安装版本" }).closest(".update-dialog-action-group"),
+  );
 });
 
 function mount(children: ReactNode, locale = "en") {

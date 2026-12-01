@@ -159,7 +159,7 @@ export function MetapiChrome({
         ) : null}
         <div className="console-global-actions">
           {announcements}
-          {topBar.update && update ? (
+          {update?.has_update ? (
             <HeroButton
               type="button"
               variant="ghost"
@@ -167,15 +167,6 @@ export function MetapiChrome({
               onPress={() => setUpdateOpen(true)}
             >
               {t("app.updateAvailable", { version: update.latest })}
-            </HeroButton>
-          ) : topBar.update && showAdminAccount ? (
-            <HeroButton
-              type="button"
-              variant="ghost"
-              className="console-update"
-              onPress={() => setUpdateOpen(true)}
-            >
-              {t("appearance.chrome.updatePreview")}
             </HeroButton>
           ) : null}
           {topBar.theme ? (
@@ -238,19 +229,8 @@ export function MetapiChrome({
             </Dropdown>
           </div>
         </div>
-        {updateOpen && (update || showAdminAccount) ? (
-          <UpdateDialog
-            update={
-              update ?? {
-                enabled: false,
-                current: "—",
-                latest: "—",
-                has_update: false,
-                release_url: "",
-              }
-            }
-            onClose={() => setUpdateOpen(false)}
-          />
+        {updateOpen && update ? (
+          <UpdateDialog update={update} onClose={() => setUpdateOpen(false)} />
         ) : null}
       </header>
       {observationView ? null : (

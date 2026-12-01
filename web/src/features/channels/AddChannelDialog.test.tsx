@@ -281,7 +281,7 @@ describe("AddChannelDialog endpoint preview", () => {
     expect(onSave.mock.calls[0]?.[0].group_name).toBe("internal-team");
   });
 
-  it("saves multiple keys as a primary key and additional pool keys", async () => {
+  it("saves multiple keys as a primary key and additional pool keys without a sync action", async () => {
     stubPreview();
     const onSave = vi.fn();
     renderDialog({ onSave });
@@ -292,12 +292,13 @@ describe("AddChannelDialog endpoint preview", () => {
     fireEvent.change(document.querySelector("textarea")!, {
       target: { value: "sk-primary\nsk-secondary\nsk-tertiary" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save and sync keys" }));
+    expect(screen.queryByRole("button", { name: /sync keys/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save & verify" }));
 
     await waitFor(() => expect(onSave).toHaveBeenCalled());
     expect(onSave.mock.calls[0]?.[0].secret).toBe("sk-primary");
     expect(onSave.mock.calls[0]?.[0].additionalSecrets).toEqual(["sk-secondary", "sk-tertiary"]);
-    expect(onSave.mock.calls[0]?.[1]).toEqual({ verify: false, syncKeys: true });
+    expect(onSave.mock.calls[0]?.[1]).toEqual({ verify: true });
   });
 
   it("fetches models with every key and merges duplicate model names", async () => {

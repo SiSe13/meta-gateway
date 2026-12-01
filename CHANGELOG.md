@@ -4,6 +4,18 @@ All notable changes to Meta Gateway are documented here. Versions follow
 [SemVer](https://semver.org/); each entry lands together with its git tag and
 Docker image (`sise13/meta-gateway:<version>`).
 
+## [v1.2.2] - 2026-12-01
+
+### Improved
+
+- **优化控制台总览。** 调整模型用量排行字号，最近请求日志显示路由名称；额度卡片、成员表格选中效果与表头对齐同步优化。
+- **整理软件更新交互。** 更新弹窗改为单一滚动区域，并将检测更新操作与版本状态并排；无更新时隐藏顶部提示，同时移除外观中重复的更新提醒开关。
+- **简化新增连接。** 支持一次输入多把 API Key 并在保存时加入同站点密钥池，移除新增前无法执行的密钥同步操作。
+
+### Tests
+
+- 覆盖总览路由名称显示、更新弹窗操作布局、更新提示偏好迁移及新增连接的多密钥保存。
+
 ## [v1.2.1] - 2026-12-01
 
 本版本包含原计划在 v1.2.0 发布、但因 CI 格式检查未通过而未能发布的全部内容，并补上格式修复。

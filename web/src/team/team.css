@@ -317,6 +317,7 @@
   gap: 18px 20px;
 }
 .team-quota-grid > .team-field {
+  align-content: start;
   min-width: 0;
   margin: 0;
 }
@@ -1331,11 +1332,6 @@
   color: var(--muted-strong);
 }
 
-/* A row the operator has ticked has to look ticked. */
-table tbody tr.is-selected {
-  background: color-mix(in srgb, var(--primary) 6%, transparent);
-}
-
 .row-actions {
   width: 1%;
   white-space: nowrap;
@@ -1472,11 +1468,23 @@ table tbody tr.is-selected {
 .team-user-roster .table-wrap th {
   background: color-mix(in srgb, var(--team-accent) 5%, var(--team-soft));
 }
+.team-user-roster .table-wrap thead th {
+  text-align: center;
+}
 .team-user-roster .table-wrap thead th:last-child {
   width: 310px;
   min-width: 310px;
   max-width: 310px;
-  text-align: center;
+}
+.team-user-roster .table-wrap tbody tr {
+  transition: background-color var(--dur-hover) var(--ease-hover);
+}
+.team-user-roster .table-wrap tbody tr.is-selected {
+  background: color-mix(in srgb, var(--primary-soft) 72%, var(--team-bg, #fff));
+  box-shadow: inset 3px 0 var(--primary);
+}
+.team-user-roster .table-wrap tbody tr.is-selected:hover {
+  background: color-mix(in srgb, var(--primary-soft) 88%, var(--team-bg, #fff));
 }
 .team-user-roster .table-wrap td,
 .team-user-roster .table-wrap th {
@@ -1583,21 +1591,30 @@ table tbody tr.is-selected {
   background: color-mix(in srgb, var(--team-accent) 9%, var(--team-bg));
 }
 .team-quota-edit {
-  width: 100%;
-  padding: 4px 6px;
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  padding: 8px 10px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 12px;
   background: transparent;
   color: inherit;
   text-align: left;
+  transition:
+    background-color var(--dur-hover) var(--ease-hover),
+    border-color var(--dur-hover) var(--ease-hover),
+    box-shadow var(--dur-hover) var(--ease-hover);
 }
 .team-quota-edit:hover {
-  border-color: var(--team-line);
-  background: var(--team-bg);
+  border-color: color-mix(in srgb, var(--team-accent) 18%, var(--team-line));
+  background: color-mix(in srgb, var(--team-accent) 4%, var(--team-bg));
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--team-ink) 5%, transparent);
 }
 .team-quota-summary {
   display: grid;
   gap: 5px;
+  width: 260px;
+  max-width: 100%;
   min-width: 220px;
   font-variant-numeric: tabular-nums;
 }

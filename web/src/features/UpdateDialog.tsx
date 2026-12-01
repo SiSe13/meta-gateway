@@ -129,6 +129,7 @@ export function UpdateDialog({
 
   return (
     <Dialog
+      className="update-dialog"
       title={
         status.has_update && !executor
           ? t("app.updateDialogTitle", { version: status.latest })
@@ -136,6 +137,83 @@ export function UpdateDialog({
       }
       busy={pending}
       onClose={onClose}
+      actions={
+        <div className="update-dialog-actions update-dialog-actions--centered">
+          {status.release_url ? (
+            <a
+              className="update-release-link"
+              href={status.release_url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <ExternalLink size={13} />
+              {t("app.updateReleasePage")}
+            </a>
+          ) : null}
+          <div className="update-dialog-action-group">
+            <Button
+              variant="secondary"
+              icon={<RefreshCw size={14} className={checkingUpdate ? "is-spinning" : undefined} />}
+              loading={checkingUpdate}
+              disabled={checkingUpdate || !service || !status.enabled}
+              onClick={async () => {
+                setChecking(true);
+                try {
+                  await fresh.refetch();
+                } finally {
+                  setChecking(false);
+                }
+              }}
+            >
+              {t(checkingUpdate ? "updates.checking" : "updates.checkNow")}
+            </Button>
+            {fresh.isError || status.error ? (
+              <span role="alert" className="muted">
+                {t("updates.state.checkFailed")}
+              </span>
+            ) : null}
+            <Button
+              icon={<Download size={14} />}
+              disabled={
+                !availability?.available ||
+                availability.running ||
+                Boolean(watch) ||
+                pending ||
+                fresh.isFetching ||
+                fresh.isError ||
+                trackMismatch ||
+                pinnedTag ||
+                !status.enabled ||
+                !status.has_update ||
+                Boolean(status.error)
+              }
+              onClick={async () => {
+                setPending(true);
+                setApplyError(null);
+                try {
+                  const name = await apply(status.latest, {
+                    from: status.current,
+                    tracked: trackedTag,
+                  });
+                  if (name) setBackup(name);
+                } catch (error) {
+                  setApplyError(error);
+                } finally {
+                  setPending(false);
+                }
+              }}
+            >
+              {watch
+                ? t("app.updateRunning")
+                : trackedTag && status.has_update
+                  ? t("updates.applyTracked", { tag: trackedTag })
+                  : status.has_update
+                    ? t("app.updateApply", { version: status.latest })
+                    : t("updates.nothingToInstall")}
+            </Button>
+          </div>
+        </div>
+      }
     >
       <div className="update-dialog-body">
         {["disabled", "unchecked", "uncomparable", "checkFailed"].includes(state) ? (
@@ -221,31 +299,6 @@ export function UpdateDialog({
             ) : state === "current" ? (
               <p className="muted">{t("updates.noUpgrade")}</p>
             ) : null}
-            <div className="update-check-row">
-              <Button
-                variant="secondary"
-                icon={
-                  <RefreshCw size={14} className={checkingUpdate ? "is-spinning" : undefined} />
-                }
-                loading={checkingUpdate}
-                disabled={checkingUpdate || !service || !status.enabled}
-                onClick={async () => {
-                  setChecking(true);
-                  try {
-                    await fresh.refetch();
-                  } finally {
-                    setChecking(false);
-                  }
-                }}
-              >
-                {t(checkingUpdate ? "updates.checking" : "updates.checkNow")}
-              </Button>
-              {fresh.isError || status.error ? (
-                <span role="alert" className="muted">
-                  {t("updates.state.checkFailed")}
-                </span>
-              ) : null}
-            </div>
             {status.has_update ? (
               <p className="muted update-restart-hint">{t("app.updateRestartHint")}</p>
             ) : null}
@@ -298,58 +351,6 @@ export function UpdateDialog({
         </div>
       ) : null}
       {applyError ? <ErrorState error={applyError} /> : null}
-      <div className="update-dialog-actions update-dialog-actions--centered">
-        {status.release_url ? (
-          <a
-            className="update-release-link"
-            href={status.release_url}
-            target="_blank"
-            rel="noreferrer"
-          >
-            <ExternalLink size={13} />
-            {t("app.updateReleasePage")}
-          </a>
-        ) : null}
-        <Button
-          icon={<Download size={14} />}
-          disabled={
-            !availability?.available ||
-            availability.running ||
-            Boolean(watch) ||
-            pending ||
-            fresh.isFetching ||
-            fresh.isError ||
-            trackMismatch ||
-            pinnedTag ||
-            !status.enabled ||
-            !status.has_update ||
-            Boolean(status.error)
-          }
-          onClick={async () => {
-            setPending(true);
-            setApplyError(null);
-            try {
-              const name = await apply(status.latest, {
-                from: status.current,
-                tracked: trackedTag,
-              });
-              if (name) setBackup(name);
-            } catch (error) {
-              setApplyError(error);
-            } finally {
-              setPending(false);
-            }
-          }}
-        >
-          {watch
-            ? t("app.updateRunning")
-            : trackedTag && status.has_update
-              ? t("updates.applyTracked", { tag: trackedTag })
-              : status.has_update
-                ? t("app.updateApply", { version: status.latest })
-                : t("updates.nothingToInstall")}
-        </Button>
-      </div>
     </Dialog>
   );
 }

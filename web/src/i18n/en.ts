@@ -620,9 +620,6 @@ export const en: Dict = {
   "appearance.chrome.groupNav": "Navigation",
   "appearance.chrome.navHint":
     "Choose which pages appear in the sidebar and mobile navigation drawer.",
-  "appearance.chrome.update": "Update notice",
-  "appearance.chrome.updateHint": "Shows up when a newer gateway image is published.",
-  "appearance.chrome.updatePreview": "Update notice preview",
   "appearance.chrome.theme": "Light / dark switch",
   "appearance.chrome.themeHint": "One-click toggle between light and dark.",
   "appearance.chrome.language": "Language switch",
@@ -888,7 +885,7 @@ export const en: Dict = {
     "The app was updated — this tab is running the old version. Refresh to continue.",
   "app.staleTitle": "The app was updated",
   "app.staleKicker": "Version change",
-  "app.updateAvailable": "New version {version}",
+  "app.updateAvailable": "Update available: {version}",
   "app.updateDialogTitle": "Update to {version}",
   "app.updateApply": "Update to {version}",
   "app.updateReleasePage": "Release page",
@@ -1528,7 +1525,6 @@ export const en: Dict = {
   "channels.checkAllTokens": "Check all access tokens",
   "channels.checkAllTokensSummary": "{success} valid, {failure} failed",
   "channels.syncKeys": "Sync API keys",
-  "channels.saveAndSyncKeys": "Save and sync keys",
   "channels.multipleKeysHint":
     "Enter one key per line. The first is the primary key; the rest join this site's key pool.",
   "channels.additionalKeysFailed":

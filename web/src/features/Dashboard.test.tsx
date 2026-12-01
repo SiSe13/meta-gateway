@@ -76,6 +76,8 @@ function renderDashboard(initialEntry = "/") {
             id: 1,
             request_id: "req-1",
             channel_id: 1,
+            route_id: 54,
+            route_pattern: "gpt-image-*",
             model: "gpt-image-2",
             status: 200,
             latency_ms: 900,
@@ -130,6 +132,16 @@ describe("dashboard time range", () => {
     expect(screen.getAllByText("gpt-image-2").length).toBeGreaterThan(0);
     expect(screen.getByText("gemini-flash")).toBeInTheDocument();
     expect(container.querySelector(".endpoint-strip")).toBeNull();
+  });
+
+  it("shows the matched route name instead of its internal ID in recent logs", async () => {
+    renderDashboard();
+
+    const recentRequest = await screen.findByRole("link", {
+      name: "gpt-image-2 · gpt-image-*",
+    });
+    expect(recentRequest).toHaveAttribute("href", "/models?model=gpt-image-2");
+    expect(screen.queryByText("#54")).not.toBeInTheDocument();
   });
 
   it("re-anchors every windowed query when a preset is picked", async () => {
