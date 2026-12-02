@@ -68,13 +68,15 @@ flush_interval -1
 | --- | --- |
 | 本地过滤或协议转换拒绝，未发送 | 返回本地错误，不消耗上游重试次数 |
 | 已调用发送，但未收到响应头 | 交付不明；普通请求沿用原策略，工具和续接停止 |
-| 工具请求收到 401、403、429，或明确声明过载的 503 | 仅在原策略也允许时重发、换 Key 或换渠道；普通 5xx、408、504、空 2xx、断流均不能证明工具未执行 |
-| 4xx 命中 `error_passthrough_rules` 的 `passthrough` / `rewrite` | 立即返回原错误或改写后的状态码，不再换 Key 或渠道；`ignore_monitor` 仍按原策略重试，只跳过健康度记录 |
+| 工具请求收到 401、403、429，明确声明过载的 503，或命中明确的 503 `failover` 规则 | 仅在原策略也允许时重发、换 Key 或换渠道；普通 5xx、408、504、空 2xx、断流均不能证明工具未执行 |
+| 4xx/5xx 命中 `error_passthrough_rules` 的 `passthrough` / `rewrite` | 立即返回原错误或改写后的状态码，不再换 Key 或渠道；`failover` 允许在重放安全策略放行后继续故障转移并记录故障，`ignore_monitor` 则跳过健康度记录 |
 | Responses 明确拒绝输入格式 | 只对可迁移的输入走已有的协议协商；必须用**最近一次实际发送**的结果重新判断 |
 | `previous_response_id`、`conversation`、`item_reference`、已存文件或后台任务 | 原账号以外不能恢复；返回原错误或能力错误。客户端应在原账号续接，或自行用完整历史开启新请求 |
 | 网关已向下游提交响应头或写出正文 | 此时选路已经结束；即使随后断流也不再调用上游。写入成功不证明客户端实际收到了字节 |
 
 `POST /v1/responses` 收到 `400` 且明确指出 `input` 不匹配 `ResponseInput` 时，网关先尝试在同一渠道转为 Chat。若输入无法转为 Chat，或 Chat 也明确拒绝（400、404、405、415、422、429），跨渠道故障转移已开启且还有重试预算时，会把原始 Responses 请求交给下一候选。成功后，会话粘性跟随实际成功的渠道。普通 400、上游存储的会话或文件引用、后台任务，以及没有幂等键时 Chat 超时或断流，都不会触发这条例外。
+
+无状态 Responses 收到 503 时，只有命中「上游错误处理规则」中的 503 状态码和错误关键词，且动作选择 `failover` 或 `ignore_monitor`，才会继续故障转移；未匹配的 503 不跨渠道重放。带 `previous_response_id`、conversation 或其他账号状态的请求仍不会跨渠道。
 
 Responses 请求进入路由前，网关会把已知 Codex 独立上下文中缺少 `call_id` 的条目转成带来源标记的 user 文本，并保留内容与顺序。当前识别 `agent` 命名空间下的页面快照、`browser_info`、`browser_tabs`、`terminal_info`、`goal_objective`、`untrusted_context`、`ide_context`、`untrusted_content`、`proposed_plan`，以及 `codex_app` 下的 `create_thread`、`send_message_to_thread`。`previous_response_id`、`conversation`、`background` 等其他字段照常传递；网关不会伪造 `call_id`，也不会改写已有调用编号的结果、普通工具结果或未知名称。未知上下文若仍触发上游校验错误，会原样返回，不能靠猜测调用关联来修复。当前 `/v1/responses` 入口是 HTTP 转发，不提供 Responses WebSocket v2；需要 WebSocket v2 的续接能力时，上游/客户端组合须自行支持该传输。
 

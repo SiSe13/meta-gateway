@@ -17,7 +17,7 @@ import {
 } from "../../components/ui";
 import { RuleEditorFooter } from "./RuleEditorFooter";
 
-export // Error passthrough rules: status/keyword → passthrough / rewrite /
+export // Upstream error rules: status/keyword → passthrough / rewrite / failover /
 // ignore_monitor. Read live on every request, so edits apply instantly.
 function ErrorRulesPanel() {
   const { client } = useSession();
@@ -87,7 +87,7 @@ function ErrorRulesPanel() {
               <span className={"error-rule-badge is-" + rule.action}>{rule.action}</span>
               <span className="error-rule-name">{rule.name}</span>
               <code className="error-rule-cond">
-                {rule.status_code || "any"} · {rule.keyword || "*"}
+                {rule.status_code || t("ops.errorRules.any4xx")} · {rule.keyword || "*"}
               </code>
               {rule.model_glob ? <code className="error-rule-cond">{rule.model_glob}</code> : null}
               {!rule.enabled ? (
@@ -184,7 +184,7 @@ function ErrorRuleEditor({
         <Field label={t("ops.errorRules.keyword")}>
           <HeroInput
             value={form.keyword ?? ""}
-            placeholder="rate limit, insufficient_quota…"
+            placeholder="rate limit, insufficient_quota, temporarily unavailable…"
             onChange={(e) => patch({ keyword: e.target.value })}
             disabled={pending}
           />
@@ -202,13 +202,14 @@ function ErrorRuleEditor({
             value={form.action ?? "passthrough"}
             onChange={(e) =>
               patch({
-                action: e.target.value as "passthrough" | "rewrite" | "ignore_monitor",
+                action: e.target.value as "passthrough" | "rewrite" | "ignore_monitor" | "failover",
               })
             }
             disabled={pending}
           >
             <option value="passthrough">{t("ops.errorRules.actionPassthrough")}</option>
             <option value="rewrite">{t("ops.errorRules.actionRewrite")}</option>
+            <option value="failover">{t("ops.errorRules.actionFailover")}</option>
             <option value="ignore_monitor">{t("ops.errorRules.actionIgnore")}</option>
           </SelectControl>
         </Field>

@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/lan/meta-gateway/internal/adapters"
+	"github.com/lan/meta-gateway/internal/domain"
 	"github.com/lan/meta-gateway/internal/relay"
 	"github.com/lan/meta-gateway/internal/store"
 )
@@ -389,6 +391,157 @@ func TestResponsesInputRejectionRetriesTranslatedChat(t *testing.T) {
 	}
 }
 
+// Responses 传输超时或取消时，仅未写出且未绑定会话的请求可继续换渠道。
+func TestResponsesTransportFailureFailoverRequiresUnwrittenRequest(t *testing.T) {
+	const success = `{"object":"response","status":"completed","output":[]}`
+	for _, tc := range []struct {
+		name                string
+		body                string
+		err                 error
+		writtenWithoutReply bool
+		wantFailover        bool
+	}{
+		{name: "plain response canceled before write", body: `{"model":"model","input":"hi"}`, err: context.Canceled, wantFailover: true},
+		{name: "tool response canceled before write", body: `{"model":"model","input":"hi","tools":[{"type":"function","name":"lookup"}]}`, err: context.Canceled, wantFailover: true},
+		{name: "plain response timed out before write", body: `{"model":"model","input":"hi"}`, err: context.DeadlineExceeded, wantFailover: true},
+		{name: "tool response timed out before write", body: `{"model":"model","input":"hi","tools":[{"type":"function","name":"lookup"}]}`, err: context.DeadlineExceeded, wantFailover: true},
+		{name: "plain response canceled after write", body: `{"model":"model","input":"hi"}`, err: context.Canceled, writtenWithoutReply: true},
+		{name: "tool response canceled after write", body: `{"model":"model","input":"hi","tools":[{"type":"function","name":"lookup"}]}`, err: context.Canceled, writtenWithoutReply: true},
+		{name: "plain response timed out after write", body: `{"model":"model","input":"hi"}`, err: context.DeadlineExceeded, writtenWithoutReply: true},
+		{name: "tool response timed out after write", body: `{"model":"model","input":"hi","tools":[{"type":"function","name":"lookup"}]}`, err: context.DeadlineExceeded, writtenWithoutReply: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := &queuedRelay{results: []*relay.Result{
+				{Err: tc.err, WrittenWithoutReply: tc.writtenWithoutReply},
+				response(http.StatusOK, success),
+			}}
+			service, _, _, _ := setupProxy(t, upstream)
+			service.SetAdapterRegistry(adapters.NewRegistry(nil))
+			service.SetChannelRetryTimes(0)
+			result, _ := service.ForwardWithMeta(t.Context(), Request{
+				RequestID: "responses-canceled-" + strings.ReplaceAll(tc.name, " ", "-"),
+				Method:    http.MethodPost, Model: "model", OpenAIPath: "responses",
+				DownstreamProtocol: "responses", Body: []byte(tc.body),
+			})
+			if result != nil && result.Body != nil {
+				defer result.Body.Close()
+			}
+			if tc.wantFailover {
+				if result == nil || result.StatusCode != http.StatusOK || len(upstream.calls) != 2 ||
+					upstream.calls[0] == upstream.calls[1] {
+					t.Fatalf("result=%+v calls=%v, want another channel's 200", result, upstream.calls)
+				}
+				return
+			}
+			if result == nil || !errors.Is(result.Err, tc.err) || len(upstream.calls) != 1 {
+				t.Fatalf("result=%+v calls=%v, want one ambiguous send and no replay", result, upstream.calls)
+			}
+		})
+	}
+}
+
+// Responses 的 503 只有命中错误规则后才跨渠道故障转移。
+func TestStatelessResponsesServiceUnavailableUsesErrorRule(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		body         string
+		errorMessage string
+		ruleKeyword  string
+		ruleAction   string
+		wantFailover bool
+	}{
+		{
+			name:         "plain request matched",
+			body:         `{"model":"model","input":"hi"}`,
+			errorMessage: "Service temporarily unavailable, please retry later",
+			ruleKeyword:  "temporarily unavailable", ruleAction: store.ErrorRuleFailover, wantFailover: true,
+		},
+		{
+			name:         "tool request matched and skips monitoring",
+			body:         `{"model":"model","input":"hi","tools":[{"type":"function","name":"lookup","parameters":{"type":"object"}}]}`,
+			errorMessage: "Service temporarily unavailable, please retry later",
+			ruleKeyword:  "temporarily unavailable", ruleAction: store.ErrorRuleIgnoreMonitor, wantFailover: true,
+		},
+		{
+			name:         "tool request without a matching rule",
+			body:         `{"model":"model","input":"hi","tools":[{"type":"function","name":"lookup","parameters":{"type":"object"}}]}`,
+			errorMessage: "Service temporarily unavailable, please retry later",
+			wantFailover: false,
+		},
+		{
+			name:         "keyword does not match",
+			body:         `{"model":"model","input":"hi"}`,
+			errorMessage: "Service temporarily unavailable, please retry later",
+			ruleKeyword:  "maintenance window", wantFailover: false,
+		},
+		{
+			name:         "no matching rule",
+			body:         `{"model":"model","input":"hi"}`,
+			errorMessage: "Service temporarily unavailable, please retry later",
+			wantFailover: false,
+		},
+		{
+			name:         "account-bound response stays on its channel",
+			body:         `{"model":"model","input":"next","previous_response_id":"resp_1"}`,
+			errorMessage: "Service temporarily unavailable, please retry later",
+			ruleKeyword:  "temporarily unavailable", wantFailover: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := &queuedRelay{results: []*relay.Result{
+				response(http.StatusServiceUnavailable, `{"error":{"message":"`+tc.errorMessage+`"}}`),
+				response(http.StatusOK, `{"object":"response","status":"completed","output":[]}`),
+			}}
+			service, db, highMemberID, _ := setupProxy(t, upstream)
+			service.SetAdapterRegistry(adapters.NewRegistry(nil))
+			if tc.ruleKeyword != "" {
+				if _, err := db.ErrorRule.Create(&store.ErrorPassRule{
+					Name: "service unavailable", StatusCode: http.StatusServiceUnavailable,
+					Keyword: tc.ruleKeyword, Action: tc.ruleAction, Enabled: true,
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			highMember, err := db.RouteMember.GetByID(highMemberID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.RouteMember.Create(&domain.RouteMember{
+				RouteID: highMember.RouteID, ChannelID: highMember.ChannelID,
+				Priority: highMember.Priority, Weight: highMember.Weight,
+				Enabled: true, GroupName: "sibling",
+			}); err != nil {
+				t.Fatal(err)
+			}
+			result, _ := service.ForwardWithMeta(t.Context(), Request{
+				RequestID: "responses-service-unavailable-" + strings.ReplaceAll(tc.name, " ", "-"),
+				Method:    http.MethodPost, Model: "model", OpenAIPath: "responses",
+				DownstreamProtocol: "responses", Body: []byte(tc.body),
+			})
+			if result != nil && result.Body != nil {
+				defer result.Body.Close()
+			}
+			if tc.wantFailover {
+				if result == nil || result.StatusCode != http.StatusOK {
+					t.Fatalf("result = %+v, want backup channel's 200", result)
+				}
+				if len(upstream.calls) != 2 ||
+					upstream.calls[0] != "https://high.example/v1/responses" ||
+					upstream.calls[1] != "https://low.example/v1/responses" {
+					t.Fatalf("calls = %v, want primary then backup channel", upstream.calls)
+				}
+			} else {
+				if result == nil || result.StatusCode != http.StatusServiceUnavailable {
+					t.Fatalf("result = %+v, want original 503", result)
+				}
+				if len(upstream.calls) != 1 || upstream.calls[0] != "https://high.example/v1/responses" {
+					t.Fatalf("calls = %v, want only the primary channel", upstream.calls)
+				}
+			}
+		})
+	}
+}
+
 // 普通 400、上游存储的会话、透传规则和不能判定是否计费的 Chat 失败都不能触发额外发送。
 func TestResponsesInputRejectionLimits(t *testing.T) {
 	for _, tc := range []struct {
@@ -646,6 +799,83 @@ func TestResponsesFallbackTranslatesOn404(t *testing.T) {
 	}
 	if doc.Usage.InputTokens != 7 || doc.Usage.OutputTokens != 2 {
 		t.Fatalf("usage not mapped: %+v", doc.Usage)
+	}
+}
+
+// Responses 工具联合类型被上游拒绝时，只把可安全转换的无状态请求转到 Chat。
+func TestResponsesFallbackTranslatesOnUnknownToolVariant(t *testing.T) {
+	const toolVariantRejection = `{"error":{"code":"json_parse_error","message":"Invalid JSON data: tools[19]: unknown variant 'tool_search', expected one of 'function', 'web_search_preview', 'code_interpreter', 'mcp', 'namespace' at line 1 column 213298"}}`
+	const chatAnswer = `{"id":"chatcmpl-tool-fallback","object":"chat.completion","created":1,"model":"model","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"answer"}}],"usage":{"prompt_tokens":3,"completion_tokens":1,"total_tokens":4}}`
+	const withUnsupportedTool = `{"model":"model","input":"hi","tools":[{"type":"function","name":"lookup","parameters":{"type":"object"}},{"type":"tool_search"}]}`
+
+	for _, tc := range []struct {
+		name         string
+		body         string
+		errorBody    string
+		passthrough  bool
+		wantFallback bool
+	}{
+		{name: "unsupported server tool", body: withUnsupportedTool, errorBody: toolVariantRejection, wantFallback: true},
+		{name: "unrelated bad request", body: withUnsupportedTool, errorBody: `{"error":{"message":"invalid JSON"}}`},
+		{name: "no unsupported tool to drop", body: `{"model":"model","input":"hi","tools":[{"type":"function","name":"lookup"}]}`, errorBody: toolVariantRejection},
+		{name: "stored conversation", body: `{"model":"model","input":"next","previous_response_id":"resp_1","tools":[{"type":"tool_search"}]}`, errorBody: toolVariantRejection},
+		{name: "passthrough error rule", body: withUnsupportedTool, errorBody: toolVariantRejection, passthrough: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			results := []*relay.Result{response(http.StatusBadRequest, tc.errorBody)}
+			if tc.wantFallback {
+				results = append(results, response(http.StatusOK, chatAnswer))
+			}
+			upstream := &queuedRelay{results: results}
+			service, db, _, _ := setupProxy(t, upstream)
+			service.SetAdapterRegistry(adapters.NewRegistry(nil))
+			service.SetCrossChannelFailoverEnabled(false)
+			service.SetChannelRetryTimes(0)
+			if tc.passthrough {
+				if _, err := db.ErrorRule.Create(&store.ErrorPassRule{
+					Name: "preserve tool variant error", StatusCode: http.StatusBadRequest,
+					Keyword: "unknown variant", Action: store.ErrorRulePassthrough, Enabled: true,
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			result, _ := service.ForwardWithMeta(t.Context(), Request{
+				RequestID: "responses-unknown-tool-" + strings.ReplaceAll(tc.name, " ", "-"),
+				Method: http.MethodPost, Model: "model", OpenAIPath: "responses",
+				DownstreamProtocol: "responses", Body: []byte(tc.body),
+			})
+			if result != nil && result.Body != nil {
+				defer result.Body.Close()
+			}
+			if tc.wantFallback {
+				if result == nil || result.StatusCode != http.StatusOK || len(upstream.calls) != 2 ||
+					!strings.HasSuffix(upstream.calls[1], "/chat/completions") {
+					t.Fatalf("result=%+v calls=%v, want one native rejection then Chat success", result, upstream.calls)
+				}
+				if got := result.Header.Get(DroppedToolsEchoHeader); got != "tool_search" {
+					t.Fatalf("dropped-tools header = %q, want tool_search", got)
+				}
+				var chat struct {
+					Tools []struct {
+						Type     string `json:"type"`
+						Function struct {
+							Name string `json:"name"`
+						} `json:"function"`
+					} `json:"tools"`
+				}
+				if err := json.Unmarshal(upstream.bodies[1], &chat); err != nil {
+					t.Fatalf("translated body is not valid Chat JSON: %v (%s)", err, upstream.bodies[1])
+				}
+				if len(chat.Tools) != 1 || chat.Tools[0].Type != "function" || chat.Tools[0].Function.Name != "lookup" {
+					t.Fatalf("translated tools = %+v, want only lookup function", chat.Tools)
+				}
+				return
+			}
+			if result == nil || result.StatusCode != http.StatusBadRequest || len(upstream.calls) != 1 ||
+				!strings.HasSuffix(upstream.calls[0], "/responses") {
+				t.Fatalf("result=%+v calls=%v, want the original 400 without a Chat retry", result, upstream.calls)
+			}
+		})
 	}
 }
 

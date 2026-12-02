@@ -59,7 +59,7 @@ func NewWithClient(client *http.Client) *Relay {
 
 // Result captures the outcome of a relayed request.
 type Result struct {
-	// WrittenWithoutReply 仅表示本机完成写出；无法从中推断上游是否已执行。
+	// WrittenWithoutReply 表示传输已进入请求写出阶段但未收到响应；用于保守判断重放风险。
 	WrittenWithoutReply bool
 	AttemptLogID        int64
 	StatusCode          int
@@ -144,16 +144,15 @@ func (r *Relay) ForwardWithHeaders(ctx context.Context, method, upstreamURL stri
 		}
 		client = &copy
 	}
-	var written atomic.Bool
-	trace := &httptrace.ClientTrace{WroteRequest: func(info httptrace.WroteRequestInfo) {
-		if info.Err == nil {
-			written.Store(true)
-		}
+	var writeAttempted atomic.Bool
+	trace := &httptrace.ClientTrace{WroteRequest: func(httptrace.WroteRequestInfo) {
+		// 写出回调即视为可能已部分发送，避免把写入错误误判成未触达上游。
+		writeAttempted.Store(true)
 	}}
 	resp, err := client.Do(httpReq.WithContext(httptrace.WithClientTrace(ctx, trace)))
 	latency := int(time.Since(start).Milliseconds())
 	if err != nil {
-		return &Result{LatencyMs: latency, WrittenWithoutReply: written.Load(), Err: fmt.Errorf("relay: do: %w", err)}
+		return &Result{LatencyMs: latency, WrittenWithoutReply: writeAttempted.Load(), Err: fmt.Errorf("relay: do: %w", err)}
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {

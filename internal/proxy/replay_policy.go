@@ -2,14 +2,16 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/lan/meta-gateway/internal/relay"
 )
 
-// 语义限制只收紧原有路径策略：工具只能在明确拒绝后重放，账号状态不能迁移。
+// 语义限制只收紧原有路径策略：工具只在明确拒绝后重放，账号状态不能迁移。
 type replayRisk uint8
 
 const (
@@ -139,6 +141,10 @@ func (risk replayRisk) stopReason(result *relay.Result, inputMismatch bool) stri
 	if risk == ordinaryRequest {
 		return ""
 	}
+	if result.StatusCode == 0 && result.Err != nil && !result.WrittenWithoutReply &&
+		(errors.Is(result.Err, context.Canceled) || errors.Is(result.Err, context.DeadlineExceeded)) {
+		return ""
+	}
 	if result.Err == nil {
 		switch result.StatusCode {
 		case http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests:
@@ -148,7 +154,7 @@ func (risk replayRisk) stopReason(result *relay.Result, inputMismatch bool) stri
 				return ""
 			}
 		case http.StatusServiceUnavailable:
-			// 503 也可能由中间代理在执行后返回；只有结构化的过载拒绝可重放。
+			// 普通 503 也可能发生在工具已执行之后；只有明确过载拒绝才可重放。
 			if result.Body != nil {
 				var refusal struct {
 					Error struct{ Code, Type string } `json:"error"`

@@ -148,7 +148,7 @@ func (s *Service) responsesInputFallback(req Request, channelID int64, result *r
 		return false
 	}
 	rule, err := s.db.ErrorRule.MatchErrorRule(result.StatusCode, text, req.Model, channelID)
-	if err != nil || (rule != nil && rule.Action != store.ErrorRuleIgnoreMonitor) {
+	if err != nil || (rule != nil && rule.Action != store.ErrorRuleIgnoreMonitor && rule.Action != store.ErrorRuleFailover) {
 		return false
 	}
 	var body struct {
@@ -194,6 +194,33 @@ func (s *Service) responsesInputFallback(req Request, channelID int64, result *r
 		}
 	}
 	return true
+}
+
+// 仅把上游明确拒绝 Responses 工具类型的无状态请求协商为 Chat。
+func (s *Service) responsesToolVariantFallback(req Request, body []byte, channelID int64, result *relay.Result) bool {
+	if result == nil || result.Err != nil || req.Method != http.MethodPost ||
+		normalizedRelayPath(req.OpenAIPath) != "responses" ||
+		(result.StatusCode != http.StatusBadRequest && result.StatusCode != http.StatusUnprocessableEntity) {
+		return false
+	}
+	text := modelNotFoundText(result)
+	lower := strings.ToLower(text)
+	if !strings.Contains(lower, "tools[") || !strings.Contains(lower, "]: unknown variant") ||
+		!strings.Contains(lower, "expected one of") {
+		return false
+	}
+	fallbackReq := req
+	fallbackReq.Body = body
+	if replayRiskForRequest(fallbackReq) == accountRequest {
+		return false
+	}
+	_, dropped, err := adapters.ResponsesToChatReport(body)
+	if err != nil || len(dropped) == 0 {
+		return false
+	}
+	rule, err := s.db.ErrorRule.MatchErrorRule(result.StatusCode, text, req.Model, channelID)
+	return err == nil && (rule == nil ||
+		rule.Action == store.ErrorRuleIgnoreMonitor || rule.Action == store.ErrorRuleFailover)
 }
 
 // isModelNotFoundError reports whether the upstream said this model does not

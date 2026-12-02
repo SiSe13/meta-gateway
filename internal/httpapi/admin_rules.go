@@ -188,9 +188,9 @@ func (h *AdminHandler) validateErrorRule(w http.ResponseWriter, r *store.ErrorPa
 		return false
 	}
 	switch r.Action {
-	case store.ErrorRulePassthrough, store.ErrorRuleRewrite, store.ErrorRuleIgnoreMonitor:
+	case store.ErrorRulePassthrough, store.ErrorRuleRewrite, store.ErrorRuleIgnoreMonitor, store.ErrorRuleFailover:
 	default:
-		writeError(w, http.StatusBadRequest, "action must be passthrough, rewrite or ignore_monitor")
+		writeError(w, http.StatusBadRequest, "action must be passthrough, rewrite, ignore_monitor or failover")
 		return false
 	}
 	if r.Action == store.ErrorRuleRewrite && (r.RewriteTo < 100 || r.RewriteTo > 599) {

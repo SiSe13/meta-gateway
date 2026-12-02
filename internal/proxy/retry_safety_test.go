@@ -54,12 +54,16 @@ func TestReplayRiskStopReasonMatrix(t *testing.T) {
 		{"missing result", toolRequest, nil, false, "missing_result"},
 		{"account bound regardless of refusal", accountRequest, response(http.StatusTooManyRequests, ""), false, "account_bound"},
 		{"tool transport ambiguity", toolRequest, &relay.Result{Err: io.ErrUnexpectedEOF, WrittenWithoutReply: true}, false, "tool_execution_uncertain"},
+		{"tool canceled before write can fail over", toolRequest, &relay.Result{Err: context.Canceled}, false, ""},
+		{"tool canceled after write remains uncertain", toolRequest, &relay.Result{Err: context.Canceled, WrittenWithoutReply: true}, false, "tool_execution_uncertain"},
+		{"account-bound cancellation cannot migrate", accountRequest, &relay.Result{Err: context.Canceled}, false, "account_bound"},
 		{"tool 500 ambiguity", toolRequest, response(http.StatusInternalServerError, ""), false, "tool_execution_uncertain"},
 		{"tool timeout ambiguity", toolRequest, response(http.StatusGatewayTimeout, ""), false, "tool_execution_uncertain"},
 		{"tool 429 refusal", toolRequest, response(http.StatusTooManyRequests, ""), false, ""},
 		{"tool auth refusal", toolRequest, response(http.StatusUnauthorized, ""), false, ""},
 		{"tool structured overload refusal", toolRequest, response(http.StatusServiceUnavailable, `{"error":{"type":"overloaded_error"}}`), false, ""},
-		{"tool generic 503 ambiguity", toolRequest, response(http.StatusServiceUnavailable, `{"error":{"message":"unavailable"}}`), false, "tool_execution_uncertain"},
+		{"tool generic 503 is ambiguous", toolRequest, response(http.StatusServiceUnavailable, `{"error":{"message":"Service temporarily unavailable, please retry later"}}`), false, "tool_execution_uncertain"},
+		{"account-bound service unavailable", accountRequest, response(http.StatusServiceUnavailable, `{"error":{"message":"temporarily unavailable"}}`), false, "account_bound"},
 		{"tool recognized format refusal", toolRequest, response(http.StatusBadRequest, ""), true, ""},
 		{"tool generic 400 ambiguity", toolRequest, response(http.StatusBadRequest, ""), false, "tool_execution_uncertain"},
 		{"ordinary requests retain existing retry policy", ordinaryRequest, &relay.Result{Err: io.ErrUnexpectedEOF}, false, ""},
@@ -81,6 +85,67 @@ func TestReplayRiskStopReasonMatrix(t *testing.T) {
 	}
 	if got, err := io.ReadAll(result.Body); err != nil || string(got) != body {
 		t.Fatalf("body after policy check = %q, err=%v", got, err)
+	}
+}
+
+// 普通 503 不得盲目重放工具请求，结构化拒绝或精确规则才可放行。
+func TestToolRequestServiceUnavailableRequiresExplicitRefusalOrRule(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		errorBody    string
+		rule         bool
+		wantFailover bool
+	}{
+		{
+			name:      "generic 503 without rule",
+			errorBody: `{"error":{"message":"Service temporarily unavailable, please retry later"}}`,
+		},
+		{
+			name:         "generic 503 with explicit rule",
+			errorBody:    `{"error":{"message":"Service temporarily unavailable, please retry later"}}`,
+			rule:         true,
+			wantFailover: true,
+		},
+		{
+			name:         "structured overload refusal",
+			errorBody:    `{"error":{"type":"overloaded_error"}}`,
+			wantFailover: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := &queuedRelay{results: []*relay.Result{
+				response(http.StatusServiceUnavailable, tc.errorBody),
+				response(http.StatusOK, `{"choices":[{"message":{"content":"ok"}}]}`),
+			}}
+			service, db, _, _ := setupProxy(t, upstream)
+			service.SetChannelRetryTimes(0)
+			if tc.rule {
+				if _, err := db.ErrorRule.Create(&store.ErrorPassRule{
+					Name: "service unavailable", StatusCode: http.StatusServiceUnavailable,
+					Keyword: "temporarily unavailable", Action: store.ErrorRuleFailover, Enabled: true,
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			result, _ := service.ForwardWithMeta(t.Context(), Request{
+				RequestID: "tool-503-" + strings.ReplaceAll(tc.name, " ", "-"),
+				Method:    http.MethodPost, Model: "model", OpenAIPath: "chat/completions",
+				Body: []byte(`{"model":"model","messages":[{"role":"user","content":"run this"}],` +
+					`"tools":[{"type":"function","function":{"name":"run"}}]}`),
+			})
+			if result != nil && result.Body != nil {
+				defer result.Body.Close()
+			}
+			if tc.wantFailover {
+				if result == nil || result.StatusCode != http.StatusOK || len(upstream.calls) != 2 {
+					t.Fatalf("result=%+v calls=%v, want backup channel success", result, upstream.calls)
+				}
+				return
+			}
+			if result == nil || result.StatusCode != http.StatusServiceUnavailable || len(upstream.calls) != 1 {
+				t.Fatalf("result=%+v calls=%v, want one ambiguous 503 without replay", result, upstream.calls)
+			}
+		})
 	}
 }
 
@@ -490,6 +555,14 @@ func TestImageWritesNeverReplayAfterRefreshOrIdempotencyHeader(t *testing.T) {
 				response(http.StatusOK, `{"data":[]}`),
 			}}
 			service, db, memberID, _ := setupProxy(t, upstream)
+			if status == http.StatusServiceUnavailable {
+				if _, err := db.ErrorRule.Create(&store.ErrorPassRule{
+					Name: "image service unavailable", StatusCode: status,
+					Keyword: "image request failed", Action: store.ErrorRuleFailover, Enabled: true,
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
 			member, err := db.RouteMember.GetByID(memberID)
 			if err != nil {
 				t.Fatal(err)

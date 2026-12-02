@@ -57,10 +57,45 @@ func TestErrorRuleLifecycle(t *testing.T) {
 		t.Fatalf("model glob mismatch matched: %+v err=%v", got, err)
 	}
 
-	// 2xx/5xx never match (rules are 4xx-only).
+	got, err = db.ErrorRule.MatchErrorRule(200, "rate limit", "gpt-4o", 7)
+	if err != nil || got != nil {
+		t.Fatalf("success status matched: %+v err=%v", got, err)
+	}
+
+	// A rule for another status does not match a 5xx.
 	got, err = db.ErrorRule.MatchErrorRule(503, "rate limit", "gpt-4o", 7)
 	if err != nil || got != nil {
-		t.Fatalf("5xx matched: %+v err=%v", got, err)
+		t.Fatalf("wrong-status 5xx matched: %+v err=%v", got, err)
+	}
+
+	// Explicit 5xx rules match by status and case-insensitive body substring.
+	serviceRule := store.ErrorPassRule{
+		Name: "service-unavailable", StatusCode: 503, Keyword: "temporarily unavailable",
+		Action: store.ErrorRuleIgnoreMonitor, Enabled: true,
+	}
+	if _, err := db.ErrorRule.Create(&serviceRule); err != nil {
+		t.Fatal(err)
+	}
+	got, err = db.ErrorRule.MatchErrorRule(503, "Service temporarily unavailable, please retry later", "gpt-4o", 7)
+	if err != nil || got == nil || got.Name != serviceRule.Name {
+		t.Fatalf("503 keyword rule not matched: %+v err=%v", got, err)
+	}
+	got, err = db.ErrorRule.MatchErrorRule(503, "upstream overloaded", "gpt-4o", 7)
+	if err != nil || got != nil {
+		t.Fatalf("503 keyword mismatch matched: %+v err=%v", got, err)
+	}
+
+	// Status 0 keeps its legacy meaning and does not match arbitrary 5xx.
+	any4xx := store.ErrorPassRule{
+		Name: "any-4xx", StatusCode: 0, Keyword: "service unavailable",
+		Action: store.ErrorRulePassthrough, Enabled: true,
+	}
+	if _, err := db.ErrorRule.Create(&any4xx); err != nil {
+		t.Fatal(err)
+	}
+	got, err = db.ErrorRule.MatchErrorRule(503, "service unavailable", "gpt-4o", 7)
+	if err != nil || got != nil {
+		t.Fatalf("status 0 matched 5xx: %+v err=%v", got, err)
 	}
 
 	// Channel-scoped rule.
@@ -100,8 +135,8 @@ func TestErrorRuleLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 1 {
-		t.Fatalf("list len = %d, want 1", len(list))
+	if len(list) != 3 {
+		t.Fatalf("list len = %d, want 3", len(list))
 	}
 	_ = time.Now
 }

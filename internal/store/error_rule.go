@@ -13,17 +13,18 @@ const (
 	ErrorRulePassthrough   = "passthrough"
 	ErrorRuleRewrite       = "rewrite"
 	ErrorRuleIgnoreMonitor = "ignore_monitor"
+	ErrorRuleFailover      = "failover"
 )
 
 // ErrorPassRule is one configurable upstream-error handling rule.
 type ErrorPassRule struct {
 	ID         int64  `json:"id"`
 	Name       string `json:"name"`
-	StatusCode int    `json:"status_code"` // 0 = any 4xx
+	StatusCode int    `json:"status_code"` // 0 = any 4xx; explicit 4xx/5xx status codes are supported
 	Keyword    string `json:"keyword"`     // error-body substring, case-insensitive; empty = any
 	ModelGlob  string `json:"model_glob"`  // glob; empty = all models
 	ChannelID  int64  `json:"channel_id"`  // 0 = all channels
-	Action     string `json:"action"`      // passthrough | rewrite | ignore_monitor
+	Action     string `json:"action"`      // passthrough | rewrite | failover | ignore_monitor
 	RewriteTo  int    `json:"rewrite_to"`  // target status when action=rewrite
 	Enabled    bool   `json:"enabled"`
 	CreatedAt  string `json:"created_at"`
@@ -118,7 +119,7 @@ func (s *ErrorPassRuleStore) Delete(id int64) error {
 // MatchErrorRule finds the first enabled rule that applies to the upstream
 // error (status + body text) for this model/channel. Nil = no rule.
 func (s *ErrorPassRuleStore) MatchErrorRule(status int, bodyText, model string, channelID int64) (*ErrorPassRule, error) {
-	if status < 400 || status > 499 {
+	if status < 400 || status > 599 {
 		return nil, nil
 	}
 	rules, err := s.ListEnabled()
@@ -127,7 +128,7 @@ func (s *ErrorPassRuleStore) MatchErrorRule(status int, bodyText, model string, 
 	}
 	for i := range rules {
 		r := &rules[i]
-		if r.StatusCode != 0 && r.StatusCode != status {
+		if (r.StatusCode == 0 && status >= 500) || (r.StatusCode != 0 && r.StatusCode != status) {
 			continue
 		}
 		if r.Keyword != "" && !strings.Contains(strings.ToLower(bodyText), strings.ToLower(r.Keyword)) {

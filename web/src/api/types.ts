@@ -1194,11 +1194,11 @@ export interface CatalogPolicyInput {
 export interface ErrorPassRule {
   id?: number;
   name: string;
-  status_code: number; // 0 = any 4xx
+  status_code: number; // 0 = any 4xx; explicit 4xx/5xx status codes are supported
   keyword: string;
   model_glob: string;
   channel_id: number; // 0 = all
-  action: "passthrough" | "rewrite" | "ignore_monitor";
+  action: "passthrough" | "rewrite" | "ignore_monitor" | "failover";
   rewrite_to: number;
   enabled: boolean;
   created_at?: string;

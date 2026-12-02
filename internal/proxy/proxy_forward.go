@@ -692,7 +692,8 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 					}
 				}
 				if responsesPassthroughFallback && !responsesFallbackTried {
-					responsesInputMismatch = s.responsesInputFallback(req, candidate.Channel.ID, result)
+					responsesInputMismatch = s.responsesInputFallback(req, candidate.Channel.ID, result) ||
+						s.responsesToolVariantFallback(req, requestBody, candidate.Channel.ID, result)
 				}
 				if responsesPassthroughFallback && !responsesFallbackTried && result != nil && result.Err == nil &&
 					(result.StatusCode == http.StatusNotFound || result.StatusCode == http.StatusMethodNotAllowed || responsesInputMismatch) {
@@ -840,11 +841,18 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 					attemptCancel = nil
 				}
 				category, retryable = classifyForChannel(result, domain.ParseRetryConfig(candidate.Channel.RetryConfig))
-				// Match passthrough rules before credential refresh, same-key retry,
-				// key rotation, or channel failover can replay this request.
-				// Ignore-monitor keeps the retry policy and only suppresses health
-				// bookkeeping for this response.
-				if result.Err == nil && result.StatusCode >= 400 && result.StatusCode < 500 {
+				// Responses 的 503 默认不跨渠道重放；只有明确匹配的服务不可用规则
+				// 才能开启例外，避免把含义不明的所有 503 都当成可重放拒绝。
+				responsesServiceUnavailable := normalizedRelayPath(req.OpenAIPath) == "responses" &&
+					result != nil && result.Err == nil && result.StatusCode == http.StatusServiceUnavailable
+				if responsesServiceUnavailable {
+					canTryNextChannel = false
+				}
+				configuredToolServiceUnavailable := false
+				// Match rules before credential refresh, same-key retry, key rotation,
+				// or channel failover can replay this request. Ignore-monitor keeps
+				// the retry policy and only suppresses health bookkeeping.
+				if result.Err == nil && result.StatusCode >= 400 && result.StatusCode <= 599 {
 					errorText := modelNotFoundText(result)
 					rule, matchErr := s.db.ErrorRule.MatchErrorRule(result.StatusCode, errorText, req.Model, candidate.Channel.ID)
 					if matchErr == nil && rule != nil {
@@ -856,8 +864,19 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 							category = "error_rule_" + rule.Action
 							errorRulePassthrough = true
 							errorRuleName = rule.Name
+						case store.ErrorRuleFailover:
+							configuredToolServiceUnavailable = result.StatusCode == http.StatusServiceUnavailable &&
+								attemptRisk == toolRequest
+							if attemptRisk != accountRequest &&
+								(retrySafe || normalizedRelayPath(req.OpenAIPath) == "responses" || imagesReplayOnReject) {
+								canTryNextChannel = true
+							}
 						case store.ErrorRuleIgnoreMonitor:
 							monitorSkipped = true
+							if responsesServiceUnavailable && attemptRisk != accountRequest {
+								canTryNextChannel = true
+								configuredToolServiceUnavailable = attemptRisk == toolRequest
+							}
 							log.Printf("proxy: error rule %q ignore-monitor status=%d model=%s channel=%d (request_id=%s)", rule.Name, result.StatusCode, req.Model, candidate.Channel.ID, req.RequestID)
 						}
 					}
@@ -868,15 +887,24 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 					result.StatusCode >= 200 && result.StatusCode < 300 {
 					category = responsesFallbackCategory
 				}
-				// A transport-level timeout (outbound header/TLS timeout) surfaces
-				// as context.DeadlineExceeded even though the client request
-				// context is still alive and waiting. Reclassify it as a retryable
-				// transport failure so the failover walk can try a faster channel;
-				// only our own per-attempt cap (attemptDeadlineFired) or a dead
-				// request context keeps the terminal "cancelled" semantics.
-				if errors.Is(result.Err, context.DeadlineExceeded) && ctx.Err() == nil && !attemptDeadlineFired {
+				// Outbound timeouts and child-context cancellations are transport
+				// failures while the caller is still waiting. Keep caller cancellation
+				// and this attempt's own timeout terminal.
+				if result.StatusCode == 0 && errors.Is(result.Err, context.DeadlineExceeded) &&
+					ctx.Err() == nil && !attemptDeadlineFired {
 					category = "transport"
 					retryable = true
+				}
+				if result.StatusCode == 0 && errors.Is(result.Err, context.Canceled) &&
+					ctx.Err() == nil && !attemptDeadlineFired {
+					category = "transport"
+					retryable = true
+				}
+				if result.StatusCode == 0 &&
+					(errors.Is(result.Err, context.Canceled) || errors.Is(result.Err, context.DeadlineExceeded)) &&
+					ctx.Err() == nil && !attemptDeadlineFired &&
+					normalizedRelayPath(req.OpenAIPath) == "responses" && !retrySafe {
+					canTryNextChannel = attemptRisk != accountRequest && !result.WrittenWithoutReply
 				}
 				localAdapterFailure := isLocalFailure(result.Err)
 				// 401 refresh-retry: an expired session/access-token credential is
@@ -932,6 +960,10 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 					result != nil && result.Err == nil &&
 					(result.StatusCode == http.StatusNotFound || result.StatusCode == http.StatusMethodNotAllowed)
 				replayStopReason := attemptRisk.stopReason(result, responsesInputMismatch || responsesEndpointRejected)
+				if attemptRisk == toolRequest && result != nil && result.Err == nil &&
+					result.StatusCode == http.StatusServiceUnavailable && configuredToolServiceUnavailable {
+					replayStopReason = ""
+				}
 				if replayStopReason != "" && !(result.Err == nil && result.StatusCode >= 200 && result.StatusCode < 300) {
 					stopWalk = true
 					retryable = false
@@ -955,7 +987,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 					audit.AllowKeyRotation = replayStopReason == "" && keyIndex+1 < len(apiKeys) &&
 						(retryable || toolKeyFailover)
 					audit.AllowCrossChannelFailover = replayStopReason == "" && canTryNextChannel &&
-						!pinnedUpstream(req) && attempt < maxAttempts &&
+						ctx.Err() == nil && !pinnedUpstream(req) && attempt < maxAttempts &&
 						(retryable || result.Err == nil && result.StatusCode >= 400 && result.StatusCode < 500)
 					switch {
 					case replayStopReason != "":
@@ -1138,7 +1170,8 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 		// A dead request context (client gone, request deadline) or our own
 		// per-attempt patience cap ends the walk. Transport-level timeouts with
 		// a still-waiting client were reclassified above and keep failing over.
-		if ctx.Err() != nil || errors.Is(result.Err, context.Canceled) || attemptDeadlineFired {
+		if ctx.Err() != nil || attemptDeadlineFired ||
+			(errors.Is(result.Err, context.Canceled) && !retryable) {
 			finishReplayAudit()
 			return result, meta
 		}
@@ -1186,7 +1219,8 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 				// account — retire the variant, keep walking this channel.
 				memberScopedFailure = true
 			case result.Err == nil && result.StatusCode >= 400 &&
-				result.StatusCode != http.StatusUnauthorized && result.StatusCode != http.StatusForbidden:
+				result.StatusCode != http.StatusUnauthorized && result.StatusCode != http.StatusForbidden &&
+				result.StatusCode != http.StatusServiceUnavailable:
 				memberScopedFailure = true
 			}
 			if pinnedUpstream(req) {

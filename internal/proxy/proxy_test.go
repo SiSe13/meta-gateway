@@ -22,6 +22,7 @@ import (
 type queuedRelay struct {
 	results []*relay.Result
 	calls   []string
+	cancel  context.CancelFunc
 	bodies  [][]byte
 	// auths records the Authorization header of each forwarded call, so a test
 	// can check what the attempt log says against the key that actually went
@@ -49,6 +50,9 @@ func (r *queuedRelay) ChatCompletionsContext(_ context.Context, upstreamURL, _ s
 func (r *queuedRelay) ForwardWithHeaders(_ context.Context, _, upstreamURL string, headers http.Header, body []byte) *relay.Result {
 	r.bodies = append(r.bodies, append([]byte(nil), body...))
 	r.auths = append(r.auths, headers.Get("Authorization"))
+	if r.cancel != nil {
+		r.cancel()
+	}
 	return r.ChatCompletionsContext(context.Background(), upstreamURL, "", nil, false)
 }
 
@@ -901,9 +905,14 @@ func TestRetryExhaustionReturnsLastUpstreamResponse(t *testing.T) {
 }
 
 func TestCancellationDoesNotRetry(t *testing.T) {
-	upstream := &queuedRelay{results: []*relay.Result{{Err: fmt.Errorf("relay: %w", context.Canceled)}}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	upstream := &queuedRelay{
+		results: []*relay.Result{{Err: fmt.Errorf("relay: %w", context.Canceled)}},
+		cancel:  cancel,
+	}
 	service, _, _, _ := setupProxy(t, upstream)
-	result := service.ChatCompletions(context.Background(), Request{RequestID: "req-3", Model: "model", Body: []byte(`{}`)})
+	result := service.ChatCompletions(ctx, Request{RequestID: "req-3", Model: "model", Body: []byte(`{}`)})
 	if !errors.Is(result.Err, context.Canceled) || len(upstream.calls) != 1 {
 		t.Fatalf("result=%+v calls=%#v", result, upstream.calls)
 	}
