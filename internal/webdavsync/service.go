@@ -93,18 +93,7 @@ func (c Connection) complete() bool {
 		strings.TrimSpace(c.Password) != ""
 }
 
-// effectiveDownloadCron / effectiveUploadCron resolve the per-direction
-// schedule, falling back to the legacy shared CronExpr (env bootstrap).
-func (cfg Config) effectiveDownloadCron() string {
-	if c := strings.TrimSpace(cfg.DownloadCron); c != "" {
-		return c
-	}
-	if c := strings.TrimSpace(cfg.CronExpr); c != "" {
-		return c
-	}
-	return "0 */6 * * *"
-}
-
+// effectiveUploadCron resolves the export schedule, falling back to the legacy shared CronExpr.
 func (cfg Config) effectiveUploadCron() string {
 	if c := strings.TrimSpace(cfg.UploadCron); c != "" {
 		return c

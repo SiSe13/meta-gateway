@@ -22,6 +22,10 @@ Docker image (`sise13/meta-gateway:<version>`).
 
 - 覆盖 Responses compact 透传、重放安全边界、5xx 规则、New-API Key 额度查询和云备份/AAH 独立连接流程。
 
+### Fixed
+
+- 清理 WebDAV 调度重构遗留的未使用代码，修复 Go 静态分析门禁。
+
 ## [v1.2.2] - 2026-12-01
 
 ### Improved
