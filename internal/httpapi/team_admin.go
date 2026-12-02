@@ -400,6 +400,7 @@ func (h *TeamHandler) updateUser(w http.ResponseWriter, r *http.Request) {
 	if req.Role != nil && !teamOwner(w, r) {
 		return
 	}
+	previousRole, previousStatus := u.Role, u.Status
 	if req.Name != nil {
 		u.Name = strings.TrimSpace(*req.Name)
 		if u.Name == "" || len(u.Name) > 80 {
@@ -486,16 +487,27 @@ func (h *TeamHandler) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	set := `name=?,status=?,role=?,policy_id=?,max_keys=?,max_concurrent=?,rpm=?,allow_routing=?,allow_request_preferences=?,quota_total_tokens=?,quota_total_cost=?,session_version=session_version+1`
+	set := `name=?,status=?,role=?,policy_id=?,max_keys=?,max_concurrent=?,rpm=?,allow_routing=?,allow_request_preferences=?,quota_total_tokens=?,quota_total_cost=?`
 	args := []any{u.Name, u.Status, u.Role, u.PolicyID, u.MaxKeys, u.MaxConcurrent, u.RPM, u.AllowRouting, u.AllowRequestPreferences, u.QuotaTotalTokens, u.QuotaTotalCost}
+	// 角色和状态会随编辑表单原样提交；只有实际变更才撤销登录。
+	revokeSessions := u.Role != previousRole || u.Status != previousStatus
+	if revokeSessions {
+		set += `,session_version=session_version+1`
+	}
 	if resetUsed {
 		set += `,quota_used_tokens=0,quota_used_cost=0`
 	}
-	_, err = tx.Exec(`UPDATE team_users SET `+set+` WHERE id=?`, append(args, u.ID)...)
+	// 不让并发的普通编辑覆盖已经生效的暂停、角色变更或密码重置。
+	var updatedID int64
+	err = tx.QueryRow(`UPDATE team_users SET `+set+` WHERE id=? AND session_version=? RETURNING id`, append(args, u.ID, u.Version)...).Scan(&updatedID)
+	if errors.Is(err, sql.ErrNoRows) {
+		teamFail(w, 409, "user_changed")
+		return
+	}
 	if err == nil && groupsChanged {
 		err = replaceUserPolicyGroups(tx, u.ID, policyIDs)
 	}
-	if err == nil {
+	if err == nil && revokeSessions {
 		_, err = tx.Exec(`DELETE FROM team_sessions WHERE user_id=?`, u.ID)
 	}
 	if err == nil {

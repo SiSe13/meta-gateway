@@ -231,6 +231,53 @@ func TestTeamModeLifecycleAndRoles(t *testing.T) {
 	member.request("GET", "/me/keys", nil, 200)
 }
 
+func TestTeamMemberEditsKeepSession(t *testing.T) {
+	e := newTeamTestEnv(t)
+	e.enable()
+	member := e.member("alice", "member")
+	path := fmt.Sprintf("/admin/team/users/%d", member.userID)
+	me := func() TeamUser {
+		t.Helper()
+		var account struct{ User TeamUser }
+		if err := json.Unmarshal(member.request("GET", "/me", nil, 200), &account); err != nil {
+			t.Fatal(err)
+		}
+		return account.User
+	}
+
+	// 编辑表单会连同未改动的状态和角色一起提交。
+	e.admin("PATCH", path, map[string]any{"name": "Alice", "role": "member", "status": "active", "max_concurrent": 7}, 200)
+	if u := me(); u.Name != "Alice" || u.MaxConcurrent != 7 {
+		t.Fatal("原会话没有读到编辑后的名称和并发上限")
+	}
+	e.admin("PATCH", path, map[string]any{"quota_total_tokens": 1000, "quota_total_cost": 12.5, "quota_reset": true}, 200)
+	if u := me(); u.QuotaTotalTokens != 1000 || u.QuotaTotalCost != 12.5 {
+		t.Fatal("原会话没有读到最新额度")
+	}
+	e.admin("POST", path+"/concurrency", map[string]any{"amount": 2}, 200)
+	if u := me(); u.MaxConcurrent != 9 {
+		t.Fatal("原会话没有读到追加的并发额度")
+	}
+
+	e.admin("POST", path+"/revoke-sessions", nil, 200)
+	member.request("GET", "/me", nil, 401)
+}
+
+func TestTeamMemberSecurityChangesEndSession(t *testing.T) {
+	e := newTeamTestEnv(t)
+	e.enable()
+	member := e.member("alice", "member")
+	path := fmt.Sprintf("/admin/team/users/%d", member.userID)
+	e.admin("PATCH", path, map[string]string{"role": "admin"}, 200)
+	member.request("GET", "/me", nil, 401)
+	member.login("alice", "member-password-123")
+	member.request("GET", "/admin/team/users", nil, 200)
+
+	e.admin("PATCH", path, map[string]string{"status": "paused"}, 200)
+	e.admin("PATCH", path, map[string]string{"status": "active"}, 200)
+	member.request("GET", "/me", nil, 401)
+}
+
 func TestTeamSessionDetailsAndLogoutOthers(t *testing.T) {
 	e := newTeamTestEnv(t)
 	e.enable()

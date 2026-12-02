@@ -155,7 +155,8 @@ const zh = {
   revokeSessionsConfirmTitle: "确认退出用户会话？",
   revokeSessionsConfirmMessage: "将退出 {name} 的所有登录会话，该用户需要重新登录。",
   protectedOwner: "站长账户不可停用或降级",
-  userChangeHint: "变更会撤销该用户的现有登录会话。暂停与恢复不会覆盖 Key 自身的启停状态。",
+  userChangeHint:
+    "修改资料、授权分组、额度或并发上限无需重新登录。更换角色或暂停账户会退出所有会话。暂停与恢复不会改变令牌自身的启停状态。",
   policiesHint:
     "每个授权分组定义一组模型与渠道权限；成员可加入多个分组，最终权限为各组授权的并集。",
   newPolicy: "新建授权分组",
@@ -682,7 +683,7 @@ const en: Record<keyof typeof zh, string> = {
     "All login sessions for {name} will end, and the user will need to sign in again.",
   protectedOwner: "The owner cannot be paused or demoted",
   userChangeHint:
-    "Changes revoke existing login sessions. Pausing or restoring does not override individual key states.",
+    "Profile, group, quota and concurrency changes keep the user signed in. Changing roles or pausing the account ends all sessions. Pausing or restoring leaves each token’s status unchanged.",
   policiesHint:
     "Each authorization group grants a set of models and channels. Members can join multiple groups and receive the union of their grants.",
   newPolicy: "New authorization group",
@@ -1121,6 +1122,10 @@ export const teamError = (error: unknown, locale: string) => {
     ],
     invalid_username: ["用户名格式或显示名称不正确", "Invalid username or display name"],
     username_taken: ["用户名已被使用", "Username already exists"],
+    user_changed: [
+      "账户已发生变更，请刷新后重试",
+      "The account has changed. Refresh and try again.",
+    ],
     invitation_invalid: [
       "邀请或恢复链接已失效、被撤销或已使用",
       "Invitation or recovery link is invalid or expired",
