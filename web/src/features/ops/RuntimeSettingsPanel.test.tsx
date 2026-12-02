@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Link, MemoryRouter } from "react-router-dom";
 import type { ReactNode } from "react";
@@ -7,6 +7,7 @@ import { I18nProvider } from "../../i18n";
 import { SessionProvider } from "../../session";
 import { ToastProvider } from "../../toast";
 import { RuntimeSettingsPanel } from "./RuntimeSettingsPanel";
+import type { ErrorPassRule } from "../../api/types";
 
 afterEach(() => {
   cleanup();
@@ -115,6 +116,52 @@ it("shows an initial load failure with a working retry instead of endless loadin
   expect(before).toBeGreaterThan(0);
   fireEvent.click(retry);
   await waitFor(() => expect(reads()).toBeGreaterThan(before));
+});
+
+it("keeps the error rule draft until a named rule is saved and read back", async () => {
+  const server = runtimeServer(() => payload());
+  const rules: ErrorPassRule[] = [];
+  let writes = 0;
+  let readFailed = true;
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) !== "/admin/error-rules") return server.fetcher(input, init);
+    if (init?.method === "POST") {
+      if (++writes === 1) return Response.json({ error: "Rule write failed" }, { status: 503 });
+      const rule = { ...JSON.parse(String(init.body)), id: 1 };
+      rules.push(rule);
+      return Response.json(rule);
+    }
+    if (readFailed) return Response.json({ error: "Rule read failed" }, { status: 503 });
+    return Response.json({ items: rules });
+  });
+  mount(<RuntimeSettingsPanel />, undefined, ["/settings?tab=runtime&section=errorRules"]);
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  expect(screen.queryByText(/No rules yet/i)).not.toBeInTheDocument();
+  readFailed = false;
+  fireEvent.click(retry);
+  await screen.findByText(/No rules yet/i);
+
+  fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Add rule" }));
+  const name = dialog.getByRole("textbox", { name: "Name" });
+  const keyword = dialog.getByRole("textbox", { name: "Error keyword" });
+  const save = dialog.getByRole("button", { name: "Save" });
+  fireEvent.change(keyword, { target: { value: "rate limit" } });
+  for (const blank of ["", "   "]) {
+    fireEvent.change(name, { target: { value: blank } });
+    fireEvent.click(save);
+    expect(name).toHaveAccessibleDescription("Please enter a name.");
+    expect(name).toHaveFocus();
+    expect(writes).toBe(0);
+  }
+  fireEvent.change(name, { target: { value: "  Limit response  " } });
+  fireEvent.click(save);
+  expect(await dialog.findByText("Rule write failed")).toBeVisible();
+  expect(keyword).toHaveValue("rate limit");
+  fireEvent.click(save);
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(await screen.findByText("Limit response")).toBeInTheDocument();
+  expect(rules).toMatchObject([{ name: "Limit response", keyword: "rate limit" }]);
 });
 
 // The shell sidebar owns settings navigation; a section query restores the

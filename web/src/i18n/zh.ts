@@ -3295,6 +3295,7 @@ export const zh: Dict = {
   "ops.runtime.metricsToken": "监控令牌",
   "ops.runtime.metricsTokenNone": "未配置",
   "ops.errorRules.title": "上游错误处理规则",
+  "ops.rules.nameRequired": "请填写名称",
   "ops.factoryReset.title": "工厂重置",
   "ops.factoryReset.hint":
     "清空全部业务数据（渠道、Key、路由、模型、日志、额度、历史、规则）。站点、运行设置、TOTP 与备份保留。",

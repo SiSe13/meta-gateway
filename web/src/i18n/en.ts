@@ -3582,6 +3582,7 @@ export const en: Dict = {
   "ops.runtime.metricsToken": "Metrics token",
   "ops.runtime.metricsTokenNone": "not configured",
   "ops.errorRules.title": "Upstream error handling rules",
+  "ops.rules.nameRequired": "Please enter a name.",
   "ops.factoryReset.title": "Factory reset",
   "ops.factoryReset.hint":
     "Wipe all business data (channels, keys, routes, models, logs, quotas, histories, rules). Sites, runtime settings, TOTP and backups are kept.",

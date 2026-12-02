@@ -26,7 +26,6 @@ export function RuleEditorFooter({
     <>
       {error ? <div className="inline-error">{error.message}</div> : null}
       <div className="dialog-actions">
-        <span className="flex-spacer" />
         <Button variant="secondary" disabled={pending} onClick={onCancel}>
           {t("common.cancel")}
         </Button>

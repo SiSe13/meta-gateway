@@ -787,7 +787,7 @@ export function Field({
         </label>
       )}
       {error ? (
-        <span className="field-error" id={errorId} role="alert">
+        <span className="field-error" data-visible id={errorId} role="alert">
           {error}
         </span>
       ) : null}

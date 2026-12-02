@@ -10,12 +10,13 @@ import { useSession } from "../../session";
 import {
   CheckboxControl,
   ConfirmDialog,
-  Dialog,
+  ErrorState,
   Field,
   InfoTip,
+  Loading,
   SelectControl,
 } from "../../components/ui";
-import { RuleEditorFooter } from "./RuleEditorFooter";
+import { RuleEditorDialog } from "./RuleEditorDialog";
 
 export // Upstream error rules: status/keyword → passthrough / rewrite / failover /
 // ignore_monitor. Read live on every request, so edits apply instantly.
@@ -35,6 +36,7 @@ function ErrorRulesPanel() {
     mutationFn: (value: ErrorPassRule) =>
       value.id ? service.updateErrorRule(value.id, value) : service.createErrorRule(value),
     invalidateKeys: [["error-rules"]],
+    toastOnError: false,
   });
   const remove = useAdminMutation({
     mutationFn: (id: number) => service.deleteErrorRule(id),
@@ -53,7 +55,7 @@ function ErrorRulesPanel() {
         <HeroButton
           {...addButtonTitle}
           type="button"
-          className="icon-button runtime-rule-add"
+          className="runtime-rule-add"
           isIconOnly
           aria-label={t("ops.errorRules.add")}
           onPress={() =>
@@ -73,7 +75,11 @@ function ErrorRulesPanel() {
         </HeroButton>
       </div>
       <p className="muted panel-lede">{t("ops.errorRules.lede")}</p>
-      {items.length === 0 ? (
+      {query.isPending ? (
+        <Loading />
+      ) : query.isError ? (
+        <ErrorState error={query.error} retry={() => void query.refetch()} />
+      ) : items.length === 0 ? (
         <div className="runtime-rule-empty-state">
           <span className="runtime-rule-empty-icon" aria-hidden="true">
             <GitBranch size={18} />
@@ -117,11 +123,13 @@ function ErrorRulesPanel() {
           value={draft}
           pending={save.isPending}
           error={save.error as Error | null}
-          onClose={() => setDraft(null)}
-          onSave={(value) => {
-            save.mutate(value as ErrorPassRule);
+          onClose={() => {
+            save.reset();
             setDraft(null);
           }}
+          onSave={(value) =>
+            save.mutate(value as ErrorPassRule, { onSuccess: () => setDraft(null) })
+          }
         />
       ) : null}
       {confirmDelete ? (
@@ -158,88 +166,77 @@ function ErrorRuleEditor({
   const [form, setForm] = useState<Partial<ErrorPassRule>>(value);
   const patch = (p: Partial<ErrorPassRule>) => setForm((current) => ({ ...current, ...p }));
   return (
-    <Dialog
+    <RuleEditorDialog
       title={form.id ? t("ops.errorRules.edit") : t("ops.errorRules.add")}
+      name={form.name ?? ""}
+      onNameChange={(name) => patch({ name })}
       onClose={onClose}
-      busy={pending}
+      pending={pending}
+      error={error}
+      onSave={(name) => onSave({ ...form, name })}
     >
-      <div className="meta-form">
-        <Field label={t("ops.errorRules.name")}>
-          <HeroInput
-            value={form.name ?? ""}
-            onChange={(e) => patch({ name: e.target.value })}
-            disabled={pending}
-          />
-        </Field>
-        <Field label={t("ops.errorRules.status")}>
+      <Field label={t("ops.errorRules.status")}>
+        <HeroInput
+          type="number"
+          min={0}
+          max={599}
+          value={form.status_code ?? 0}
+          onChange={(e) => patch({ status_code: Number(e.target.value) || 0 })}
+          disabled={pending}
+        />
+      </Field>
+      <Field label={t("ops.errorRules.keyword")}>
+        <HeroInput
+          value={form.keyword ?? ""}
+          placeholder="rate limit, insufficient_quota, temporarily unavailable…"
+          onChange={(e) => patch({ keyword: e.target.value })}
+          disabled={pending}
+        />
+      </Field>
+      <Field label={t("ops.errorRules.modelGlob")}>
+        <HeroInput
+          value={form.model_glob ?? ""}
+          placeholder="gpt-*"
+          onChange={(e) => patch({ model_glob: e.target.value })}
+          disabled={pending}
+        />
+      </Field>
+      <Field label={t("ops.errorRules.action")}>
+        <SelectControl
+          value={form.action ?? "passthrough"}
+          onChange={(e) =>
+            patch({
+              action: e.target.value as "passthrough" | "rewrite" | "ignore_monitor" | "failover",
+            })
+          }
+          disabled={pending}
+        >
+          <option value="passthrough">{t("ops.errorRules.actionPassthrough")}</option>
+          <option value="rewrite">{t("ops.errorRules.actionRewrite")}</option>
+          <option value="failover">{t("ops.errorRules.actionFailover")}</option>
+          <option value="ignore_monitor">{t("ops.errorRules.actionIgnore")}</option>
+        </SelectControl>
+      </Field>
+      {form.action === "rewrite" ? (
+        <Field label={t("ops.errorRules.rewriteTo")}>
           <HeroInput
             type="number"
-            min={0}
+            min={100}
             max={599}
-            value={form.status_code ?? 0}
-            onChange={(e) => patch({ status_code: Number(e.target.value) || 0 })}
+            value={form.rewrite_to ?? 0}
+            onChange={(e) => patch({ rewrite_to: Number(e.target.value) || 0 })}
             disabled={pending}
           />
         </Field>
-        <Field label={t("ops.errorRules.keyword")}>
-          <HeroInput
-            value={form.keyword ?? ""}
-            placeholder="rate limit, insufficient_quota, temporarily unavailable…"
-            onChange={(e) => patch({ keyword: e.target.value })}
-            disabled={pending}
-          />
-        </Field>
-        <Field label={t("ops.errorRules.modelGlob")}>
-          <HeroInput
-            value={form.model_glob ?? ""}
-            placeholder="gpt-*"
-            onChange={(e) => patch({ model_glob: e.target.value })}
-            disabled={pending}
-          />
-        </Field>
-        <Field label={t("ops.errorRules.action")}>
-          <SelectControl
-            value={form.action ?? "passthrough"}
-            onChange={(e) =>
-              patch({
-                action: e.target.value as "passthrough" | "rewrite" | "ignore_monitor" | "failover",
-              })
-            }
-            disabled={pending}
-          >
-            <option value="passthrough">{t("ops.errorRules.actionPassthrough")}</option>
-            <option value="rewrite">{t("ops.errorRules.actionRewrite")}</option>
-            <option value="failover">{t("ops.errorRules.actionFailover")}</option>
-            <option value="ignore_monitor">{t("ops.errorRules.actionIgnore")}</option>
-          </SelectControl>
-        </Field>
-        {form.action === "rewrite" ? (
-          <Field label={t("ops.errorRules.rewriteTo")}>
-            <HeroInput
-              type="number"
-              min={100}
-              max={599}
-              value={form.rewrite_to ?? 0}
-              onChange={(e) => patch({ rewrite_to: Number(e.target.value) || 0 })}
-              disabled={pending}
-            />
-          </Field>
-        ) : null}
-        <label className="check is-tight">
-          <CheckboxControl
-            checked={form.enabled ?? true}
-            onChange={(e) => patch({ enabled: e.target.checked })}
-            disabled={pending}
-          />
-          <span>{t("common.enabled")}</span>
-        </label>
-      </div>
-      <RuleEditorFooter
-        pending={pending}
-        error={error}
-        onCancel={onClose}
-        onSave={() => onSave(form)}
-      />
-    </Dialog>
+      ) : null}
+      <label className="check is-tight">
+        <CheckboxControl
+          checked={form.enabled ?? true}
+          onChange={(e) => patch({ enabled: e.target.checked })}
+          disabled={pending}
+        />
+        <span>{t("common.enabled")}</span>
+      </label>
+    </RuleEditorDialog>
   );
 }

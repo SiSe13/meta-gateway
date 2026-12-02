@@ -3955,6 +3955,10 @@ td.actions {
   margin-top: 14px;
 }
 
+.runtime-rule-dialog .dialog-actions {
+  justify-content: center;
+}
+
 /* —— Model name unification assistant —— */
 .unify-intro {
   margin: 0 0 12px;
@@ -7215,23 +7219,17 @@ label.check input[type="checkbox"]:not(.switch) {
     background var(--dur-fast, 120ms) ease;
 }
 
-.runtime-rule-add:hover:not(:disabled) {
+.runtime-rule-add:is(:hover, [data-hovered], :focus-visible):not(:disabled) {
   transform: translateY(-1px);
   background: var(--primary-hover, var(--primary));
   box-shadow: 0 5px 12px color-mix(in srgb, var(--primary) 26%, transparent);
-}
-
-.theme-metapi .runtime-rule-add.button--icon-only,
-.runtime-rule-add {
-  color: #fff;
 }
 
 .runtime-rule-add svg {
   display: block;
   width: 18px;
   height: 18px;
-  stroke: #fff;
-  opacity: 1;
+  stroke: currentColor;
 }
 
 .runtime-rule-empty-state {

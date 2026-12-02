@@ -10,12 +10,13 @@ import { useSession } from "../../session";
 import {
   CheckboxControl,
   ConfirmDialog,
-  Dialog,
+  ErrorState,
   Field,
   InfoTip,
+  Loading,
   SelectControl,
 } from "../../components/ui";
-import { RuleEditorFooter } from "./RuleEditorFooter";
+import { RuleEditorDialog } from "./RuleEditorDialog";
 
 export // Alert rules: metric/operator/threshold/window/sustained → webhook.
 function AlertRulesPanel() {
@@ -34,6 +35,7 @@ function AlertRulesPanel() {
     mutationFn: (value: AlertRule) =>
       value.id ? service.updateAlertRule(value.id, value) : service.createAlertRule(value),
     invalidateKeys: [["alert-rules"]],
+    toastOnError: false,
   });
   const remove = useAdminMutation({
     mutationFn: (id: number) => service.deleteAlertRule(id),
@@ -52,7 +54,7 @@ function AlertRulesPanel() {
         <HeroButton
           {...addButtonTitle}
           type="button"
-          className="icon-button runtime-rule-add"
+          className="runtime-rule-add"
           isIconOnly
           aria-label={t("ops.alertRules.add")}
           onPress={() =>
@@ -73,7 +75,11 @@ function AlertRulesPanel() {
         </HeroButton>
       </div>
       <p className="muted panel-lede">{t("ops.alertRules.lede")}</p>
-      {items.length === 0 ? (
+      {query.isPending ? (
+        <Loading />
+      ) : query.isError ? (
+        <ErrorState error={query.error} retry={() => void query.refetch()} />
+      ) : items.length === 0 ? (
         <p className="is-quiet panel-note">{t("ops.alertRules.empty")}</p>
       ) : (
         <div className="error-rules-list">
@@ -117,11 +123,11 @@ function AlertRulesPanel() {
           metrics={metrics}
           pending={save.isPending}
           error={save.error instanceof Error ? save.error : null}
-          onClose={() => setDraft(null)}
-          onSave={(value) => {
-            save.mutate(value as AlertRule);
+          onClose={() => {
+            save.reset();
             setDraft(null);
           }}
+          onSave={(value) => save.mutate(value as AlertRule, { onSuccess: () => setDraft(null) })}
         />
       ) : null}
       {confirmDelete ? (
@@ -160,104 +166,93 @@ function AlertRuleEditor({
   const [form, setForm] = useState<Partial<AlertRule>>(value);
   const patch = (p: Partial<AlertRule>) => setForm((current) => ({ ...current, ...p }));
   return (
-    <Dialog
+    <RuleEditorDialog
       title={form.id ? t("ops.alertRules.edit") : t("ops.alertRules.add")}
+      name={form.name ?? ""}
+      onNameChange={(name) => patch({ name })}
       onClose={onClose}
-      busy={pending}
+      pending={pending}
+      error={error}
+      onSave={(name) => onSave({ ...form, name })}
     >
-      <div className="meta-form">
-        <Field label={t("ops.alertRules.name")}>
-          <HeroInput
-            value={form.name ?? ""}
-            onChange={(e) => patch({ name: e.target.value })}
-            disabled={pending}
-          />
-        </Field>
-        <Field label={t("ops.alertRules.metric")}>
+      <Field label={t("ops.alertRules.metric")}>
+        <SelectControl
+          value={form.metric ?? "request_fail_rate"}
+          onChange={(e) => patch({ metric: e.target.value })}
+          disabled={pending}
+        >
+          {Object.entries(metrics).map(([key, desc]) => (
+            <option key={key} value={key} title={desc}>
+              {key}
+            </option>
+          ))}
+        </SelectControl>
+      </Field>
+      <div className="alert-rule-row2">
+        <Field label={t("ops.alertRules.operator")}>
           <SelectControl
-            value={form.metric ?? "request_fail_rate"}
-            onChange={(e) => patch({ metric: e.target.value })}
+            value={form.operator ?? "gt"}
+            onChange={(e) =>
+              patch({
+                operator: e.target.value as AlertRule["operator"],
+              })
+            }
             disabled={pending}
           >
-            {Object.entries(metrics).map(([key, desc]) => (
-              <option key={key} value={key} title={desc}>
-                {key}
+            {["gt", "gte", "lt", "lte", "eq", "neq"].map((op) => (
+              <option key={op} value={op}>
+                {op}
               </option>
             ))}
           </SelectControl>
         </Field>
-        <div className="alert-rule-row2">
-          <Field label={t("ops.alertRules.operator")}>
-            <SelectControl
-              value={form.operator ?? "gt"}
-              onChange={(e) =>
-                patch({
-                  operator: e.target.value as AlertRule["operator"],
-                })
-              }
-              disabled={pending}
-            >
-              {["gt", "gte", "lt", "lte", "eq", "neq"].map((op) => (
-                <option key={op} value={op}>
-                  {op}
-                </option>
-              ))}
-            </SelectControl>
-          </Field>
-          <Field label={t("ops.alertRules.threshold")}>
-            <HeroInput
-              type="number"
-              step={0.05}
-              value={form.threshold ?? 0}
-              onChange={(e) => patch({ threshold: Number(e.target.value) || 0 })}
-              disabled={pending}
-            />
-          </Field>
-        </div>
-        <div className="alert-rule-row3">
-          <Field label={t("ops.alertRules.window")}>
-            <HeroInput
-              type="number"
-              min={60}
-              value={form.window_seconds ?? 3600}
-              onChange={(e) => patch({ window_seconds: Number(e.target.value) || 3600 })}
-              disabled={pending}
-            />
-          </Field>
-          <Field label={t("ops.alertRules.sustained")}>
-            <HeroInput
-              type="number"
-              min={0}
-              value={form.sustained_seconds ?? 0}
-              onChange={(e) => patch({ sustained_seconds: Number(e.target.value) || 0 })}
-              disabled={pending}
-            />
-          </Field>
-          <Field label={t("ops.alertRules.cooldown")}>
-            <HeroInput
-              type="number"
-              min={60}
-              value={form.cooldown_seconds ?? 900}
-              onChange={(e) => patch({ cooldown_seconds: Number(e.target.value) || 900 })}
-              disabled={pending}
-            />
-          </Field>
-        </div>
-        <label className="check">
-          <CheckboxControl
-            checked={form.enabled ?? true}
-            onChange={(e) => patch({ enabled: e.target.checked })}
+        <Field label={t("ops.alertRules.threshold")}>
+          <HeroInput
+            type="number"
+            step={0.05}
+            value={form.threshold ?? 0}
+            onChange={(e) => patch({ threshold: Number(e.target.value) || 0 })}
             disabled={pending}
           />
-          <span>{t("common.enabled")}</span>
-        </label>
+        </Field>
       </div>
-      <RuleEditorFooter
-        pending={pending}
-        error={error}
-        onCancel={onClose}
-        onSave={() => onSave(form)}
-      />
-    </Dialog>
+      <div className="alert-rule-row3">
+        <Field label={t("ops.alertRules.window")}>
+          <HeroInput
+            type="number"
+            min={60}
+            value={form.window_seconds ?? 3600}
+            onChange={(e) => patch({ window_seconds: Number(e.target.value) || 3600 })}
+            disabled={pending}
+          />
+        </Field>
+        <Field label={t("ops.alertRules.sustained")}>
+          <HeroInput
+            type="number"
+            min={0}
+            value={form.sustained_seconds ?? 0}
+            onChange={(e) => patch({ sustained_seconds: Number(e.target.value) || 0 })}
+            disabled={pending}
+          />
+        </Field>
+        <Field label={t("ops.alertRules.cooldown")}>
+          <HeroInput
+            type="number"
+            min={60}
+            value={form.cooldown_seconds ?? 900}
+            onChange={(e) => patch({ cooldown_seconds: Number(e.target.value) || 900 })}
+            disabled={pending}
+          />
+        </Field>
+      </div>
+      <label className="check">
+        <CheckboxControl
+          checked={form.enabled ?? true}
+          onChange={(e) => patch({ enabled: e.target.checked })}
+          disabled={pending}
+        />
+        <span>{t("common.enabled")}</span>
+      </label>
+    </RuleEditorDialog>
   );
 }

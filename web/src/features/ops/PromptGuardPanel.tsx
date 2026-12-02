@@ -10,12 +10,13 @@ import { useSession } from "../../session";
 import {
   CheckboxControl,
   ConfirmDialog,
-  Dialog,
+  ErrorState,
   Field,
   InfoTip,
+  Loading,
   SelectControl,
 } from "../../components/ui";
-import { RuleEditorFooter } from "./RuleEditorFooter";
+import { RuleEditorDialog } from "./RuleEditorDialog";
 
 export // Sensitive prompt guards: regex rules that mask, reject, or channel-exclude
 // request bodies containing sensitive content (API keys, credentials…).
@@ -35,6 +36,7 @@ function PromptGuardPanel() {
     mutationFn: (value: PromptGuardRule) =>
       value.id ? service.updatePromptGuard(value.id, value) : service.createPromptGuard(value),
     invalidateKeys: [["prompt-guards"]],
+    toastOnError: false,
   });
   const remove = useAdminMutation({
     mutationFn: (id: number) => service.deletePromptGuard(id),
@@ -52,7 +54,7 @@ function PromptGuardPanel() {
         <HeroButton
           {...addButtonTitle}
           type="button"
-          className="icon-button runtime-rule-add"
+          className="runtime-rule-add"
           isIconOnly
           aria-label={t("ops.guard.add")}
           onPress={() =>
@@ -71,7 +73,11 @@ function PromptGuardPanel() {
         </HeroButton>
       </div>
       <p className="muted panel-lede">{t("ops.guard.lede")}</p>
-      {items.length === 0 ? (
+      {query.isPending ? (
+        <Loading />
+      ) : query.isError ? (
+        <ErrorState error={query.error} retry={() => void query.refetch()} />
+      ) : items.length === 0 ? (
         <div className="runtime-rule-empty-state">
           <span className="runtime-rule-empty-icon" aria-hidden="true">
             <ShieldCheck size={18} />
@@ -115,11 +121,13 @@ function PromptGuardPanel() {
           value={draft}
           pending={save.isPending}
           error={save.error instanceof Error ? save.error : null}
-          onClose={() => setDraft(null)}
-          onSave={(value) => {
-            save.mutate(value as PromptGuardRule);
+          onClose={() => {
+            save.reset();
             setDraft(null);
           }}
+          onSave={(value) =>
+            save.mutate(value as PromptGuardRule, { onSuccess: () => setDraft(null) })
+          }
         />
       ) : null}
       {confirmDelete ? (
@@ -156,76 +164,65 @@ function PromptGuardEditor({
   const [form, setForm] = useState<Partial<PromptGuardRule>>(value);
   const patch = (p: Partial<PromptGuardRule>) => setForm((current) => ({ ...current, ...p }));
   return (
-    <Dialog
+    <RuleEditorDialog
       title={form.id ? t("ops.guard.edit") : t("ops.guard.add")}
+      name={form.name ?? ""}
+      onNameChange={(name) => patch({ name })}
       onClose={onClose}
-      busy={pending}
+      pending={pending}
+      error={error}
+      onSave={(name) => onSave({ ...form, name })}
     >
-      <div className="meta-form">
-        <Field label={t("ops.guard.name")}>
+      <Field label={t("ops.guard.pattern")}>
+        <HeroInput
+          value={form.pattern ?? ""}
+          placeholder="sk-[A-Za-z0-9]{16,}"
+          onChange={(e) => patch({ pattern: e.target.value })}
+          disabled={pending}
+        />
+      </Field>
+      <Field label={t("ops.guard.action")}>
+        <SelectControl
+          value={form.action ?? "mask"}
+          onChange={(e) =>
+            patch({
+              action: e.target.value as PromptGuardRule["action"],
+            })
+          }
+          disabled={pending}
+        >
+          <option value="mask">{t("ops.guard.actionMask")}</option>
+          <option value="reject">{t("ops.guard.actionReject")}</option>
+          <option value="exclude">{t("ops.guard.actionExclude")}</option>
+        </SelectControl>
+      </Field>
+      {form.action === "mask" ? (
+        <Field label={t("ops.guard.replacement")}>
           <HeroInput
-            value={form.name ?? ""}
-            onChange={(e) => patch({ name: e.target.value })}
+            value={form.replacement ?? "[REDACTED]"}
+            onChange={(e) => patch({ replacement: e.target.value })}
             disabled={pending}
           />
         </Field>
-        <Field label={t("ops.guard.pattern")}>
+      ) : null}
+      {form.action === "exclude" ? (
+        <Field label={t("ops.guard.excludeChannels")}>
           <HeroInput
-            value={form.pattern ?? ""}
-            placeholder="sk-[A-Za-z0-9]{16,}"
-            onChange={(e) => patch({ pattern: e.target.value })}
+            value={form.exclude_channels ?? ""}
+            placeholder="5, 12"
+            onChange={(e) => patch({ exclude_channels: e.target.value })}
             disabled={pending}
           />
         </Field>
-        <Field label={t("ops.guard.action")}>
-          <SelectControl
-            value={form.action ?? "mask"}
-            onChange={(e) =>
-              patch({
-                action: e.target.value as PromptGuardRule["action"],
-              })
-            }
-            disabled={pending}
-          >
-            <option value="mask">{t("ops.guard.actionMask")}</option>
-            <option value="reject">{t("ops.guard.actionReject")}</option>
-            <option value="exclude">{t("ops.guard.actionExclude")}</option>
-          </SelectControl>
-        </Field>
-        {form.action === "mask" ? (
-          <Field label={t("ops.guard.replacement")}>
-            <HeroInput
-              value={form.replacement ?? "[REDACTED]"}
-              onChange={(e) => patch({ replacement: e.target.value })}
-              disabled={pending}
-            />
-          </Field>
-        ) : null}
-        {form.action === "exclude" ? (
-          <Field label={t("ops.guard.excludeChannels")}>
-            <HeroInput
-              value={form.exclude_channels ?? ""}
-              placeholder="5, 12"
-              onChange={(e) => patch({ exclude_channels: e.target.value })}
-              disabled={pending}
-            />
-          </Field>
-        ) : null}
-        <label className="check">
-          <CheckboxControl
-            checked={form.enabled ?? true}
-            onChange={(e) => patch({ enabled: e.target.checked })}
-            disabled={pending}
-          />
-          <span>{t("common.enabled")}</span>
-        </label>
-      </div>
-      <RuleEditorFooter
-        pending={pending}
-        error={error}
-        onCancel={onClose}
-        onSave={() => onSave(form)}
-      />
-    </Dialog>
+      ) : null}
+      <label className="check">
+        <CheckboxControl
+          checked={form.enabled ?? true}
+          onChange={(e) => patch({ enabled: e.target.checked })}
+          disabled={pending}
+        />
+        <span>{t("common.enabled")}</span>
+      </label>
+    </RuleEditorDialog>
   );
 }

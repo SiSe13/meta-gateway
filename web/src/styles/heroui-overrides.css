@@ -200,6 +200,12 @@
   max-width: min(920px, calc(100vw - 64px));
 }
 
+.dialog.runtime-rule-dialog,
+:root[data-appearance="metapi"] .dialog.runtime-rule-dialog {
+  width: min(640px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+}
+
 :root[data-appearance="metapi"] .dialog.announcement-dialog .overlay-actions {
   justify-content: center;
 }
