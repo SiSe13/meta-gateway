@@ -31,6 +31,8 @@ type AccountInput struct {
 	// the headers, others require them; callers retry with the opposite
 	// setting on 401/403.
 	NoUserHeader bool
+	// APIKeyAuth 在保留 Bearer 鉴权的同时，为中继 Key 接口附加 New-API 兼容头。
+	APIKeyAuth bool
 }
 
 // AccountSelf is a redacted account probe result (no secrets).
@@ -156,6 +158,11 @@ type AccountAdapter interface {
 	CreateAPIKey(context.Context, AccountInput, NewAPIKeyRequest) (UpstreamAPIKey, error)
 	Pricing(context.Context, AccountInput) ([]ModelPrice, error)
 	CreditBasis(context.Context, AccountInput) (CreditBasis, error)
+}
+
+// APIKeyQuotaProber 允许 New-API 适配器在没有账号凭证时读取中继 Key 自身额度。
+type APIKeyQuotaProber interface {
+	ProbeAPIKeyQuota(context.Context, AccountInput) (AccountSelf, error)
 }
 
 // NewAPIAccountAdapter implements AccountAdapter for New API / One API style hosts.
@@ -551,6 +558,46 @@ func (a *NewAPIAccountAdapter) ProbeSelf(ctx context.Context, input AccountInput
 	}, nil
 }
 
+// ProbeAPIKeyQuota 读取 New-API 中继 Key 自身额度，不查询需要账号凭证的账户总余额。
+func (a *NewAPIAccountAdapter) ProbeAPIKeyQuota(ctx context.Context, input AccountInput) (AccountSelf, error) {
+	endpoint, err := accountEndpoint(input.BaseURL, "/api/usage/token/")
+	if err != nil {
+		return AccountSelf{}, &Error{Kind: ErrorInvalidURL}
+	}
+	input.APIKeyAuth = true
+	body, status, retryAfter, err := a.doJSON(ctx, http.MethodGet, endpoint, input)
+	if err != nil {
+		return AccountSelf{}, err
+	}
+	if status < 200 || status >= 300 {
+		return AccountSelf{}, &Error{Kind: ErrorStatus, Status: status, RetryAfter: retryAfter}
+	}
+	var payload struct {
+		Success *bool `json:"success"`
+		Data    struct {
+			Object         string `json:"object"`
+			TotalUsed      *int64 `json:"total_used"`
+			TotalAvailable *int64 `json:"total_available"`
+			UnlimitedQuota bool   `json:"unlimited_quota"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return AccountSelf{}, &Error{Kind: ErrorPayload}
+	}
+	if (payload.Success != nil && !*payload.Success) ||
+		payload.Data.Object != "token_usage" ||
+		(!payload.Data.UnlimitedQuota && payload.Data.TotalAvailable == nil) {
+		return AccountSelf{}, &Error{Kind: ErrorPayload}
+	}
+	if payload.Data.UnlimitedQuota {
+		return AccountSelf{}, nil
+	}
+	return AccountSelf{
+		Quota:     payload.Data.TotalAvailable,
+		UsedQuota: payload.Data.TotalUsed,
+	}, nil
+}
+
 func (a *NewAPIAccountAdapter) ListAPIKeys(ctx context.Context, input AccountInput, page, size int) ([]UpstreamAPIKey, error) {
 	if page < 0 {
 		page = 0
@@ -852,6 +899,9 @@ func (a *NewAPIAccountAdapter) doJSONOnce(ctx context.Context, method, endpoint 
 		}
 	} else {
 		req.Header.Set("Authorization", "Bearer "+input.Secret)
+		if input.APIKeyAuth {
+			req.Header.Set("x-api-key", input.Secret)
+		}
 	}
 	req.Header.Set("Accept", "application/json")
 	if !input.NoUserHeader && (a.userHeader || input.UserHeader) {

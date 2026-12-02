@@ -102,6 +102,56 @@ func TestNewAPIAccountProbeSelfAndListKeys(t *testing.T) {
 	}
 }
 
+func TestNewAPIAccountAdapterProbesAPIKeyQuota(t *testing.T) {
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.URL.Path != "/api/usage/token/" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer sk-relay" ||
+			r.Header.Get("x-api-key") != "sk-relay" {
+			t.Errorf("relay key headers: authorization=%q x-api-key=%q",
+				r.Header.Get("Authorization"), r.Header.Get("x-api-key"))
+		}
+		_, _ = w.Write([]byte(`{"success":true,"data":{"object":"token_usage","total_used":125000,"total_available":28750000,"unlimited_quota":false}}`))
+	}))
+	defer server.Close()
+	adapter := NewNewAPIAccountAdapter("new-api", server.Client(), true)
+
+	self, err := adapter.ProbeAPIKeyQuota(context.Background(), AccountInput{
+		BaseURL: server.URL + "/v1",
+		Secret:  "sk-relay",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || self.Quota == nil || *self.Quota != 28750000 ||
+		self.UsedQuota == nil || *self.UsedQuota != 125000 {
+		t.Fatalf("calls=%d self=%+v", calls, self)
+	}
+}
+
+func TestNewAPIAccountAdapterUnlimitedAPIKeyHasUnknownQuota(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"success":true,"data":{"object":"token_usage","total_used":0,"total_available":0,"unlimited_quota":true}}`))
+	}))
+	defer server.Close()
+	adapter := NewNewAPIAccountAdapter("new-api", server.Client(), true)
+
+	self, err := adapter.ProbeAPIKeyQuota(context.Background(), AccountInput{
+		BaseURL: server.URL,
+		Secret:  "sk-unlimited",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if self.Quota != nil {
+		t.Fatalf("unlimited key must not fabricate a zero balance: %+v", self)
+	}
+}
+
 // TestListAPIKeysRetriesWithUserHeaderWhen401 mirrors New-API forks that
 // require the New-Api-User compat header on /api/token/ while tolerating its
 // absence on /api/user/self: the one-api adapter (userHeader=false) must still

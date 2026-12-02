@@ -192,10 +192,16 @@ func (s *Service) Probe(ctx context.Context, channelID int64) (*ProbeResult, err
 	started := s.now()
 	resolved, err := s.resolveUserTarget(channelID)
 	if err != nil {
-		return nil, err
+		if !isCredentialUnavailable(err) {
+			return nil, err
+		}
+		resolved, err = s.resolveAPIKeyTarget(channelID)
+		if err != nil {
+			return nil, err
+		}
 	}
 	defer zeroAccountInput(&resolved.input)
-	self, err := resolved.adapter.ProbeSelf(ctx, resolved.input)
+	self, err := probeResolvedSelf(ctx, resolved)
 	if err != nil && isTransientProbeError(err) {
 		// Cloudflare-protected public sites frequently hiccup on a single
 		// request (challenge, TLS, timeout). Retry once before recording a
@@ -207,7 +213,7 @@ func (s *Service) Probe(ctx context.Context, channelID int64) (*ProbeResult, err
 			return nil, mapAdapterError(err)
 		case <-time.After(1200 * time.Millisecond):
 		}
-		self, err = resolved.adapter.ProbeSelf(ctx, resolved.input)
+		self, err = probeResolvedSelf(ctx, resolved)
 	}
 	if err != nil {
 		probeErr := mapAdapterError(err)
@@ -788,7 +794,7 @@ func (s *Service) refresh(ctx context.Context) {
 	order := make([]financeGroupKey, 0, len(channels))
 	for index := range channels {
 		channel := channels[index]
-		resolved, resolveErr := s.resolveUserTarget(channel.ID)
+		resolved, resolveErr := s.resolveFinanceTarget(channel.ID)
 		if resolveErr != nil {
 			continue
 		}
@@ -895,7 +901,7 @@ func (s *Service) probeFinanceGroup(ctx context.Context, resolved *resolvedTarge
 	}
 	callCtx, cancel := context.WithTimeout(ctx, financeProbeTimeout)
 	defer cancel()
-	self, selfErr := resolved.adapter.ProbeSelf(callCtx, resolved.input)
+	self, selfErr := probeResolvedSelf(callCtx, resolved)
 	if selfErr != nil {
 		facts.failed = true
 		facts.balanceStatus = balanceStatusRefreshFailed
@@ -1643,6 +1649,125 @@ type resolvedTarget struct {
 	credential *domain.Credential
 	adapter    adapters.AccountAdapter
 	input      adapters.AccountInput
+}
+
+// probeResolvedSelf 按凭证类型选择账号级或 API Key 级额度探测。
+func probeResolvedSelf(ctx context.Context, resolved *resolvedTarget) (adapters.AccountSelf, error) {
+	if strings.EqualFold(strings.TrimSpace(resolved.credential.Kind), "api_key") {
+		prober, ok := resolved.adapter.(adapters.APIKeyQuotaProber)
+		if !ok {
+			return adapters.AccountSelf{}, unavailable("unsupported_adapter")
+		}
+		return prober.ProbeAPIKeyQuota(ctx, resolved.input)
+	}
+	return resolved.adapter.ProbeSelf(ctx, resolved.input)
+}
+
+// resolveFinanceTarget 优先使用账号凭证，缺失时回退到 New-API 中继 Key。
+func (s *Service) resolveFinanceTarget(channelID int64) (*resolvedTarget, error) {
+	resolved, err := s.resolveUserTarget(channelID)
+	if err == nil {
+		return resolved, nil
+	}
+	if !isCredentialUnavailable(err) {
+		return nil, err
+	}
+	return s.resolveAPIKeyTarget(channelID)
+}
+
+// isCredentialUnavailable 只允许凭证缺失触发 API Key 额度回退。
+func isCredentialUnavailable(err error) bool {
+	var accountErr *Error
+	if !errors.As(err, &accountErr) || accountErr.Kind != ErrorUnavailable {
+		return false
+	}
+	return accountErr.Category == "user_credential_unavailable" ||
+		accountErr.Category == domain.CategoryCredentialUnavailable
+}
+
+// resolveAPIKeyTarget 为 New-API 渠道解析可查询自身额度的 API Key。
+func (s *Service) resolveAPIKeyTarget(channelID int64) (*resolvedTarget, error) {
+	channel, err := s.db.Channel.GetByID(channelID)
+	if err != nil {
+		return nil, internalError("channel_lookup")
+	}
+	if channel == nil {
+		return nil, &Error{Kind: ErrorNotFound, Category: "channel_not_found"}
+	}
+	if channel.SiteID == nil {
+		return nil, unavailable("site_unavailable")
+	}
+	site, err := s.db.Site.GetByID(*channel.SiteID)
+	if err != nil {
+		return nil, internalError("site_lookup")
+	}
+	if site == nil || site.Status != domain.StatusEnabled {
+		return nil, unavailable("site_unavailable")
+	}
+	if adapters.SiteProfileFor(site.Platform, channel.TypeHint).Family != adapters.FamilyNewAPI {
+		return nil, unavailable("unsupported_adapter")
+	}
+	adapter, ok := s.registry.ResolveAccount(site.Platform)
+	if !ok {
+		return nil, unavailable("unsupported_adapter")
+	}
+	var credential *domain.Credential
+	if channel.CredentialID != nil {
+		candidate, getErr := s.db.Credential.GetByID(*channel.CredentialID)
+		if getErr != nil {
+			return nil, internalError("credential_lookup")
+		}
+		if isEnabledAPIKey(candidate, site.ID) {
+			credential = candidate
+		}
+	}
+	if credential == nil {
+		keys, listErr := s.db.Credential.ListEnabledAPIKeysBySite(site.ID)
+		if listErr != nil {
+			return nil, internalError("credential_list")
+		}
+		for index := range keys {
+			if isEnabledAPIKey(&keys[index], site.ID) {
+				credential = &keys[index]
+				break
+			}
+		}
+	}
+	if credential == nil {
+		return nil, unavailable(domain.CategoryCredentialUnavailable)
+	}
+	plaintext, decErr := s.enc.Decrypt(string(credential.SecretEnc))
+	if decErr != nil || len(plaintext) == 0 {
+		zero(plaintext)
+		return nil, unavailable(domain.CategoryCredentialUnavailable)
+	}
+	baseURL := strings.TrimSpace(channel.BaseURL)
+	if baseURL == "" {
+		baseURL = strings.TrimSpace(site.BaseURL)
+	}
+	resolved := &resolvedTarget{
+		channel:    channel,
+		site:       site,
+		credential: credential,
+		adapter:    adapter,
+		input: adapters.AccountInput{
+			BaseURL:    baseURL,
+			Secret:     string(plaintext),
+			AuthMode:   adapters.AuthAccessToken,
+			APIKeyAuth: true,
+		},
+	}
+	zero(plaintext)
+	return resolved, nil
+}
+
+// isEnabledAPIKey 检查凭证是否为该站点已启用且含密文的 API Key。
+func isEnabledAPIKey(credential *domain.Credential, siteID int64) bool {
+	return credential != nil &&
+		credential.SiteID == siteID &&
+		strings.EqualFold(strings.TrimSpace(credential.Kind), "api_key") &&
+		credential.Status == domain.StatusEnabled &&
+		len(credential.SecretEnc) > 0
 }
 
 func (s *Service) resolveUserTarget(channelID int64) (*resolvedTarget, error) {

@@ -124,6 +124,78 @@ func TestFinanceSnapshotDedupesSameAccountGroup(t *testing.T) {
 	}
 }
 
+func TestFinanceSnapshotUsesNewAPIKeyWithoutAccountCredential(t *testing.T) {
+	var usageHits int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/usage/token/":
+			atomic.AddInt32(&usageHits, 1)
+			if r.Header.Get("Authorization") != "Bearer sk-relay" ||
+				r.Header.Get("x-api-key") != "sk-relay" {
+				t.Errorf("relay key headers: authorization=%q x-api-key=%q",
+					r.Header.Get("Authorization"), r.Header.Get("x-api-key"))
+			}
+			_, _ = w.Write([]byte(`{"success":true,"data":{"object":"token_usage","total_used":125000,"total_available":28750000,"unlimited_quota":false}}`))
+		case "/api/pricing":
+			_, _ = w.Write([]byte(`{"success":true,"data":[]}`))
+		case "/api/status":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"quota_per_unit":500000,"quota_display_type":"USD"}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	db, err := store.OpenTest(filepath.Join(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	enc, err := crypto.New("finance-api-key-test-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := New(db, enc, adapters.NewRegistry(server.Client()))
+	t.Cleanup(svc.Stop)
+	siteID, err := db.Site.Create(&domain.Site{
+		Name: "key-only", BaseURL: server.URL, Platform: "new-api", Status: domain.StatusEnabled,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secretEnc, err := enc.Encrypt([]byte("sk-relay"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	credentialID, err := db.Credential.Create(&domain.Credential{
+		SiteID: siteID, Kind: "api_key", SecretEnc: []byte(secretEnc), Status: domain.StatusEnabled,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	channelID := addFinanceChannel(t, db, siteID, credentialID, server.URL, "default", "key-only")
+
+	items, err := svc.FinanceOverview(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := financeItemByChannel(items, channelID)
+	if item == nil || !item.BalanceKnown || item.Balance != 28750000 ||
+		item.QuotaUsed != 125000 || item.QuotaPerUnit != 500000 ||
+		atomic.LoadInt32(&usageHits) != 1 {
+		t.Fatalf("finance item=%+v usage hits=%d", item, usageHits)
+	}
+
+	probe, err := svc.Probe(context.Background(), channelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if probe.Quota == nil || *probe.Quota != 28750000 || probe.UsedQuota == nil ||
+		*probe.UsedQuota != 125000 || probe.CredentialID != credentialID {
+		t.Fatalf("API-key account probe=%+v", probe)
+	}
+}
+
 // TestFinanceSnapshotMarksFallbackQuotaRateAsDefault prevents a guessed rate
 // from being presented as a confirmed site value.
 func TestFinanceSnapshotMarksFallbackQuotaRateAsDefault(t *testing.T) {
