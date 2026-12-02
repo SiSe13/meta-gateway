@@ -51,19 +51,24 @@ func resolveBackupLike(raw, folderName, fileName string) (string, error) {
 	if isExplicitJSONFileURL(parsed) {
 		return parsed.String(), nil
 	}
-	// Directory-style: append the default backup relative path.
+	// 允许填写 WebDAV 根目录，也允许直接填写 AAH 备份目录。
 	basePath := parsed.Path
 	if basePath == "" {
 		basePath = "/"
 	}
-	if !strings.HasSuffix(basePath, "/") {
-		basePath += "/"
+	if path.Base(strings.TrimRight(basePath, "/")) == folderName {
+		parsed.Path = path.Join(basePath, fileName)
+	} else {
+		if !strings.HasSuffix(basePath, "/") {
+			basePath += "/"
+		}
+		parsed.Path = path.Join(basePath, folderName, fileName)
 	}
-	parsed.Path = path.Join(basePath, folderName, fileName)
 	// path.Join cleans trailing slashes; ensure leading slash for absolute path.
 	if !strings.HasPrefix(parsed.Path, "/") {
 		parsed.Path = "/" + parsed.Path
 	}
+	parsed.RawPath = ""
 	parsed.RawQuery = ""
 	parsed.Fragment = ""
 	return parsed.String(), nil
@@ -88,5 +93,7 @@ func RedactedURL(raw string) string {
 		return ""
 	}
 	parsed.User = nil
+	parsed.RawQuery = ""
+	parsed.Fragment = ""
 	return parsed.String()
 }

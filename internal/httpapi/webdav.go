@@ -98,7 +98,7 @@ func (h *WebDAVHandler) sync(w http.ResponseWriter, r *http.Request) {
 	mode := webdavsync.SyncModeIncremental
 	direction := webdavsync.DirectionDownload
 	// Always attempt to parse the JSON body for backward compatibility.
-	// Empty bodies (including chunked with no content) default to the download
+	// Empty bodies (including chunked with no content) keep the legacy import
 	// direction in incremental mode.
 	if r.Body != nil {
 		var body struct {
@@ -128,7 +128,9 @@ func (h *WebDAVHandler) sync(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, webdavsync.CategoryValidation)
 		return
 	}
-	if direction != webdavsync.DirectionDownload && direction != webdavsync.DirectionUpload {
+	if direction != webdavsync.DirectionDownload &&
+		direction != webdavsync.DirectionUpload &&
+		direction != webdavsync.DirectionBackupImport {
 		writeError(w, http.StatusBadRequest, webdavsync.CategoryValidation)
 		return
 	}

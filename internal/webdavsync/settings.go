@@ -9,8 +9,8 @@ import (
 )
 
 // SettingsView is the redacted Admin settings payload (never includes secrets).
-// The import direction (url/username/…) and the native upload direction
-// (upload_*) are separate connections and may point at different drives.
+// url/username are reserved for one-time AAH migration; upload_* back up and restore
+// this gateway through one shared WebDAV connection.
 type SettingsView struct {
 	Enabled                 bool      `json:"enabled"`
 	UploadEnabled           bool      `json:"upload_enabled"`
@@ -37,10 +37,10 @@ type SettingsView struct {
 	UploadTargetURL         string    `json:"upload_target_url,omitempty"`
 }
 
-// SettingsUpdate is the Admin PUT body. Empty password fields keep existing
-// secrets — per direction. download_cron/upload_cron drive the per-direction
-// schedules; the legacy cron field seeds both when the specifics are absent.
+// SettingsUpdate is the Admin PUT body. Empty password fields keep their stored
+// secrets; only upload_cron schedules native cloud backup exports.
 type SettingsUpdate struct {
+	SharedConnection          bool   `json:"shared_connection"`
 	Enabled                   bool   `json:"enabled"`
 	UploadEnabled             bool   `json:"upload_enabled"`
 	URL                       string `json:"url"`
@@ -74,19 +74,21 @@ func (s *Service) SettingsView() (*SettingsView, error) {
 	if err != nil {
 		return nil, err
 	}
+	importConn := cfg.importConnection()
+	uploadConn := cfg.uploadConnection()
 	view := &SettingsView{
 		Enabled:                 cfg.Enabled,
 		UploadEnabled:           cfg.UploadEnabled,
-		URL:                     cfg.URL,
-		Username:                cfg.Username,
-		HasPassword:             cfg.Password != "",
-		HasBackupPassword:       cfg.BackupPassword != "",
-		UploadURL:               cfg.UploadURL,
-		UploadUsername:          cfg.UploadUsername,
-		HasUploadPassword:       cfg.UploadPassword != "",
-		HasUploadBackupPassword: cfg.UploadBackupPassword != "",
-		CronExpr:                cfg.effectiveDownloadCron(),
-		DownloadCron:            cfg.effectiveDownloadCron(),
+		URL:                     importConn.URL,
+		Username:                importConn.Username,
+		HasPassword:             importConn.Password != "",
+		HasBackupPassword:       importConn.BackupPassword != "",
+		UploadURL:               uploadConn.URL,
+		UploadUsername:          uploadConn.Username,
+		HasUploadPassword:       uploadConn.Password != "",
+		HasUploadBackupPassword: uploadConn.BackupPassword != "",
+		CronExpr:                cfg.effectiveUploadCron(),
+		DownloadCron:            "off",
 		UploadCron:              cfg.effectiveUploadCron(),
 		DownloadConfigured:      configuredDirection(cfg, DirectionDownload),
 		UploadConfigured:        configuredDirection(cfg, DirectionUpload),
@@ -97,13 +99,11 @@ func (s *Service) SettingsView() (*SettingsView, error) {
 		Source:                  source,
 		UpdatedAt:               updatedAt,
 	}
-	importConn := cfg.importConnection()
-	uploadConn := cfg.uploadConnection()
 	if target, resolveErr := ResolveBackupURL(importConn.URL); resolveErr == nil {
 		view.TargetURL = RedactedURL(target)
 	}
-	if uploadTarget, _, resolveErr := ResolveUploadTarget(uploadConn.URL); resolveErr == nil {
-		view.UploadTargetURL = RedactedURL(uploadTarget)
+	if target, _, resolveErr := ResolveUploadTarget(uploadConn.URL); resolveErr == nil {
+		view.UploadTargetURL = RedactedURL(target)
 	}
 	return view, nil
 }
@@ -134,37 +134,24 @@ func (s *Service) UpdateSettings(update SettingsUpdate) (*SettingsView, error) {
 			return nil, resolveErr
 		}
 	}
-	// Per-direction schedules. The legacy shared cron seeds both when the
-	// specifics are absent (older clients), then the stored row, then default.
-	downloadCron := strings.TrimSpace(update.DownloadCron)
+	// AAH migration is manual-only. Keep its legacy schedule disarmed.
+	downloadCron := "off"
 	uploadCron := strings.TrimSpace(update.UploadCron)
 	legacyCron := strings.TrimSpace(update.CronExpr)
-	if downloadCron == "" {
-		downloadCron = legacyCron
-	}
 	if uploadCron == "" {
 		uploadCron = legacyCron
-	}
-	if downloadCron == "" {
-		downloadCron = strings.TrimSpace(current.DownloadCron)
 	}
 	if uploadCron == "" {
 		uploadCron = strings.TrimSpace(current.UploadCron)
 	}
-	if downloadCron == "" {
-		downloadCron = "0 */6 * * *"
-	}
 	if uploadCron == "" {
 		uploadCron = "0 */6 * * *"
 	}
-	// Validate cron expressions; the literal "off" stores an explicitly
-	// disarmed schedule.
+	// Validate the export schedule; "off" leaves manual backup operations available.
 	parser := cronlib.NewParser(cronlib.Minute | cronlib.Hour | cronlib.Dom | cronlib.Month | cronlib.Dow)
-	for name, expr := range map[string]string{"download_cron": downloadCron, "upload_cron": uploadCron} {
-		if expr != "0 */6 * * *" && expr != "off" {
-			if _, parseErr := parser.Parse(expr); parseErr != nil {
-				return nil, Error{Category: CategoryValidation, Message: "invalid " + name + ": " + parseErr.Error()}
-			}
+	if uploadCron != "0 */6 * * *" && uploadCron != "off" {
+		if _, parseErr := parser.Parse(uploadCron); parseErr != nil {
+			return nil, Error{Category: CategoryValidation, Message: "invalid upload_cron: " + parseErr.Error()}
 		}
 	}
 
@@ -185,19 +172,66 @@ func (s *Service) UpdateSettings(update SettingsUpdate) (*SettingsView, error) {
 		return nil, ubErr
 	}
 
+	username := update.Username
+	uploadUsername := update.UploadUsername
+	if update.SharedConnection {
+		sharedURL := uploadURL
+		if sharedURL == "" {
+			sharedURL = importURL
+		}
+		importURL = sharedURL
+		uploadURL = sharedURL
+		username = update.UploadUsername
+		if username == "" {
+			username = update.Username
+		}
+		uploadUsername = username
+
+		sharedPassword := strings.TrimSpace(update.UploadPassword)
+		if sharedPassword == "" {
+			sharedPassword = strings.TrimSpace(update.Password)
+		}
+		sharedBackupPassword := strings.TrimSpace(update.UploadBackupPassword)
+		if sharedBackupPassword == "" {
+			sharedBackupPassword = strings.TrimSpace(update.BackupPassword)
+		}
+		passwordSeed := current.UploadPasswordEnc
+		if passwordSeed == "" {
+			passwordSeed = current.PasswordEnc
+		}
+		backupSeed := current.UploadBackupPasswordEnc
+		if backupSeed == "" {
+			backupSeed = current.BackupPasswordEnc
+		}
+		passwordEnc, pwErr = s.keepSecret(
+			passwordSeed, sharedPassword, update.ClearUploadPassword || update.ClearPassword,
+		)
+		if pwErr != nil {
+			return nil, pwErr
+		}
+		backupEnc, bpErr = s.keepSecret(
+			backupSeed, sharedBackupPassword, update.ClearUploadBackupPassword || update.ClearBackupPassword,
+		)
+		if bpErr != nil {
+			return nil, bpErr
+		}
+		uploadPasswordEnc = passwordEnc
+		uploadBackupEnc = backupEnc
+	}
+
 	next := &store.WebDAVSettings{
 		HasOverride:             true,
-		Enabled:                 update.Enabled,
+		Enabled:                 false,
 		UploadEnabled:           update.UploadEnabled,
 		URL:                     importURL,
-		Username:                update.Username,
+		Username:                username,
 		PasswordEnc:             passwordEnc,
 		BackupPasswordEnc:       backupEnc,
 		UploadURL:               uploadURL,
-		UploadUsername:          update.UploadUsername,
+		UploadUsername:          uploadUsername,
 		UploadPasswordEnc:       uploadPasswordEnc,
 		UploadBackupPasswordEnc: uploadBackupEnc,
-		CronExpr:                downloadCron,
+		CronExpr:                uploadCron,
 		DownloadCron:            downloadCron,
 		UploadCron:              uploadCron,
 	}

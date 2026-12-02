@@ -112,6 +112,47 @@ func TestServiceSyncReplacePassesReplaceMode(t *testing.T) {
 	}
 }
 
+func TestServiceManualBackupImportUsesSharedNativeBackupWithoutScheduleEnabled(t *testing.T) {
+	backup := `{"format":"meta-gateway-aah-exchange","version":1,"items":[{"name":"main","base_url":"https://api.example.com","api_key":"secret"}]}`
+	var requestedPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, pass, ok := r.BasicAuth()
+		if !ok || user != "dav" || pass != "secret" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		requestedPath = r.URL.Path
+		_, _ = w.Write([]byte(backup))
+	}))
+	defer server.Close()
+
+	importer := &fakeImporter{}
+	service := NewService(Config{
+		UploadURL:      server.URL + "/webdav/",
+		UploadUsername: "dav",
+		UploadPassword: "secret",
+		UploadEnabled:  false,
+		MaxBytes:       1 << 20,
+	}, &Client{HTTP: server.Client(), MaxBytes: 1 << 20}, importer)
+
+	result, err := service.Sync(context.Background(), SourceManual, SyncModeIncremental, DirectionBackupImport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != StatusSuccess || result.Direction != DirectionBackupImport || result.Import == nil {
+		t.Fatalf("result=%+v", result)
+	}
+	if requestedPath != "/webdav/meta-gateway-backup/meta-gateway-1-0.json" {
+		t.Fatalf("requested path=%q", requestedPath)
+	}
+	if string(importer.last) != backup {
+		t.Fatalf("importer received %q", importer.last)
+	}
+	if service.Status().LastBackupImport == nil {
+		t.Fatal("manual cloud restore result should be reported separately")
+	}
+}
+
 func TestServiceScheduledSyncUsesIncrementalMode(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`[]`))

@@ -276,35 +276,42 @@ func TestServiceSyncUploadFailureFailsSync(t *testing.T) {
 	}
 }
 
-func TestServiceSyncNoDirectionEnabled(t *testing.T) {
-	recorder := &uploadRecorder{}
+func TestServiceManualBackupWorksWhenScheduledExportIsOff(t *testing.T) {
+	aahBackup := `{"version":"2.0","accounts":[],"apiCredentialProfiles":{"version":3,"profiles":[{"name":"main","apiType":"openai","baseUrl":"https://api.example.com","apiKey":"secret"}]}}`
+	recorder := &uploadRecorder{getBody: []byte(aahBackup)}
 	server := httptest.NewServer(recorder.handler(t))
 	defer server.Close()
 
 	importer := &fakeImporter{}
 	exporter := &fakeExporter{env: sampleEnvelope()}
-	// Both connections complete but both direction toggles off: each sync is a
-	// no-op skip, nothing is downloaded or uploaded.
+	// AAH 导入与云备份共用网盘配置，但导入只响应手动操作。
 	cfg := uploadConfig(server.URL, "")
+	cfg.URL = server.URL + "/webdav/"
+	cfg.Username = "dav"
+	cfg.Password = "secret"
 	cfg.UploadEnabled = false
+	cfg.Enabled = false
 	service := NewService(cfg, &Client{HTTP: server.Client(), MaxBytes: 1 << 20}, importer)
 	service.SetExporter(exporter)
-	download, err := service.Sync(context.Background(), SourceManual, "", DirectionDownload)
+	download, err := service.Sync(context.Background(), SourceManual, SyncModeIncremental, DirectionDownload)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if download.Status != StatusSkipped || download.Import != nil {
+	if download.Status != StatusSuccess || download.Import == nil {
 		t.Fatalf("download=%+v", download)
+	}
+	if string(importer.last) != aahBackup || importer.lastMode != exchange.ImportModeIncremental {
+		t.Fatalf("manual AAH import data=%q mode=%q", importer.last, importer.lastMode)
 	}
 	upload, err := service.Sync(context.Background(), SourceManual, "", DirectionUpload)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if upload.Status != StatusSkipped || upload.Upload != nil {
+	if upload.Status != StatusSuccess || upload.Upload == nil {
 		t.Fatalf("upload=%+v", upload)
 	}
-	if exporter.calls != 0 {
-		t.Fatal("exporter must not run when no direction is enabled")
+	if exporter.calls != 1 {
+		t.Fatalf("manual backup exporter calls=%d, want 1", exporter.calls)
 	}
 }
 

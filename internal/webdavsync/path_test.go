@@ -12,6 +12,15 @@ func TestResolveBackupURLDirectoryAndFile(t *testing.T) {
 		t.Fatalf("dir got %q want %q", dirURL, wantDir)
 	}
 
+	aahFolderURL, err := ResolveBackupURL("https://dav.example.com/remote.php/dav/files/user/all-api-hub-backup/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantAAHFolder := "https://dav.example.com/remote.php/dav/files/user/all-api-hub-backup/all-api-hub-1-0.json"
+	if aahFolderURL != wantAAHFolder {
+		t.Fatalf("AAH folder got %q want %q", aahFolderURL, wantAAHFolder)
+	}
+
 	fileURL, err := ResolveBackupURL("https://dav.example.com/backups/custom.json")
 	if err != nil {
 		t.Fatal(err)
@@ -29,7 +38,7 @@ func TestResolveBackupURLDirectoryAndFile(t *testing.T) {
 }
 
 func TestRedactedURLStripsUserinfo(t *testing.T) {
-	got := RedactedURL("https://user:pass@dav.example.com/path")
+	got := RedactedURL("https://user:pass@dav.example.com/path?access_token=secret#fragment")
 	if got != "https://dav.example.com/path" {
 		t.Fatalf("got %q", got)
 	}

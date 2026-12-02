@@ -20,24 +20,20 @@ const (
 	StatusSkipped   = "skipped"
 )
 
-// notConfiguredMessage is reported when a direction has no complete connection
-// of its own — the two directions never borrow each other's credentials.
+// notConfiguredMessage is reported when a direction has no complete connection.
 const notConfiguredMessage = "configure this direction's WebDAV URL, username, and password in Admin (or WEBDAV_* env)"
 
-// Sync directions. Download = pull the AAH/exchange backup and import it;
-// Upload = push the native Meta Gateway exchange backup to the drive. The two
-// directions are fully independent: own connection, own toggle, own schedule,
-// own result.
+// Sync directions separate one-time AAH migration from this gateway's cloud backup.
 const (
-	DirectionDownload = "download"
-	DirectionUpload   = "upload"
+	DirectionDownload     = "download"
+	DirectionUpload       = "upload"
+	DirectionBackupImport = "backup_import"
 )
 
 // Config is the effective runtime WebDAV sync settings.
 // Source order: Admin DB settings (if any) then process env.
-// The import direction (URL/Username/Password/BackupPassword) and the native
-// upload direction (Upload*) each hold their own connection, so the two
-// directions can live on different servers, accounts, and backup passwords.
+// URL/Username/Password/BackupPassword are for one-time AAH migration; Upload*
+// are shared by native cloud backup export and manual restore.
 type Config struct {
 	Enabled       bool
 	UploadEnabled bool
@@ -83,7 +79,7 @@ func (cfg Config) uploadConnection() Connection {
 
 // connectionFor resolves the connection backing a sync direction.
 func (cfg Config) connectionFor(direction string) Connection {
-	if direction == DirectionUpload {
+	if direction == DirectionUpload || direction == DirectionBackupImport {
 		return cfg.uploadConnection()
 	}
 	return cfg.importConnection()
@@ -174,6 +170,7 @@ type StatusView struct {
 	Last                    *SyncResult `json:"last,omitempty"`
 	LastDownload            *SyncResult `json:"last_download,omitempty"`
 	LastUpload              *SyncResult `json:"last_upload,omitempty"`
+	LastBackupImport        *SyncResult `json:"last_backup_import,omitempty"`
 	InProgress              bool        `json:"in_progress"`
 	Source                  string      `json:"source,omitempty"`
 	Enabled                 bool        `json:"enabled"`
@@ -191,9 +188,7 @@ type StatusView struct {
 	UploadCron              string      `json:"upload_cron,omitempty"`
 }
 
-// Service downloads WebDAV backups, imports them, and uploads the native
-// Meta Gateway exchange backup when enabled. The two directions run on
-// independent schedules and report independent last-results.
+// Service imports external AAH backups and exports/restores this gateway's cloud backup.
 type Service struct {
 	env        Config
 	cfg        Config
@@ -212,6 +207,7 @@ type Service struct {
 	last              *SyncResult
 	lastDownload      *SyncResult
 	lastUpload        *SyncResult
+	lastBackupImport  *SyncResult
 	schedulerState    bool
 	schedulerDownload *Scheduler
 	schedulerUpload   *Scheduler
@@ -249,8 +245,7 @@ func NewServiceWithSettings(env Config, client *Client, importer Importer, setti
 	return service
 }
 
-// SetExporter wires the exchange export surface used to build the native
-// backup upload (optional; upload stays off until enabled in settings).
+// SetExporter wires the exchange export surface used to build native cloud backups.
 func (s *Service) SetExporter(ex Exporter) {
 	if s == nil {
 		return
@@ -290,8 +285,7 @@ func (s *Service) applySchedulers() error {
 	}
 	cfg := s.runtimeConfig()
 	if downloadScheduler != nil {
-		armed := cfg.Enabled && configuredDirection(cfg, DirectionDownload) && cfg.effectiveDownloadCron() != "off"
-		if err := downloadScheduler.SetSchedule(cfg.effectiveDownloadCron(), armed); err != nil {
+		if err := downloadScheduler.SetSchedule("off", false); err != nil {
 			s.refreshSchedulerState()
 			return err
 		}
@@ -351,6 +345,7 @@ func (s *Service) Status() StatusView {
 	last := s.last
 	lastDownload := s.lastDownload
 	lastUpload := s.lastUpload
+	lastBackupImport := s.lastBackupImport
 	s.statusMu.RUnlock()
 	view := StatusView{InProgress: s.runningSnapshot()}
 	if viewSettings != nil {
@@ -389,6 +384,10 @@ func (s *Service) Status() StatusView {
 		copyResult := *lastUpload
 		view.LastUpload = &copyResult
 	}
+	if lastBackupImport != nil {
+		copyResult := *lastBackupImport
+		view.LastBackupImport = &copyResult
+	}
 	return view
 }
 
@@ -398,8 +397,7 @@ func (s *Service) runningSnapshot() bool {
 	return s.running
 }
 
-// TestConnection probes a direction's remote target without importing or
-// uploading. download → GET the import file; upload → GET the upload target.
+// TestConnection 检查对应网盘文件或上传目录是否可用，不导入也不上传。
 func (s *Service) TestConnection(ctx context.Context, direction string) (*SyncResult, error) {
 	if direction == "" {
 		direction = DirectionDownload
@@ -417,7 +415,7 @@ func (s *Service) TestConnection(ctx context.Context, direction string) (*SyncRe
 		return s.testUploadTarget(ctx, result, conn)
 	}
 
-	targetURL, err := ResolveBackupURL(conn.URL)
+	targetURL, err := importTargetURL(conn.URL, direction)
 	if err != nil {
 		var syncErr Error
 		if errors.As(err, &syncErr) {
@@ -430,9 +428,8 @@ func (s *Service) TestConnection(ctx context.Context, direction string) (*SyncRe
 		s.remember(result)
 		return result, Error{Category: result.Category, Message: result.Message}
 	}
-	result.TargetURL = RedactedURL(targetURL)
-
 	started := s.now()
+	result.TargetURL = RedactedURL(targetURL)
 	body, err := s.client.Download(ctx, targetURL, conn.Username, conn.Password)
 	result.LatencyMS = time.Since(started).Milliseconds()
 	if err != nil {
@@ -474,9 +471,11 @@ func (s *Service) Sync(ctx context.Context, source, mode, direction string) (*Sy
 	}
 	switch direction {
 	case "", DirectionDownload:
-		return s.runDownload(ctx, source, true, mode)
+		return s.runImport(ctx, source, mode, DirectionDownload)
 	case DirectionUpload:
 		return s.runUpload(ctx, source)
+	case DirectionBackupImport:
+		return s.runBackupImport(ctx, source, mode)
 	default:
 		result := &SyncResult{Source: source, FetchedAt: s.now().UTC(), Status: StatusFailed, Direction: direction}
 		result.Category = CategoryValidation
@@ -486,8 +485,7 @@ func (s *Service) Sync(ctx context.Context, source, mode, direction string) (*Sy
 	}
 }
 
-// RunScheduled implements the download scheduler runner contract (always
-// incremental). Returns skipped when the import direction is disabled.
+// RunScheduled serves legacy AAH import schedules; Admin no longer arms this scheduler.
 func (s *Service) RunScheduled(ctx context.Context) (*SyncResult, error) {
 	if !s.runtimeConfig().Enabled {
 		result := &SyncResult{
@@ -498,7 +496,7 @@ func (s *Service) RunScheduled(ctx context.Context) (*SyncResult, error) {
 		s.remember(result)
 		return result, nil
 	}
-	return s.runDownload(ctx, SourceScheduled, true, SyncModeIncremental)
+	return s.runImport(ctx, SourceScheduled, SyncModeIncremental, DirectionDownload)
 }
 
 // RunScheduledUpload implements the upload scheduler runner contract.
@@ -561,8 +559,14 @@ func (s *Service) beginRun(source, direction string) (*SyncResult, func(), error
 	return result, release, nil
 }
 
-func (s *Service) runDownload(ctx context.Context, source string, doImport bool, mode string) (*SyncResult, error) {
-	result, release, busyErr := s.beginRun(source, DirectionDownload)
+// runBackupImport 使用云备份同步共用的 WebDAV 连接导入本机备份。
+func (s *Service) runBackupImport(ctx context.Context, source, mode string) (*SyncResult, error) {
+	return s.runImport(ctx, source, mode, DirectionBackupImport)
+}
+
+// runImport 从网盘读取兼容备份，并按指定模式导入。
+func (s *Service) runImport(ctx context.Context, source, mode, direction string) (*SyncResult, error) {
+	result, release, busyErr := s.beginRun(source, direction)
 	if busyErr != nil {
 		return result, busyErr
 	}
@@ -570,20 +574,13 @@ func (s *Service) runDownload(ctx context.Context, source string, doImport bool,
 
 	started := s.now()
 	cfg := s.runtimeConfig()
-	conn := cfg.importConnection()
+	conn := cfg.connectionFor(direction)
 	if !conn.complete() {
 		result.Category = CategoryConfigIncomplete
 		result.Message = notConfiguredMessage
 		s.remember(result)
 		return result, Error{Category: result.Category, Message: result.Message}
 	}
-	if !cfg.Enabled && doImport {
-		result.Status = StatusSkipped
-		result.Message = "webdav import disabled"
-		s.remember(result)
-		return result, nil
-	}
-
 	importMode := strings.ToLower(strings.TrimSpace(mode))
 	if importMode == "" {
 		importMode = SyncModeIncremental
@@ -595,7 +592,7 @@ func (s *Service) runDownload(ctx context.Context, source string, doImport bool,
 		return result, Error{Category: result.Category, Message: result.Message}
 	}
 
-	targetURL, err := ResolveBackupURL(conn.URL)
+	targetURL, err := importTargetURL(conn.URL, direction)
 	if err != nil {
 		var syncErr Error
 		if errors.As(err, &syncErr) {
@@ -609,7 +606,6 @@ func (s *Service) runDownload(ctx context.Context, source string, doImport bool,
 		return result, Error{Category: result.Category, Message: result.Message}
 	}
 	result.TargetURL = RedactedURL(targetURL)
-
 	body, err := s.client.Download(ctx, targetURL, conn.Username, conn.Password)
 	result.LatencyMS = time.Since(started).Milliseconds()
 	if err != nil {
@@ -660,13 +656,6 @@ func (s *Service) runDownload(ctx context.Context, source string, doImport bool,
 		}
 		plaintext = decrypted
 		result.Bytes = len(plaintext)
-	}
-
-	if !doImport {
-		result.Status = StatusSuccess
-		result.Message = "webdav backup reachable"
-		s.remember(result)
-		return result, nil
 	}
 
 	if s.importer == nil {
@@ -731,7 +720,7 @@ func (s *Service) runUpload(ctx context.Context, source string) (*SyncResult, er
 		s.remember(result)
 		return result, Error{Category: result.Category, Message: result.Message}
 	}
-	if !cfg.UploadEnabled {
+	if source == SourceScheduled && !cfg.UploadEnabled {
 		result.Status = StatusSkipped
 		result.Message = "webdav upload disabled"
 		s.remember(result)
@@ -912,8 +901,19 @@ func (s *Service) remember(result *SyncResult) {
 	s.last = &copyResult
 	if result.Direction == DirectionUpload {
 		s.lastUpload = &copyResult
+	} else if result.Direction == DirectionBackupImport {
+		s.lastBackupImport = &copyResult
 	} else {
 		s.lastDownload = &copyResult
 	}
 	s.statusMu.Unlock()
+}
+
+// importTargetURL 为 AAH 迁移与原生云备份选择各自的远端文件路径。
+func importTargetURL(raw, direction string) (string, error) {
+	if direction == DirectionBackupImport {
+		target, _, err := ResolveUploadTarget(raw)
+		return target, err
+	}
+	return ResolveBackupURL(raw)
 }
