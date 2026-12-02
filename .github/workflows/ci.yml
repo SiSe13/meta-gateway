@@ -78,7 +78,7 @@ jobs:
       - name: Build
         run: go build -trimpath ./cmd/server
 
-  race:
+  race-remaining:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -87,9 +87,67 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Race test
-        # 20m 是单包上限。保持 store.OpenTest 复用迁移模板，避免重放迁移拖到超时。
-        run: go test -race -timeout 20m ./...
+      - name: Race test (remaining packages)
+        # 将最慢的两个包独立并行运行；go list 保证其余包仍全部进入 race 覆盖。
+        run: |
+          all_packages="$(go list ./...)"
+          packages=()
+          while IFS= read -r package; do
+            case "$package" in
+              */internal/httpapi|*/internal/store) ;;
+              *) packages+=("$package") ;;
+            esac
+          done <<< "$all_packages"
+          if [ "${#packages[@]}" -eq 0 ]; then
+            echo "::error::No packages selected for the remaining race suite"
+            exit 1
+          fi
+          go test -race -timeout 20m "${packages[@]}"
+
+  race-httpapi:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Race test (httpapi)
+        # 该包在最近一次 CI 中耗时约 6 分 17 秒，是 race job 的主要长杆。
+        run: go test -race -timeout 20m ./internal/httpapi/
+
+  race-store:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Race test (store)
+        # 该包在最近一次 CI 中耗时约 4 分 10 秒，独立并行而不减少覆盖。
+        run: go test -race -timeout 20m ./internal/store/
+
+  # 保留既有 CI / race 检查名，让分支保护仍能以一个必需检查覆盖全部拆分任务。
+  race:
+    needs: [race-remaining, race-httpapi, race-store]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every race suite
+        env:
+          RACE_REMAINING_RESULT: ${{ needs.race-remaining.result }}
+          RACE_HTTPAPI_RESULT: ${{ needs.race-httpapi.result }}
+          RACE_STORE_RESULT: ${{ needs.race-store.result }}
+        run: |
+          if [ "$RACE_REMAINING_RESULT" != "success" ] \
+            || [ "$RACE_HTTPAPI_RESULT" != "success" ] \
+            || [ "$RACE_STORE_RESULT" != "success" ]; then
+            echo "::error::A race test suite did not succeed"
+            exit 1
+          fi
 
   compose:
     runs-on: ubuntu-latest
