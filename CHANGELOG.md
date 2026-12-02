@@ -4,6 +4,14 @@ All notable changes to Meta Gateway are documented here. Versions follow
 [SemVer](https://semver.org/); each entry lands together with its git tag and
 Docker image (`sise13/meta-gateway:<version>`).
 
+## [v1.2.4] - 2026-12-02
+
+### Fixed
+
+- 编辑成员资料、调整额度或并发上限后，成员继续保持登录，新设置在下一次请求生效。更换角色、暂停账户、修改密码和主动退出所有会话仍会撤销旧会话。
+- 添加或编辑规则时，名称为空会在字段下提示“请填写名称”。保存失败保留草稿，列表读取失败可重试，不再误报“尚无规则”。
+- 上游错误处理、提示词保护和告警规则弹框加宽，底部按钮居中；添加按钮在浅色和深色主题下的悬停图标均清晰可见。
+
 ## [v1.2.3] - 2026-12-02
 
 ### Added
