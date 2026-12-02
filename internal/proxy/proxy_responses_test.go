@@ -841,7 +841,7 @@ func TestResponsesFallbackTranslatesOnUnknownToolVariant(t *testing.T) {
 			}
 			result, _ := service.ForwardWithMeta(t.Context(), Request{
 				RequestID: "responses-unknown-tool-" + strings.ReplaceAll(tc.name, " ", "-"),
-				Method: http.MethodPost, Model: "model", OpenAIPath: "responses",
+				Method:    http.MethodPost, Model: "model", OpenAIPath: "responses",
 				DownstreamProtocol: "responses", Body: []byte(tc.body),
 			})
 			if result != nil && result.Body != nil {
