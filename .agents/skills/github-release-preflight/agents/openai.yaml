@@ -1,0 +1,6 @@
+interface:
+  display_name: "GitHub 发版前校验"
+  short_description: "提交前校验代码质量、工作区范围与 GitHub 发版条件"
+  default_prompt: "使用 $github-release-preflight 校验本次改动，再按要求提交、推送或发版。"
+policy:
+  allow_implicit_invocation: true
