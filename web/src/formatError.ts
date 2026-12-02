@@ -80,7 +80,7 @@ export function formatErrorObject(error: unknown, t: Translate): FormattedError 
   }
 
   // Keep special-cased messages that carry their own guidance.
-  if (raw === "api.unreachable" || raw === "Unable to reach Meta Gateway") {
+  if (raw === "api.unreachable" || raw === "Unable to reach the gateway") {
     return {
       title: t("api.unreachable"),
       cause: t("api.unreachable"),
@@ -114,7 +114,7 @@ export function formatErrorObject(error: unknown, t: Translate): FormattedError 
     };
   }
   // WebDAV pull succeeded but the downloaded document is not an importable
-  // Meta Gateway / AAH backup (wrong file in the cloud folder).
+  // platform / AAH backup (wrong file in the cloud folder).
   if (lower.includes("not a supported import document")) {
     return {
       title: t("error.webdavInvalidBackup"),

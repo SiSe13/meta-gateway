@@ -372,9 +372,9 @@ export const en: Dict = {
     "This cloud backup is encrypted. Enter the backup unlock password (not the WebDAV login password), save, then sync again.",
   "error.webdavInvalidBackup": "Cloud backup is not a supported import format",
   "error.webdavInvalidBackupCause":
-    "The download succeeded, but the file in your cloud folder is neither a Meta Gateway exchange package nor a recognizable All API Hub backup.",
+    "The download succeeded, but the file in your cloud folder is neither an exchange package exported by this platform nor a recognizable All API Hub backup.",
   "error.webdavInvalidBackupFix":
-    "Make sure the folder contains the AAH automatic backup (or a Meta Gateway export), then sync again.",
+    "Make sure the folder contains the AAH automatic backup (or an export from this platform), then sync again.",
   "error.webdavAuthFailed": "WebDAV authentication failed",
   "error.webdavAuthFailedCause": "The cloud drive rejected the account or password.",
   "error.webdavAuthFailedFix":
@@ -388,14 +388,14 @@ export const en: Dict = {
     "Check the import direction's cloud address, account, app password, and backup file path.",
   "error.importFormatUnsupported": "Unrecognized backup format",
   "error.importFormatUnsupportedCause":
-    "This file is neither an All API Hub backup nor a Meta Gateway exchange package.",
+    "This file is neither an All API Hub backup nor an exchange package exported by this platform.",
   "error.importFormatUnsupportedFix":
     "Download the backup from AAH (Import & export → WebDAV backup), or use Export with secrets on this page and try again.",
   "error.importEmpty": "The backup holds nothing importable",
   "error.importEmptyCause":
     "The format was recognized, but it contains no accounts or API keys with credentials (preferences only, perhaps).",
   "error.importEmptyFix":
-    'Enable Accounts and API credentials in AAH\'s WebDAV sync data selection and back up again; if this is a Meta Gateway export, tick "include secrets" when exporting.',
+    'Enable Accounts and API credentials in AAH\'s WebDAV sync data selection and back up again; if this is an export from this platform, tick "include secrets" when exporting.',
   "error.importInvalid": "The backup contents are invalid",
   "error.importInvalidCause":
     "The document structure is incomplete, or a required field is missing or has the wrong type.",
@@ -487,7 +487,7 @@ export const en: Dict = {
   "err.pinnedUpstream.noEligible":
     "This route has no usable member right now: check member enablement, channel status and credentials.",
   "err.server.title": "Gateway error",
-  "err.server.cause": "Meta Gateway hit an internal error while processing the request.",
+  "err.server.cause": "The gateway hit an internal error while processing the request.",
   "err.server.fix": "Check the gateway logs and retry.",
   "err.cancelled.title": "Request cancelled",
   "err.cancelled.cause":
@@ -2601,12 +2601,12 @@ export const en: Dict = {
 
   "exchange.formatSupport": "What can I import?",
   "exchange.formatSupportHint":
-    "Drop a backup file, or sync from the cloud. Common formats are detected automatically.",
+    "Use this section for local backup files; common formats are detected automatically. To restore this gateway's WebDAV backup, use Import cloud backup in the panel above.",
   "exchange.formatBadge.native": "Native",
   "exchange.formatBadge.compat": "Compat",
-  "exchange.formatCanonical": "Meta Gateway exchange",
+  "exchange.formatCanonical": "Native platform exchange",
   "exchange.formatCanonicalHint":
-    "Native format; import files exported from Meta Gateway directly.",
+    "Native format; import files exported from this platform directly.",
   "exchange.formatNewApi": "New API channels",
   "exchange.formatNewApiHint": "Recognizes channel lists and common wrapped JSON structures.",
   "exchange.formatAah": "All API Hub backup",
@@ -2648,22 +2648,119 @@ export const en: Dict = {
     "Recognized as a backup, but it holds no importable account or key",
   "exchange.webdavTitle": "Cloud backup sync",
   "exchange.webdavHint":
-    "Connect a WebDAV folder. The two sections below are independent: AAH backup import pulls remote backups into this gateway; native WebDAV sync pushes an encrypted backup of this gateway to the drive.",
-  "exchange.webdavImportTitle": "AAH backup import",
+    "Configure one cloud drive. The gateway exports backups on a schedule; when you need to restore, click Import cloud backup. Both actions use the same cloud file.",
+  "exchange.webdavImportTitle": "Import cloud backup manually",
   "exchange.webdavImportHint":
-    "Pull the Meta Gateway exchange package or an All API Hub backup from the drive and merge it into this gateway; files on the drive are never modified.",
-  "exchange.webdavImportNow": "Import now",
-  "exchange.webdavBackupTitle": "Native WebDAV sync",
+    "Read this platform's cloud backup from this WebDAV folder and merge it into this gateway. It is never imported automatically, and the cloud file is not modified.",
+  "exchange.webdavImportNow": "Import cloud backup",
+  "exchange.webdavBackupTitle": "WebDAV cloud backup",
   "exchange.webdavBackupHint":
-    "Export all channels as a Meta Gateway exchange package and upload it to the meta-gateway-backup/ folder; encrypted automatically when a backup unlock password is set.",
-  "exchange.webdavBackupNow": "Sync now",
+    "Export local connections and keys to the cloud backup folder on a schedule. Manual restore reads this same file. Set a backup unlock password to encrypt it.",
+  "exchange.webdavBackupNow": "Back up now",
+  "exchange.webdavWorkflowHint":
+    "Scheduled tasks only export and upload. To restore, import the cloud backup manually.",
+  "exchange.importAahWebdavTitle": "Import from AAH WebDAV",
+  "exchange.importAahWebdavHint":
+    "Configure the AAH drive address and account here, independently from the cloud backup above. A drive folder uses the default backup path; you can also enter a JSON file URL. Import runs only when clicked.",
+  "exchange.aahWebdavModeHint":
+    "Choose how to apply local connections when importing from AAH WebDAV.",
+  "exchange.aahWebdavReplaceConfirmBody":
+    "This deletes all current connections, credentials, discovered models, and model routes before importing the AAH backup. Downstream tokens, settings, proxy/audit/usage logs, and WebDAV credentials are kept; check-in logs tied to deleted credentials are removed by cascade.",
+  "exchange.aahWebdavUrl": "AAH drive folder or backup URL",
+  "exchange.aahWebdavUrlHint":
+    "Folder example: https://dav.example.com/remote.php/dav/files/user/. The default file is all-api-hub-backup/all-api-hub-1-0.json under that folder; a full JSON URL also works.",
+  "exchange.aahBackupPassword": "AAH backup unlock password",
+  "exchange.aahBackupPasswordHint":
+    "Decrypts encrypted AAH backups. This is different from the drive login password; leave blank for unencrypted backups.",
+  "exchange.aahBackupPasswordPlaceholder": "Enter the unlock password for an encrypted AAH backup",
+  "exchange.aahWebdavTest": "Test connection",
+  "exchange.aahWebdavSave": "Save",
+  "exchange.importAahWebdavNow": "Import now",
   "exchange.webdavTestConnection": "Test connection",
   "exchange.webdavCardNotConfigured": "Not configured",
   "exchange.webdavTest": "Test",
   "exchange.webdavSave": "Save",
   "exchange.webdavNotConfigured": "Add your cloud folder details below to get started.",
   "exchange.webdavLastResult": "Last result",
+  "exchange.webdavMilliseconds": "ms",
+  "exchange.webdavResult.authenticationFailed":
+    "WebDAV authentication failed. Check the account and password.",
+  "exchange.webdavResult.backupNotFound":
+    "The cloud backup file was not found. Check the backup path.",
+  "exchange.webdavResult.backupPasswordRequired":
+    "Enter the backup unlock password; it is different from the WebDAV login password.",
+  "exchange.webdavResult.backupReachable": "The cloud backup file is readable.",
+  "exchange.webdavResult.backupTooLarge": "The cloud backup exceeds the allowed size.",
+  "exchange.webdavResult.backupUploaded": "The backup was uploaded to WebDAV.",
+  "exchange.webdavResult.connectionFailed":
+    "WebDAV connection failed. Check the address and service status.",
+  "exchange.webdavResult.connectionTestFailed":
+    "WebDAV connection test failed. Check the address, account and password.",
+  "exchange.webdavResult.connectionTestHttpFailed": "Connection test failed with HTTP {code}.",
+  "exchange.webdavResult.decryptFailed":
+    "Backup decryption failed. Check the unlock password and file.",
+  "exchange.webdavResult.downloadFailed":
+    "Could not read the cloud backup. Check the WebDAV connection and file permissions.",
+  "exchange.webdavResult.downloadTimedOut": "Reading the cloud backup timed out. Try again later.",
+  "exchange.webdavResult.emptyBackup": "The backup contains no importable credentials.",
+  "exchange.webdavResult.encryptFailed":
+    "Backup encryption failed. Check the unlock password settings and try again.",
+  "exchange.webdavResult.exportFailed": "Could not create the backup. Try again later.",
+  "exchange.webdavResult.failed": "The operation failed. Check the settings and try again.",
+  "exchange.webdavResult.identityConflict":
+    "A connection in the backup conflicts with local data and could not be imported.",
+  "exchange.webdavResult.importDisabled": "Automatic import is disabled for this direction.",
+  "exchange.webdavResult.importFailed": "Could not import the cloud backup. Check its contents.",
+  "exchange.webdavResult.importedIncremental":
+    "The cloud backup was imported with incremental merge.",
+  "exchange.webdavResult.importedReplace": "The cloud backup was imported as a full replacement.",
+  "exchange.webdavResult.externalImportedIncremental":
+    "The external platform backup was imported incrementally.",
+  "exchange.webdavResult.externalImportedReplace":
+    "The external platform backup was imported as a full replacement.",
+  "exchange.webdavResult.externalBackupNotFound":
+    "No AAH backup was found. Check the WebDAV address and backup path.",
+  "exchange.webdavResult.externalBackupTooLarge": "The AAH backup exceeds the allowed size.",
+  "exchange.webdavResult.externalDownloadFailed":
+    "Could not read the AAH backup. Check the WebDAV connection and file permissions.",
+  "exchange.webdavResult.externalDownloadTimedOut":
+    "Reading the AAH backup timed out. Try again later.",
+  "exchange.webdavResult.externalImportFailed":
+    "Could not import the AAH backup. Check its contents.",
+  "exchange.webdavResult.invalidBackup":
+    "The backup format is unsupported or its contents are invalid.",
+  "exchange.webdavResult.invalidConfiguration":
+    "WebDAV settings are invalid. Check the address and sync options.",
+  "exchange.webdavResult.invalidDirection": "Invalid sync direction. Choose download or upload.",
+  "exchange.webdavResult.invalidRequest":
+    "The request is invalid. Check the settings and try again.",
+  "exchange.webdavResult.invalidSyncMode":
+    "Invalid import method. Choose incremental merge or full replace.",
+  "exchange.webdavResult.invalidUrl": "The WebDAV address is invalid. Check the value.",
+  "exchange.webdavResult.noCredentials": "There are no connections with credentials to back up.",
+  "exchange.webdavResult.notConfigured":
+    "WebDAV address, account and password are not configured for this direction.",
+  "exchange.webdavResult.outboundBlocked":
+    "The gateway's outbound policy blocked this WebDAV host.",
+  "exchange.webdavResult.reachable": "The WebDAV connection is working.",
+  "exchange.webdavResult.remoteBackupUnsupported":
+    "The remote file is not an exchange backup from this platform. Upload was skipped.",
+  "exchange.webdavResult.requestTimedOut":
+    "The WebDAV request was canceled or timed out. Try again later.",
+  "exchange.webdavResult.skipped": "The operation was skipped.",
+  "exchange.webdavResult.serializeFailed": "Could not prepare the backup data. Try again later.",
+  "exchange.webdavResult.serviceUnavailable": "The backup service is unavailable. Try again later.",
+  "exchange.webdavResult.success": "The operation completed successfully.",
+  "exchange.webdavResult.syncInProgress": "A WebDAV sync is already running. Try again later.",
+  "exchange.webdavResult.uploadDisabled": "Automatic upload is disabled for this direction.",
+  "exchange.webdavResult.uploadFailed":
+    "Backup upload failed. Check the WebDAV folder permissions and connection.",
+  "exchange.webdavResult.urlRequired": "Enter a WebDAV address first.",
+  "exchange.webdavResult.urlSchemeRequired": "The WebDAV address must start with HTTP or HTTPS.",
+  "exchange.webdavResult.verifyRemoteFailed":
+    "Could not verify the remote file, so the upload was stopped to avoid overwriting data.",
   "exchange.webdavEncrypted": "encrypted backup",
+  "exchange.webdavResolvedTarget": "Resolved target URL",
   "exchange.webdavUrl": "Cloud folder link",
   "exchange.webdavUrlHint":
     "Paste the WebDAV address from Nutstore / Nextcloud / NAS. A folder is fine.",
@@ -2672,13 +2769,13 @@ export const en: Dict = {
   "exchange.webdavPasswordKeep": "Leave blank to keep the current password.",
   "exchange.webdavBackupPassword": "Backup unlock password",
   "exchange.webdavBackupPasswordHint":
-    "Different from the cloud login password. Required when the backup file is encrypted (AAH encryption). Leave blank to keep a saved value.",
+    "Encrypts and unlocks this gateway's cloud backup. It is different from your cloud drive password. Leave blank to keep the saved value.",
   "exchange.webdavBackupPasswordPlaceholder": "If sync says unlock password required, fill this",
-  "exchange.webdavSchedule": "Automatic",
+  "exchange.webdavSchedule": "Automatic export",
   "exchange.webdavScheduleHint":
-    "How often this direction runs on its own. Scheduled runs always use incremental merge.",
+    "Controls scheduled export and upload only; cloud backups are never imported automatically.",
   "exchange.webdavMode": "Import method",
-  "exchange.webdavModeHint": "Choose how a manual import applies the downloaded backup.",
+  "exchange.webdavModeHint": "Choose how Import cloud backup applies the file from WebDAV.",
   "exchange.webdavMode.incremental": "Incremental merge",
   "exchange.webdavMode.incrementalHint":
     "Add new connections and update matches. Keep local-only connections.",
@@ -2688,8 +2785,8 @@ export const en: Dict = {
   "exchange.webdavReplaceConfirmTitle": "Replace all current connections?",
   "exchange.webdavReplaceConfirmBody":
     "This deletes all current connections, credentials, discovered models, and model routes before importing the cloud backup. Downstream tokens, settings, proxy/audit/usage logs, and WebDAV credentials are kept; check-in logs tied to deleted credentials are removed by cascade.",
-  "exchange.webdavReplaceConfirmAction": "Replace and sync",
-  "exchange.webdavSchedule.off": "Off (manual sync still available)",
+  "exchange.webdavReplaceConfirmAction": "Replace and import",
+  "exchange.webdavSchedule.off": "Scheduled export off (manual backup still available)",
   "exchange.webdavSchedule.hourly": "Every hour",
   "exchange.webdavSchedule.every3h": "Every 3 hours",
   "exchange.webdavSchedule.every6h": "Every 6 hours",
@@ -2699,7 +2796,11 @@ export const en: Dict = {
   "exchange.webdavCron": "Custom schedule",
   "exchange.webdavCronHint": "Advanced only. Most people can ignore this.",
   "exchange.webdavReady": "Ready to sync",
-  "exchange.webdavSaved": "Saved.",
+  "exchange.webdavSaved": "Settings have been saved.",
+  "exchange.webdavSaveDialogTitle": "Settings saved",
+  "exchange.webdavSaveDialogDismiss": "Got it",
+  "exchange.importExternalBackupHint":
+    "Choose an AAH or other platform JSON backup already downloaded to this device. To import directly from an AAH drive, use the separately configured section above.",
 
   "keys.empty":
     "No downstream tokens yet. Create one so clients can call /v1 through this gateway.",
@@ -2793,7 +2894,7 @@ export const en: Dict = {
   "plugins.back": "Back to store",
   "plugins.add": "Add plugin",
   "plugins.addHint":
-    "Point at a sidecar plugin service (any HTTP server). meta-gateway fetches its /plugin.json manifest, health-checks it, and installs it.",
+    "Point at a sidecar plugin service (any HTTP server). The gateway fetches its /plugin.json manifest, health-checks it, and installs it.",
   "plugins.addBtn": "Add",
   "plugins.keyPlaceholder": "API key (optional)",
   "plugins.advanced": "Service has no /plugin.json? Fill it in manually",
@@ -3565,7 +3666,7 @@ export const en: Dict = {
   "exchange.allChannels": "All channels",
   "exchange.downloadMetadata": "Download metadata",
   "exchange.exportSecrets": "Export with secrets",
-  "exchange.importTitle": "Import assets",
+  "exchange.importTitle": "Import from file",
   "exchange.chooseFile": "Choose a JSON exchange file",
   "exchange.maxSize": "Maximum 10 MiB",
   "exchange.readyImport": "JSON parsed and ready to import.",
@@ -3583,7 +3684,7 @@ export const en: Dict = {
     "This file contains plaintext upstream API keys. Store it securely, do not commit it, and delete it when no longer needed. Its contents will not be previewed here.",
   "exchange.downloadSensitive": "Download sensitive export",
 
-  "api.unreachable": "Unable to reach Meta Gateway",
+  "api.unreachable": "Unable to reach the gateway",
 
   "setup.title": "Setup guide",
   "setup.progress": "{done}/{total}",

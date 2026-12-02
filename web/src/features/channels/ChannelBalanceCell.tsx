@@ -20,7 +20,9 @@ export function ChannelBalanceCell({
   const { client } = useSession();
   const toast = useToast();
   const canRefresh =
-    overview.account_supported && overview.has_user_credential && overview.site_usable;
+    overview.account_supported &&
+    (overview.has_user_credential || overview.has_api_key) &&
+    overview.site_usable;
   const probe = useQuery({
     queryKey: [
       "channel-balance",

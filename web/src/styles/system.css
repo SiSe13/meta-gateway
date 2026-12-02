@@ -252,6 +252,7 @@ tbody td small { display: block; margin-top: 4px; color: var(--muted); font-size
   border-color: color-mix(in srgb, var(--success) 32%, var(--line));
 }
 .badge-disabled,
+.badge-skipped,
 .badge-false,
 .badge-ineligible {
   color: var(--muted);
@@ -259,6 +260,7 @@ tbody td small { display: block; margin-top: 4px; color: var(--muted); font-size
   border-color: var(--line);
 }
 .badge-disabled::before,
+.badge-skipped::before,
 .badge-false::before,
 .badge-ineligible::before {
   opacity: 0.4;

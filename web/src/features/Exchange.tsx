@@ -9,13 +9,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import {
-  Accordion,
-  Input as HeroInput,
-  Radio,
-  RadioGroup,
-  Switch as HeroSwitch,
-} from "@heroui/react";
+import { Accordion, Input as HeroInput, Radio, RadioGroup } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
@@ -29,6 +23,7 @@ import type {
 } from "../api/types";
 import { useI18n } from "../i18n";
 import { formatGroupName } from "../lib/format";
+import { formatWebDAVResultMessage } from "../lib/webdavResult";
 import { useSession } from "../session";
 import { useUnsavedChanges } from "../lib/unsavedChanges";
 import {
@@ -57,28 +52,25 @@ import {
 
 const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
 
-/** One direction's secret input; typing replaces it, clearing removes it. */
+/** WebDAV settings have independent AAH import and cloud backup connections. */
 type WebDAVSecretKey =
   "password" | "backup_password" | "upload_password" | "upload_backup_password";
+type WebDAVFormScope = "aah" | "cloud" | "all";
 
-/** Everything the WebDAV form edits, in the shape the panel renders it. */
+/** Both saved connections and their editable secret drafts. */
 interface WebdavFormState {
   url: string;
   username: string;
   password: string;
   backup_password: string;
+  clear_password: boolean;
+  clear_backup_password: boolean;
   upload_url: string;
   upload_username: string;
   upload_password: string;
   upload_backup_password: string;
-  clear_password: boolean;
-  clear_backup_password: boolean;
   clear_upload_password: boolean;
   clear_upload_backup_password: boolean;
-  download: boolean;
-  upload: boolean;
-  download_schedule: WebDAVSchedulePresetId;
-  download_cron: string;
   upload_schedule: WebDAVSchedulePresetId;
   upload_cron: string;
 }
@@ -89,18 +81,14 @@ function emptyWebdavForm(): WebdavFormState {
     username: "",
     password: "",
     backup_password: "",
+    clear_password: false,
+    clear_backup_password: false,
     upload_url: "",
     upload_username: "",
     upload_password: "",
     upload_backup_password: "",
-    clear_password: false,
-    clear_backup_password: false,
     clear_upload_password: false,
     clear_upload_backup_password: false,
-    download: false,
-    upload: false,
-    download_schedule: "off",
-    download_cron: "0 */6 * * *",
     upload_schedule: "off",
     upload_cron: "0 */6 * * *",
   };
@@ -108,18 +96,15 @@ function emptyWebdavForm(): WebdavFormState {
 
 /** A server document → the form's own shape. Secrets come back blank (keep). */
 function formFromSettings(settings: WebDAVSettings): WebdavFormState {
-  const downloadSchedule = scheduleFromSettings(settings.download_cron || "");
-  const uploadSchedule = scheduleFromSettings(settings.upload_cron || "");
+  const uploadSchedule = settings.upload_enabled
+    ? scheduleFromSettings(settings.upload_cron || "")
+    : { preset: "off" as const, cron: "0 */6 * * *" };
   return {
     ...emptyWebdavForm(),
     url: settings.url ?? "",
     username: settings.username ?? "",
     upload_url: settings.upload_url ?? "",
     upload_username: settings.upload_username ?? "",
-    download: settings.enabled ?? false,
-    upload: settings.upload_enabled ?? false,
-    download_schedule: downloadSchedule.preset,
-    download_cron: downloadSchedule.cron,
     upload_schedule: uploadSchedule.preset,
     upload_cron: uploadSchedule.cron,
   };
@@ -130,30 +115,39 @@ function formFromSettings(settings: WebDAVSettings): WebdavFormState {
  * dirty check compares against: a blank password means "keep the stored one",
  * so an untouched secret field can never read as an edit.
  */
-function webdavPayload(form: WebdavFormState): WebDAVSettingsUpdate {
+function webdavPayload(
+  form: WebdavFormState,
+  scope: WebDAVFormScope = "all",
+  saved?: WebDAVSettings,
+): WebDAVSettingsUpdate {
+  const keepAah = scope === "cloud";
+  const keepCloud = scope === "aah";
+  const savedUploadSchedule = saved?.upload_enabled
+    ? scheduleFromSettings(saved.upload_cron || "").cron
+    : "off";
   return {
-    enabled: form.download,
-    upload_enabled: form.upload,
-    url: form.url.trim(),
-    username: form.username,
-    password: form.password,
-    backup_password: form.backup_password,
-    upload_url: form.upload_url.trim(),
-    upload_username: form.upload_username,
-    upload_password: form.upload_password,
-    upload_backup_password: form.upload_backup_password,
-    clear_password: form.clear_password,
-    clear_backup_password: form.clear_backup_password,
-    clear_upload_password: form.clear_upload_password,
-    clear_upload_backup_password: form.clear_upload_backup_password,
-    download_cron: settingsFromSchedule({
-      preset: form.download_schedule,
-      cron: form.download_cron,
-    }).cron,
-    upload_cron: settingsFromSchedule({
-      preset: form.upload_schedule,
-      cron: form.upload_cron,
-    }).cron,
+    shared_connection: false,
+    enabled: false,
+    upload_enabled: keepCloud ? (saved?.upload_enabled ?? false) : form.upload_schedule !== "off",
+    url: keepAah ? (saved?.url ?? "") : form.url.trim(),
+    username: keepAah ? (saved?.username ?? "") : form.username,
+    password: keepAah ? "" : form.password,
+    backup_password: keepAah ? "" : form.backup_password,
+    clear_password: keepAah ? false : form.clear_password,
+    clear_backup_password: keepAah ? false : form.clear_backup_password,
+    upload_url: keepCloud ? (saved?.upload_url ?? "") : form.upload_url.trim(),
+    upload_username: keepCloud ? (saved?.upload_username ?? "") : form.upload_username,
+    upload_password: keepCloud ? "" : form.upload_password,
+    upload_backup_password: keepCloud ? "" : form.upload_backup_password,
+    clear_upload_password: keepCloud ? false : form.clear_upload_password,
+    clear_upload_backup_password: keepCloud ? false : form.clear_upload_backup_password,
+    download_cron: "off",
+    upload_cron: keepCloud
+      ? savedUploadSchedule
+      : settingsFromSchedule({
+          preset: form.upload_schedule,
+          cron: form.upload_cron,
+        }).cron,
   };
 }
 
@@ -186,8 +180,13 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
   const [needsUnlock, setNeedsUnlock] = useState(false);
   const [webdavDownloadResult, setWebdavDownloadResult] = useState<WebDAVSyncResult | null>(null);
   const [webdavUploadResult, setWebdavUploadResult] = useState<WebDAVSyncResult | null>(null);
+  const [webdavBackupImportResult, setWebdavBackupImportResult] = useState<WebDAVSyncResult | null>(
+    null,
+  );
   const [webdavSyncMode, setWebdavSyncMode] = useState<WebDAVSyncMode>("incremental");
-  const [confirmReplaceSync, setConfirmReplaceSync] = useState(false);
+  const [aahImportMode, setAahImportMode] = useState<WebDAVSyncMode>("incremental");
+  const [confirmReplaceSync, setConfirmReplaceSync] = useState<"cloud" | "aah" | null>(null);
+  const [webdavSaveNoticeOpen, setWebdavSaveNoticeOpen] = useState(false);
   const [webdavForm, setWebdavForm] = useState<WebdavFormState>(emptyWebdavForm);
   // The last payload the server confirmed. "Dirty" means the form drifted from
   // it, which is what the leave guard reports.
@@ -345,10 +344,14 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
   };
 
   const webdavSave = useMutation({
-    mutationFn: (payload: WebDAVSettingsUpdate) => s.updateWebdavSettings(payload),
-    onSuccess: (settings: WebDAVSettings, sent: WebDAVSettingsUpdate) => {
+    mutationFn: ({ payload }: { scope: WebDAVFormScope; payload: WebDAVSettingsUpdate }) =>
+      s.updateWebdavSettings(payload),
+    onSuccess: (
+      settings: WebDAVSettings,
+      sent: { scope: WebDAVFormScope; payload: WebDAVSettingsUpdate },
+    ) => {
       const untouched =
-        JSON.stringify(webdavPayload(webdavFormRef.current)) === JSON.stringify(sent);
+        JSON.stringify(webdavPayload(webdavFormRef.current)) === JSON.stringify(sent.payload);
       if (untouched) {
         // Adopt the server's normalised values (cleared secrets included); a
         // response that arrived after its own input would otherwise leave the
@@ -361,14 +364,14 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
       }
       void qc.invalidateQueries({ queryKey: ["webdav-status"] });
       void qc.invalidateQueries({ queryKey: ["webdav-settings"] });
-      toast.push({ tone: "success", message: t("exchange.webdavSaved") });
+      setWebdavSaveNoticeOpen(true);
     },
   });
 
   // Test and sync run after a save so a typed password is not ignored; that
   // save is real, so it moves the baseline the same way the Save button does.
-  const persistWebdavForm = async () => {
-    const sent = webdavPayload(webdavFormRef.current);
+  const persistWebdavForm = async (scope: WebDAVFormScope) => {
+    const sent = webdavPayload(webdavFormRef.current, scope, webdavSettings.data);
     const settings = await s.updateWebdavSettings(sent);
     if (JSON.stringify(webdavPayload(webdavFormRef.current)) === JSON.stringify(sent))
       applyWebdavSettings(settings);
@@ -381,14 +384,26 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
   const webdavTest = useMutation({
     // Always persist form first so typed passwords are not ignored.
     mutationFn: async ({ direction }: { direction: WebDAVSyncDirection }) => {
-      await persistWebdavForm();
+      await persistWebdavForm(direction === "download" ? "aah" : "cloud");
       return s.webdavTest(direction);
     },
     onSuccess: (result, variables) => {
       if (variables.direction === "download") {
         setWebdavDownloadResult(result);
+      } else if (variables.direction === "backup_import") {
+        setWebdavBackupImportResult(result);
       } else {
         setWebdavUploadResult(result);
+      }
+      void qc.invalidateQueries({ queryKey: ["webdav-status"] });
+    },
+    onError: (_error, variables) => {
+      if (variables.direction === "download") {
+        setWebdavDownloadResult(null);
+      } else if (variables.direction === "backup_import") {
+        setWebdavBackupImportResult(null);
+      } else {
+        setWebdavUploadResult(null);
       }
       void qc.invalidateQueries({ queryKey: ["webdav-status"] });
     },
@@ -402,7 +417,7 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
       direction: WebDAVSyncDirection;
       mode: WebDAVSyncMode;
     }) => {
-      await persistWebdavForm();
+      await persistWebdavForm(direction === "download" ? "aah" : "cloud");
       return s.webdavSync(direction, mode);
     },
     onSuccess: (result, variables) => {
@@ -412,10 +427,26 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
           setImportResult(result.import);
         }
         invalidateAfterWebdavImport();
+      } else if (variables.direction === "backup_import") {
+        setWebdavBackupImportResult(result);
+        if (result.import) {
+          setImportResult(result.import);
+        }
+        invalidateAfterWebdavImport();
       } else {
         setWebdavUploadResult(result);
         void qc.invalidateQueries({ queryKey: ["webdav-status"] });
       }
+    },
+    onError: (_error, variables) => {
+      if (variables.direction === "download") {
+        setWebdavDownloadResult(null);
+      } else if (variables.direction === "backup_import") {
+        setWebdavBackupImportResult(null);
+      } else {
+        setWebdavUploadResult(null);
+      }
+      void qc.invalidateQueries({ queryKey: ["webdav-status"] });
     },
   });
 
@@ -423,32 +454,23 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
   // so a second click while any of them is in flight could race its own PUT.
   const webdavBusy = webdavSave.isPending || webdavTest.isPending || webdavSync.isPending;
 
-  const updateWebdavSchedule = (
-    direction: "download" | "upload",
-    preset: WebDAVSchedulePresetId,
-  ) => {
+  const updateWebdavSchedule = (preset: WebDAVSchedulePresetId) => {
     setWebdavForm((prev) => {
-      if (direction === "download") {
-        const mapped = settingsFromSchedule({ preset, cron: prev.download_cron });
-        return { ...prev, download_schedule: preset, download_cron: mapped.cron };
-      }
       const mapped = settingsFromSchedule({ preset, cron: prev.upload_cron });
       return { ...prev, upload_schedule: preset, upload_cron: mapped.cron };
     });
   };
 
-  const webdavScheduleField = (direction: "download" | "upload") => {
-    const schedule =
-      direction === "download" ? webdavForm.download_schedule : webdavForm.upload_schedule;
-    const cron = direction === "download" ? webdavForm.download_cron : webdavForm.upload_cron;
+  const webdavScheduleField = () => {
+    const schedule = webdavForm.upload_schedule;
+    const cron = webdavForm.upload_cron;
     return (
       <div className="webdav-schedule-fields">
         <Field label={t("exchange.webdavSchedule")} hint={t("exchange.webdavScheduleHint")}>
           <SelectControl
+            className="webdav-schedule-select"
             value={schedule}
-            onChange={(event) =>
-              updateWebdavSchedule(direction, event.target.value as WebDAVSchedulePresetId)
-            }
+            onChange={(event) => updateWebdavSchedule(event.target.value as WebDAVSchedulePresetId)}
           >
             {(
               [
@@ -472,11 +494,7 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
             <HeroInput
               value={cron}
               onChange={(event) =>
-                setWebdavForm((prev) =>
-                  direction === "download"
-                    ? { ...prev, download_cron: event.target.value }
-                    : { ...prev, upload_cron: event.target.value },
-                )
+                setWebdavForm((prev) => ({ ...prev, upload_cron: event.target.value }))
               }
               placeholder="0 */6 * * *"
               className="mono"
@@ -486,6 +504,56 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
       </div>
     );
   };
+
+  const webdavModeField = (
+    mode: WebDAVSyncMode,
+    onChange: (value: WebDAVSyncMode) => void,
+    name: string,
+    hint: string,
+  ) => (
+    <Field label={t("exchange.webdavMode")} hint={hint}>
+      <RadioGroup
+        className="webdav-mode-grid"
+        aria-label={t("exchange.webdavMode")}
+        name={name}
+        value={mode}
+        onChange={(value) => onChange(value as WebDAVSyncMode)}
+      >
+        <Radio
+          className={mode === "incremental" ? "webdav-mode-card is-selected" : "webdav-mode-card"}
+          value="incremental"
+        >
+          <Radio.Content>
+            <Radio.Control>
+              <Radio.Indicator />
+            </Radio.Control>
+            <span className="webdav-mode-copy">
+              <strong>{t("exchange.webdavMode.incremental")}</strong>
+              <span className="field-hint">{t("exchange.webdavMode.incrementalHint")}</span>
+            </span>
+          </Radio.Content>
+        </Radio>
+        <Radio
+          className={
+            mode === "replace"
+              ? "webdav-mode-card is-danger is-selected"
+              : "webdav-mode-card is-danger"
+          }
+          value="replace"
+        >
+          <Radio.Content>
+            <Radio.Control>
+              <Radio.Indicator />
+            </Radio.Control>
+            <span className="webdav-mode-copy">
+              <strong>{t("exchange.webdavMode.replace")}</strong>
+              <span className="field-hint">{t("exchange.webdavMode.replaceHint")}</span>
+            </span>
+          </Radio.Content>
+        </Radio>
+      </RadioGroup>
+    </Field>
+  );
 
   // secretField renders one direction's secret input in plain text; typing
   // replaces the stored secret, and clearing the field after editing removes it.
@@ -517,28 +585,46 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
     );
   };
 
-  const webdavResultFor = (direction: "download" | "upload"): WebDAVSyncResult | null => {
-    const fresh = direction === "download" ? webdavDownloadResult : webdavUploadResult;
+  const webdavResultFor = (
+    direction: "download" | "upload" | "backup_import",
+  ): WebDAVSyncResult | null => {
+    const fresh =
+      direction === "download"
+        ? webdavDownloadResult
+        : direction === "backup_import"
+          ? webdavBackupImportResult
+          : webdavUploadResult;
     if (fresh) return fresh;
     const status = webdavStatus.data;
     if (!status) return null;
+    if (direction === "backup_import") return status.last_backup_import ?? null;
     return direction === "download" ? (status.last_download ?? null) : (status.last_upload ?? null);
   };
 
-  const webdavResultBlock = (direction: "download" | "upload") => {
+  const webdavResultBlock = (direction: "download" | "upload" | "backup_import") => {
     const result = webdavResultFor(direction);
     if (!result) return null;
+    const resultStatus =
+      result.status === "success" || result.status === "skipped" ? result.status : "failed";
     return (
       <div className="exchange-preview">
         <div className="exchange-preview-head">
           <strong>{t("exchange.webdavLastResult")}</strong>
-          <StatusBadge value={result.status === "success" ? "ready" : "unavailable"} />
+          <StatusBadge value={resultStatus} />
         </div>
         <p className="exchange-panel-note">
-          {result.message || result.category || result.status}
+          {formatWebDAVResultMessage(result, t)}
           {result.encrypted ? ` · ${t("exchange.webdavEncrypted")}` : ""}
-          {result.latency_ms != null ? ` · ${result.latency_ms} ms` : ""}
+          {result.latency_ms != null
+            ? ` · ${result.latency_ms} ${t("exchange.webdavMilliseconds")}`
+            : ""}
         </p>
+        {result.target_url ? (
+          <div className="webdav-resolved-target">
+            <span>{t("exchange.webdavResolvedTarget")}</span>
+            <code>{result.target_url}</code>
+          </div>
+        ) : null}
       </div>
     );
   };
@@ -647,238 +733,82 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
         </div>
       </div>
 
-      <div className="webdav-directions">
-        <div
-          className={
-            webdavForm.download ? "webdav-direction-card is-active" : "webdav-direction-card"
-          }
-        >
-          <div className="webdav-direction-head">
-            <div className="webdav-direction-toggle">
-              <HeroSwitch
-                aria-label={t("exchange.webdavImportTitle")}
-                isSelected={webdavForm.download}
-                onChange={(download) => setWebdavForm((prev) => ({ ...prev, download }))}
-              >
-                <HeroSwitch.Content>
-                  <HeroSwitch.Control>
-                    <HeroSwitch.Thumb />
-                  </HeroSwitch.Control>
-                </HeroSwitch.Content>
-              </HeroSwitch>
-              <span className="exchange-heading-with-tip">
-                <strong>{t("exchange.webdavImportTitle")}</strong>
-                <InfoTip label={t("exchange.webdavImportHint")} />
-              </span>
-            </div>
-          </div>
-          <div className="webdav-connection">
-            <Field label={t("exchange.webdavUrl")} hint={t("exchange.webdavUrlHint")}>
-              <HeroInput
-                value={webdavForm.url}
-                onChange={(event) =>
-                  setWebdavForm((prev) => ({ ...prev, url: event.target.value }))
-                }
-                placeholder="https://dav.jianguoyun.com/dav/…"
-                autoComplete="off"
-              />
-            </Field>
-            <div className="form-grid">
-              <Field label={t("exchange.webdavUsername")}>
-                <HeroInput
-                  value={webdavForm.username}
-                  onChange={(event) =>
-                    setWebdavForm((prev) => ({
-                      ...prev,
-                      username: event.target.value,
-                    }))
-                  }
-                  autoComplete="username"
-                />
-              </Field>
-              {secretField(
-                "password",
-                t("exchange.webdavPassword"),
-                webdavSettings.data?.has_password ? t("exchange.webdavPasswordKeep") : undefined,
-                webdavSettings.data?.has_password ?? false,
-              )}
-            </div>
-            <div className="webdav-secret-schedule-grid">
-              <div className="webdav-backup-password-field">
-                {secretField(
-                  "backup_password",
-                  t("exchange.webdavBackupPassword"),
-                  t("exchange.webdavBackupPasswordHint"),
-                  webdavSettings.data?.has_backup_password ?? false,
-                  t("exchange.webdavBackupPasswordPlaceholder"),
-                )}
-              </div>
-              {webdavScheduleField("download")}
-            </div>
-          </div>
-          <Field label={t("exchange.webdavMode")} hint={t("exchange.webdavModeHint")}>
-            <RadioGroup
-              className="webdav-mode-grid"
-              aria-label={t("exchange.webdavMode")}
-              name="webdav-sync-mode"
-              value={webdavSyncMode}
-              onChange={(value) => setWebdavSyncMode(value as WebDAVSyncMode)}
-            >
-              <Radio
-                className={
-                  webdavSyncMode === "incremental"
-                    ? "webdav-mode-card is-selected"
-                    : "webdav-mode-card"
-                }
-                value="incremental"
-              >
-                <Radio.Content>
-                  <Radio.Control>
-                    <Radio.Indicator />
-                  </Radio.Control>
-                  <span className="webdav-mode-copy">
-                    <strong>{t("exchange.webdavMode.incremental")}</strong>
-                    <span className="field-hint">{t("exchange.webdavMode.incrementalHint")}</span>
-                  </span>
-                </Radio.Content>
-              </Radio>
-              <Radio
-                className={
-                  webdavSyncMode === "replace"
-                    ? "webdav-mode-card is-danger is-selected"
-                    : "webdav-mode-card is-danger"
-                }
-                value="replace"
-              >
-                <Radio.Content>
-                  <Radio.Control>
-                    <Radio.Indicator />
-                  </Radio.Control>
-                  <span className="webdav-mode-copy">
-                    <strong>{t("exchange.webdavMode.replace")}</strong>
-                    <span className="field-hint">{t("exchange.webdavMode.replaceHint")}</span>
-                  </span>
-                </Radio.Content>
-              </Radio>
-            </RadioGroup>
+      <div className="webdav-connection">
+        <Field label={t("exchange.webdavUrl")} hint={t("exchange.webdavUrlHint")}>
+          <HeroInput
+            value={webdavForm.upload_url}
+            onChange={(event) =>
+              setWebdavForm((prev) => ({ ...prev, upload_url: event.target.value }))
+            }
+            placeholder="https://dav.jianguoyun.com/dav/…"
+            autoComplete="off"
+          />
+        </Field>
+        <div className="form-grid">
+          <Field label={t("exchange.webdavUsername")}>
+            <HeroInput
+              value={webdavForm.upload_username}
+              onChange={(event) =>
+                setWebdavForm((prev) => ({ ...prev, upload_username: event.target.value }))
+              }
+              autoComplete="username"
+            />
           </Field>
-          <div className="webdav-direction-actions">
+          {secretField(
+            "upload_password",
+            t("exchange.webdavPassword"),
+            webdavSettings.data?.has_upload_password ? t("exchange.webdavPasswordKeep") : undefined,
+            Boolean(webdavSettings.data?.has_upload_password),
+          )}
+        </div>
+        <div className="webdav-secret-schedule-grid">
+          <div className="webdav-backup-password-field">
+            {secretField(
+              "upload_backup_password",
+              t("exchange.webdavBackupPassword"),
+              t("exchange.webdavBackupPasswordHint"),
+              Boolean(webdavSettings.data?.has_upload_backup_password),
+              t("exchange.webdavBackupPasswordPlaceholder"),
+            )}
+          </div>
+          {webdavScheduleField()}
+        </div>
+      </div>
+
+      {webdavModeField(
+        webdavSyncMode,
+        setWebdavSyncMode,
+        "webdav-cloud-import-mode",
+        t("exchange.webdavModeHint"),
+      )}
+
+      <div className="webdav-panel-footer">
+        <p className="exchange-panel-note">{t("exchange.webdavWorkflowHint")}</p>
+        <div className="webdav-panel-actions">
+          <div className="webdav-action-group webdav-manual-actions">
             <Button
-              variant="secondary"
-              disabled={webdavBusy}
-              onClick={() => webdavTest.mutate({ direction: "download" })}
+              variant="primary"
+              disabled={webdavBusy || !webdavFormHydrated}
+              onClick={() => webdavSync.mutate({ direction: "upload", mode: "incremental" })}
             >
-              {webdavTest.isPending ? t("common.loading") : t("exchange.webdavTestConnection")}
+              {webdavSync.isPending && webdavSync.variables?.direction === "upload"
+                ? t("common.loading")
+                : t("exchange.webdavBackupNow")}
             </Button>
             <Button
               variant={webdavSyncMode === "replace" ? "danger" : "secondary"}
-              disabled={webdavBusy}
+              disabled={webdavBusy || !webdavFormHydrated}
               onClick={() => {
                 if (webdavSyncMode === "replace") {
-                  setConfirmReplaceSync(true);
+                  setConfirmReplaceSync("cloud");
                   return;
                 }
-                webdavSync.mutate({ direction: "download", mode: "incremental" });
+                webdavSync.mutate({ direction: "backup_import", mode: "incremental" });
               }}
             >
-              {webdavSync.isPending ? t("common.loading") : t("exchange.webdavImportNow")}
-            </Button>
-            {webdavSettings.data?.download_configured ? (
-              <span className="webdav-ready-pill">{t("exchange.webdavReady")}</span>
-            ) : (
-              <span className="exchange-empty">{t("exchange.webdavCardNotConfigured")}</span>
-            )}
-          </div>
-          {webdavResultBlock("download")}
-        </div>
-
-        <div
-          className={
-            webdavForm.upload ? "webdav-direction-card is-active" : "webdav-direction-card"
-          }
-        >
-          <div className="webdav-direction-head">
-            <div className="webdav-direction-toggle">
-              <HeroSwitch
-                aria-label={t("exchange.webdavBackupTitle")}
-                isSelected={webdavForm.upload}
-                onChange={(upload) => setWebdavForm((prev) => ({ ...prev, upload }))}
-              >
-                <HeroSwitch.Content>
-                  <HeroSwitch.Control>
-                    <HeroSwitch.Thumb />
-                  </HeroSwitch.Control>
-                </HeroSwitch.Content>
-              </HeroSwitch>
-              <span className="exchange-heading-with-tip">
-                <strong>{t("exchange.webdavBackupTitle")}</strong>
-                <InfoTip label={t("exchange.webdavBackupHint")} />
-              </span>
-            </div>
-          </div>
-          <div className="webdav-connection">
-            <Field label={t("exchange.webdavUrl")} hint={t("exchange.webdavUrlHint")}>
-              <HeroInput
-                value={webdavForm.upload_url}
-                onChange={(event) =>
-                  setWebdavForm((prev) => ({
-                    ...prev,
-                    upload_url: event.target.value,
-                  }))
-                }
-                placeholder="https://dav.jianguoyun.com/dav/…"
-                autoComplete="off"
-              />
-            </Field>
-            <div className="form-grid">
-              <Field label={t("exchange.webdavUsername")}>
-                <HeroInput
-                  value={webdavForm.upload_username}
-                  onChange={(event) =>
-                    setWebdavForm((prev) => ({
-                      ...prev,
-                      upload_username: event.target.value,
-                    }))
-                  }
-                  autoComplete="username"
-                />
-              </Field>
-              {secretField(
-                "upload_password",
-                t("exchange.webdavPassword"),
-                webdavSettings.data?.has_upload_password
-                  ? t("exchange.webdavPasswordKeep")
-                  : undefined,
-                webdavSettings.data?.has_upload_password ?? false,
-              )}
-            </div>
-            <div className="webdav-secret-schedule-grid">
-              <div className="webdav-backup-password-field">
-                {secretField(
-                  "upload_backup_password",
-                  t("exchange.webdavBackupPassword"),
-                  t("exchange.webdavBackupPasswordHint"),
-                  webdavSettings.data?.has_upload_backup_password ?? false,
-                  t("exchange.webdavBackupPasswordPlaceholder"),
-                )}
-              </div>
-              {webdavScheduleField("upload")}
-            </div>
-          </div>
-          <div className="webdav-direction-actions">
-            <Button
-              variant="secondary"
-              disabled={webdavBusy}
-              onClick={() => webdavTest.mutate({ direction: "upload" })}
-            >
-              {webdavTest.isPending ? t("common.loading") : t("exchange.webdavTestConnection")}
-            </Button>
-            <Button
-              variant="secondary"
-              disabled={webdavBusy}
-              onClick={() => webdavSync.mutate({ direction: "upload", mode: "incremental" })}
-            >
-              {webdavSync.isPending ? t("common.loading") : t("exchange.webdavBackupNow")}
+              {webdavSync.isPending && webdavSync.variables?.direction === "backup_import"
+                ? t("common.loading")
+                : t("exchange.webdavImportNow")}
             </Button>
             {webdavSettings.data?.upload_configured ? (
               <span className="webdav-ready-pill">{t("exchange.webdavReady")}</span>
@@ -886,32 +816,56 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
               <span className="exchange-empty">{t("exchange.webdavCardNotConfigured")}</span>
             )}
           </div>
-          {webdavResultBlock("upload")}
+          <div className="webdav-action-group webdav-settings-actions">
+            <Button
+              variant="secondary"
+              disabled={webdavBusy || !webdavFormHydrated}
+              onClick={() => webdavTest.mutate({ direction: "upload" })}
+            >
+              {webdavTest.isPending && webdavTest.variables?.direction === "upload"
+                ? t("common.loading")
+                : t("exchange.webdavTestConnection")}
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={webdavBusy || !webdavFormHydrated}
+              onClick={() =>
+                webdavSave.mutate({
+                  scope: "cloud",
+                  payload: webdavPayload(webdavForm, "cloud", webdavSettings.data),
+                })
+              }
+            >
+              {webdavSave.isPending && webdavSave.variables?.scope === "cloud"
+                ? t("common.loading")
+                : t("exchange.webdavSave")}
+            </Button>
+          </div>
         </div>
       </div>
-
-      <div className="webdav-actions">
-        <Button disabled={webdavBusy} onClick={() => webdavSave.mutate(webdavPayloadNow)}>
-          {webdavSave.isPending ? t("common.loading") : t("exchange.webdavSave")}
-        </Button>
-      </div>
+      {webdavResultBlock("upload")}
+      {webdavResultBlock("backup_import")}
 
       {confirmReplaceSync ? (
         <Dialog
           title={t("exchange.webdavReplaceConfirmTitle")}
           danger
-          onClose={() => setConfirmReplaceSync(false)}
+          onClose={() => setConfirmReplaceSync(null)}
           actions={
             <>
-              <Button variant="secondary" onClick={() => setConfirmReplaceSync(false)}>
+              <Button variant="secondary" onClick={() => setConfirmReplaceSync(null)}>
                 {t("common.cancel")}
               </Button>
               <Button
                 variant="danger"
                 disabled={webdavSync.isPending}
                 onClick={() => {
-                  setConfirmReplaceSync(false);
-                  webdavSync.mutate({ direction: "download", mode: "replace" });
+                  const source = confirmReplaceSync;
+                  setConfirmReplaceSync(null);
+                  webdavSync.mutate({
+                    direction: source === "aah" ? "download" : "backup_import",
+                    mode: "replace",
+                  });
                 }}
               >
                 {t("exchange.webdavReplaceConfirmAction")}
@@ -919,12 +873,160 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
             </>
           }
         >
-          <p>{t("exchange.webdavReplaceConfirmBody")}</p>
+          <p>
+            {t(
+              confirmReplaceSync === "aah"
+                ? "exchange.aahWebdavReplaceConfirmBody"
+                : "exchange.webdavReplaceConfirmBody",
+            )}
+          </p>
         </Dialog>
       ) : null}
 
-      {(webdavSave.isError || webdavTest.isError || webdavSync.isError) && (
-        <ErrorState error={webdavSave.error ?? webdavTest.error ?? webdavSync.error} />
+      {((webdavSave.isError && webdavSave.variables?.scope === "cloud") ||
+        (webdavTest.isError && webdavTest.variables?.direction !== "download") ||
+        (webdavSync.isError && webdavSync.variables?.direction !== "download")) && (
+        <ErrorState
+          error={
+            (webdavSave.isError ? webdavSave.error : null) ??
+            (webdavTest.isError ? webdavTest.error : null) ??
+            webdavSync.error
+          }
+        />
+      )}
+
+      {webdavSaveNoticeOpen ? (
+        <Dialog
+          title={t("exchange.webdavSaveDialogTitle")}
+          onClose={() => setWebdavSaveNoticeOpen(false)}
+          actions={
+            <Button onClick={() => setWebdavSaveNoticeOpen(false)}>
+              {t("exchange.webdavSaveDialogDismiss")}
+            </Button>
+          }
+        >
+          <p>{t("exchange.webdavSaved")}</p>
+        </Dialog>
+      ) : null}
+    </section>
+  );
+
+  const aahImportSection = (
+    <section
+      className="exchange-support aah-import-panel"
+      aria-label={t("exchange.importAahWebdavTitle")}
+    >
+      <div className="exchange-support-head">
+        <div className="exchange-heading-with-tip">
+          <strong>{t("exchange.importAahWebdavTitle")}</strong>
+          <InfoTip label={t("exchange.importAahWebdavHint")} />
+        </div>
+      </div>
+      <div className="webdav-connection">
+        <Field label={t("exchange.aahWebdavUrl")} hint={t("exchange.aahWebdavUrlHint")}>
+          <HeroInput
+            value={webdavForm.url}
+            onChange={(event) => setWebdavForm((prev) => ({ ...prev, url: event.target.value }))}
+            placeholder="https://dav.example.com/remote.php/dav/files/user/"
+            autoComplete="off"
+          />
+        </Field>
+        <div className="form-grid">
+          <Field label={t("exchange.webdavUsername")}>
+            <HeroInput
+              value={webdavForm.username}
+              onChange={(event) =>
+                setWebdavForm((prev) => ({ ...prev, username: event.target.value }))
+              }
+              autoComplete="username"
+            />
+          </Field>
+          {secretField(
+            "password",
+            t("exchange.webdavPassword"),
+            webdavSettings.data?.has_password ? t("exchange.webdavPasswordKeep") : undefined,
+            Boolean(webdavSettings.data?.has_password),
+          )}
+        </div>
+        {secretField(
+          "backup_password",
+          t("exchange.aahBackupPassword"),
+          t("exchange.aahBackupPasswordHint"),
+          Boolean(webdavSettings.data?.has_backup_password),
+          t("exchange.aahBackupPasswordPlaceholder"),
+        )}
+      </div>
+
+      {webdavModeField(
+        aahImportMode,
+        setAahImportMode,
+        "webdav-aah-import-mode",
+        t("exchange.aahWebdavModeHint"),
+      )}
+
+      <div className="webdav-panel-footer aah-import-footer">
+        <div className="webdav-panel-actions">
+          <div className="webdav-action-group webdav-manual-actions">
+            <Button
+              variant={aahImportMode === "replace" ? "danger" : "primary"}
+              disabled={webdavBusy || !webdavFormHydrated}
+              onClick={() => {
+                if (aahImportMode === "replace") {
+                  setConfirmReplaceSync("aah");
+                  return;
+                }
+                webdavSync.mutate({ direction: "download", mode: "incremental" });
+              }}
+            >
+              {webdavSync.isPending && webdavSync.variables?.direction === "download"
+                ? t("common.loading")
+                : t("exchange.importAahWebdavNow")}
+            </Button>
+            {webdavSettings.data?.download_configured ? (
+              <span className="webdav-ready-pill">{t("exchange.webdavReady")}</span>
+            ) : (
+              <span className="exchange-empty">{t("exchange.webdavCardNotConfigured")}</span>
+            )}
+          </div>
+          <div className="webdav-action-group webdav-settings-actions">
+            <Button
+              variant="secondary"
+              disabled={webdavBusy || !webdavFormHydrated}
+              onClick={() => webdavTest.mutate({ direction: "download" })}
+            >
+              {webdavTest.isPending && webdavTest.variables?.direction === "download"
+                ? t("common.loading")
+                : t("exchange.aahWebdavTest")}
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={webdavBusy || !webdavFormHydrated}
+              onClick={() =>
+                webdavSave.mutate({
+                  scope: "aah",
+                  payload: webdavPayload(webdavForm, "aah", webdavSettings.data),
+                })
+              }
+            >
+              {webdavSave.isPending && webdavSave.variables?.scope === "aah"
+                ? t("common.loading")
+                : t("exchange.aahWebdavSave")}
+            </Button>
+          </div>
+        </div>
+      </div>
+      {webdavResultBlock("download")}
+
+      {((webdavSave.isError && webdavSave.variables?.scope === "aah") ||
+        (webdavTest.isError && webdavTest.variables?.direction === "download") ||
+        (webdavSync.isError && webdavSync.variables?.direction === "download")) && (
+        <ErrorState
+          error={
+            (webdavSave.isError ? webdavSave.error : null) ??
+            (webdavTest.isError ? webdavTest.error : null) ??
+            webdavSync.error
+          }
+        />
       )}
     </section>
   );
@@ -1045,6 +1147,7 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
       <header className="exchange-subpanel-header">
         <h3>{t("exchange.importTitle")}</h3>
       </header>
+      <p className="exchange-panel-note">{t("exchange.importExternalBackupHint")}</p>
       <Button
         className={["drop-zone", dragging ? "is-dragging" : "", document !== null ? "is-ready" : ""]
           .filter(Boolean)
@@ -1369,7 +1472,10 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
   const body = (
     <>
       {formatSection}
-      {webdavSection}
+      <div className="exchange-webdav-grid">
+        {webdavSection}
+        {aahImportSection}
+      </div>
       <Panel title={t("app.nav.exchange")} className="exchange-workspace">
         <div className="exchange-grid">
           {importPanel}

@@ -1818,7 +1818,7 @@ export interface WebDAVUploadResult {
   message?: string;
 }
 
-export type WebDAVSyncDirection = "download" | "upload";
+export type WebDAVSyncDirection = "download" | "upload" | "backup_import";
 
 export interface WebDAVSyncResult {
   status: string;
@@ -1847,6 +1847,7 @@ export interface WebDAVStatus {
   last?: WebDAVSyncResult;
   last_download?: WebDAVSyncResult;
   last_upload?: WebDAVSyncResult;
+  last_backup_import?: WebDAVSyncResult;
   in_progress: boolean;
   source?: string;
   enabled?: boolean;
@@ -1891,6 +1892,7 @@ export interface WebDAVSettings {
 }
 
 export interface WebDAVSettingsUpdate {
+  shared_connection?: boolean;
   enabled: boolean;
   upload_enabled: boolean;
   url: string;

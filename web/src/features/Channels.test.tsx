@@ -1814,8 +1814,8 @@ describe("Channels key-pool deep-link", () => {
     });
     const probes: string[] = [];
     const accounts = [
-      { ...overview(21, "WorkBuddy", 1), has_user_credential: true },
-      overview(22, "Other", 2),
+      { ...overview(21, "WorkBuddy", 1), has_user_credential: false, has_api_key: true },
+      { ...overview(22, "Other", 2), has_api_key: false },
     ];
     vi.stubGlobal(
       "fetch",

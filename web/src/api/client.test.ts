@@ -40,7 +40,7 @@ describe("ApiClient", () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("socket details"));
     await expect(new ApiClient("token").get("/admin/sites")).rejects.toMatchObject({
       status: 0,
-      message: "Unable to reach Meta Gateway",
+      message: "Unable to reach the gateway",
     });
   });
 

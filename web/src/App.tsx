@@ -390,7 +390,7 @@ function Connect({
     } catch (err) {
       if (err instanceof ApiError) {
         setError(
-          err.message === "Unable to reach Meta Gateway" || err.message === "api.unreachable"
+          err.message === "Unable to reach the gateway" || err.message === "api.unreachable"
             ? t("api.unreachable")
             : err.message,
         );

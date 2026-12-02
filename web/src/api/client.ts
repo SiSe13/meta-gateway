@@ -146,7 +146,7 @@ export class ApiClient {
           error.name === "AbortError")
       )
         throw error;
-      throw new ApiError(0, "Unable to reach Meta Gateway", undefined, localGatewayOrigin(path));
+      throw new ApiError(0, "Unable to reach the gateway", undefined, localGatewayOrigin(path));
     }
     this.checkSession(generation);
     if (!response.ok) {
@@ -193,7 +193,7 @@ export class ApiClient {
     } catch (error) {
       throw new ApiError(
         0,
-        error instanceof Error ? error.message : "Unable to reach Meta Gateway",
+        error instanceof Error ? error.message : "Unable to reach the gateway",
         undefined,
         localGatewayOrigin(path),
       );
@@ -250,7 +250,7 @@ export class ApiClient {
           error.name === "AbortError")
       )
         throw error;
-      throw new ApiError(0, "Unable to reach Meta Gateway", undefined, localGatewayOrigin(path));
+      throw new ApiError(0, "Unable to reach the gateway", undefined, localGatewayOrigin(path));
     }
     if (this.authMode === "cookie" && generation !== teamSessionGeneration()) {
       void response.body?.cancel().catch(() => {});

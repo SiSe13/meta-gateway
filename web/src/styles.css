@@ -1951,11 +1951,27 @@ td.actions {
 }
 .exchange-page > .exchange-format-details,
 .exchange-page > .exchange-support,
-.exchange-page > .exchange-grid {
+.exchange-page > .exchange-grid,
+.exchange-page > .exchange-webdav-grid {
   width: 100%;
 }
-.exchange-page > .webdav-panel {
-  margin-bottom: 16px;
+.exchange-webdav-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 16px;
+  margin: 0 0 24px;
+}
+.exchange-webdav-grid > .exchange-support {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
+@media (max-width: 960px) {
+  .exchange-webdav-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .selection-list {
   max-height: 320px;
@@ -1973,14 +1989,15 @@ td.actions {
   align-items: center;
   gap: 12px;
   margin: 0;
-  min-height: 52px;
-  padding: 9px 14px;
+  box-sizing: border-box;
+  height: 60px;
+  min-height: 60px;
+  padding: 0 14px;
   border-bottom: 1px solid var(--line-light);
   font-size: 13px;
   transition: background var(--dur-fast) var(--ease-in-out);
 }
 .selection-list > .check:first-child {
-  min-height: 46px;
   background: var(--surface-subtle);
   color: var(--ink);
   font-weight: 600;
@@ -2001,9 +2018,14 @@ td.actions {
   gap: 2px;
 }
 .exchange-channel-label strong {
+  overflow: hidden;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 600;
 }
 .exchange-channel-label small {
+  line-height: 16px;
   color: var(--muted);
   font-size: 11px;
 }
@@ -2143,6 +2165,20 @@ td.actions {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface);
+}
+.webdav-resolved-target {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+}
+.webdav-resolved-target span {
+  color: var(--muted);
+  font-size: 11px;
+}
+.webdav-resolved-target code {
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  font-size: 11px;
 }
 .exchange-unlock {
   margin-top: 12px;
@@ -2907,7 +2943,15 @@ td.actions {
 .webdav-connection {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
+}
+/* WebDAV 连接区使用全局 form-grid，但不需要它额外的底部外边距。 */
+.webdav-connection > .form-grid {
+  margin-bottom: 0;
+}
+/* 导入方式与连接区保持和账号字段一致的上下间距。 */
+.exchange-webdav-grid > .exchange-support > .field {
+  margin-top: 14px;
 }
 .webdav-secret-schedule-grid {
   display: grid;
@@ -2923,10 +2967,18 @@ td.actions {
   display: grid;
   gap: 12px;
 }
+.webdav-schedule-select .searchable-select-trigger {
+  height: 40px;
+  min-height: 40px;
+  padding: 0 12px;
+}
 .webdav-mode-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 360px));
+  gap: 8px;
+}
+.webdav-mode-grid[data-orientation="vertical"] > [data-slot="radio"] {
+  margin-top: 0;
 }
 .webdav-directions {
   display: grid;
@@ -2976,11 +3028,11 @@ td.actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 .webdav-direction-actions .webdav-ready-pill,
 .webdav-direction-actions .exchange-empty {
-  margin-left: auto;
+  margin-left: 4px;
 }
 @media (max-width: 900px) {
   .webdav-directions {
@@ -2991,8 +3043,8 @@ td.actions {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 76px;
-  padding: 16px 12px;
+  min-height: 68px;
+  padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface);
@@ -3067,12 +3119,33 @@ td.actions {
     gap: 12px;
   }
 }
-.webdav-actions {
+.webdav-panel-footer {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-light);
+}
+.webdav-panel-footer > .exchange-panel-note {
+  margin: 0;
+}
+.webdav-panel-actions,
+.webdav-action-group {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-top: 14px;
+}
+.webdav-panel-actions {
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+.webdav-manual-actions {
+  flex: 1 1 420px;
+}
+.webdav-settings-actions {
+  justify-content: flex-end;
+  flex: 0 1 auto;
 }
 .webdav-ready-pill {
   display: inline-flex;
@@ -3084,6 +3157,29 @@ td.actions {
   color: var(--success);
   font-size: 12px;
   font-weight: 650;
+}
+@media (max-width: 760px) {
+  .webdav-schedule-select .searchable-select-trigger {
+    height: 44px;
+    min-height: 44px;
+  }
+  .webdav-mode-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .webdav-panel-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .webdav-action-group {
+    justify-content: flex-start;
+  }
+  .webdav-manual-actions {
+    flex: 0 1 auto;
+  }
+  .webdav-settings-actions {
+    padding-top: 10px;
+    border-top: 1px solid var(--line-light);
+  }
 }
 .system-banner {
   border-radius: var(--radius);
@@ -7194,6 +7290,7 @@ label.check input[type="checkbox"]:not(.switch) {
 }
 
 .error-rule-badge.is-passthrough,
+.error-rule-badge.is-failover,
 .error-rule-badge.is-mask {
   color: var(--success);
   border-color: color-mix(in srgb, var(--success) 28%, var(--line));
@@ -8686,7 +8783,7 @@ label.check input[type="checkbox"]:not(.switch) {
   padding: 18px 20px;
   border: 1px solid var(--line);
   border-radius: 14px;
-  background: #fff;
+  background: var(--surface);
   box-shadow: var(--shadow-sm);
 }
 /* 语义色左缘：读数为仪表、而非盒子 */
