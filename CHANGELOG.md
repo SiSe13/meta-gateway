@@ -4,6 +4,24 @@ All notable changes to Meta Gateway are documented here. Versions follow
 [SemVer](https://semver.org/); each entry lands together with its git tag and
 Docker image (`sise13/meta-gateway:<version>`).
 
+## [v1.2.3] - 2026-12-02
+
+### Added
+
+- **支持原生 Responses 压缩接口。** `/v1/responses/compact` 透明转发给同一路由的 Responses 上游，保留上游响应；该接口不转换协议或跨渠道重放。
+- **扩展上游错误处理规则。** 支持为具体 5xx 状态码配置匹配规则，并可明确允许符合请求重放安全策略的故障转移。
+- **支持查询 New-API 中继 Key 自身额度。** 没有关联账号凭据时，财务总览和额度探测可使用站点 API Key 查询剩余额度与已用额度。
+
+### Improved
+
+- **拆分云备份与 AAH 数据迁移。** 云备份使用同一连接定时导出、手动恢复；AAH 导入单独配置连接、仅手动执行，并显示解析出的网盘目标地址。
+- **改版 Balbo AI 官网首页。** 使用明亮的产品介绍布局，提供登录入口并保留首页 SEO 信息。
+- **打磨控制台页面。** 调整交换页面表单和操作区布局、云端目标地址提示、状态文案，以及错误规则说明和深色模式卡片背景。
+
+### Tests
+
+- 覆盖 Responses compact 透传、重放安全边界、5xx 规则、New-API Key 额度查询和云备份/AAH 独立连接流程。
+
 ## [v1.2.2] - 2026-12-01
 
 ### Improved

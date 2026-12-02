@@ -7,7 +7,7 @@
 鉴权：`Authorization: Bearer <下游令牌>`（OpenAI 风格）或 `x-api-key`（Anthropic 风格客户端）。每个端点要求对应的 scope，缺少时返回 `403 insufficient scope`。
 **未登记的 `/v1` 路径由兜底路由原样透传**（路径需通过闭集白名单），它不在这张表里。
 
-共 **17** 条注册、**17** 个路径、Get、Post 方法。
+共 **18** 条注册、**18** 个路径、Get、Post 方法。
 
 | 方法 | 路径 | handler |
 | --- | --- | --- |
@@ -28,4 +28,5 @@
 | `Post` | `/v1/moderations` | moderations |
 | `Post` | `/v1/redemption/redeem` | redeemCode |
 | `Post` | `/v1/responses` | responses |
+| `Post` | `/v1/responses/compact` | responsesCompact |
 
