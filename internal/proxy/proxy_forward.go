@@ -1492,6 +1492,10 @@ func retrySafeRequest(req Request) bool {
 	if strings.HasPrefix(path, "images/") {
 		return false
 	}
+	// 压缩可能改写上游会话状态，结果绑定原账号，因此不能跨渠道重放。
+	if path == "responses/compact" {
+		return false
+	}
 	if requestHeader(req.Headers, "Idempotency-Key") != "" {
 		return true
 	}

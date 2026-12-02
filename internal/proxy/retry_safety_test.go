@@ -28,6 +28,7 @@ func TestRequestReplayRiskMatrix(t *testing.T) {
 		{"responses tool call", "responses", `{"input":[{"type":"function_call","call_id":"call_1"}]}`, toolRequest},
 		{"stored response", "responses", `{"previous_response_id":"resp_1","input":"next"}`, accountRequest},
 		{"stored conversation", "responses", `{"conversation":"conv_1","input":"next"}`, accountRequest},
+		{"responses compaction", "responses/compact", `{"model":"m","input":[]}`, accountRequest},
 		{"background response", "responses", `{"background":true,"input":"next"}`, accountRequest},
 		{"stored item reference", "responses", `{"input":[{"type":"item_reference","id":"msg_1"}]}`, accountRequest},
 		{"stored file", "responses", `{"input":[{"type":"input_file","file_id":"file_1"}]}`, accountRequest},
@@ -1084,12 +1085,14 @@ func TestRetrySafeRequestMatrix(t *testing.T) {
 		{"video/generations", false, false, "same family, singular spelling"},
 		{"music/generations", false, false, "music generation is charged on acceptance"},
 		{"responses", false, false, "the Responses API is not replayable"},
+		{"responses/compact", false, false, "compaction is tied to upstream session state"},
 
 		// An Idempotency-Key is the caller's promise that the upstream can dedupe,
 		// so it re-opens retries for everything except images.
 		{"audio/speech", true, true, "an idempotency key re-opens retries for audio"},
 		{"videos/generations", true, true, "an idempotency key re-opens retries for video"},
 		{"responses", true, true, "an idempotency key re-opens retries for responses"},
+		{"responses/compact", true, false, "compaction stays bound even with an idempotency key"},
 		{"images/generations", true, false, "a header cannot dedupe an image across channels"},
 
 		// Read-like calls keep their retries.

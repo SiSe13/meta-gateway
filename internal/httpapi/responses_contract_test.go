@@ -82,6 +82,51 @@ func TestResponsesCodexShapeReachesAChatOnlyUpstream(t *testing.T) {
 	}
 }
 
+func TestResponsesCompactPassesThroughNativeResultAndErrors(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusBadRequest} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			const compactBody = `{"model":"public","input":[{"role":"user","content":"summarize this session"}]}`
+			const compactResult = `{"id":"resp_compact_1","object":"response.compaction","output":[{"type":"compaction","encrypted_content":"opaque"}]}`
+			const upstreamError = `{"error":{"type":"invalid_request_error","message":"compaction is unavailable"}}`
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/v1/responses/compact" {
+					t.Errorf("upstream path=%q", r.URL.Path)
+				}
+				body, _ := io.ReadAll(r.Body)
+				if string(body) != compactBody {
+					t.Errorf("upstream body=%s", body)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(status)
+				if status == http.StatusOK {
+					_, _ = io.WriteString(w, compactResult)
+					return
+				}
+				_, _ = io.WriteString(w, upstreamError)
+			}))
+			defer upstream.Close()
+			base, token, _, _ := setupImageRelayWithStore(t, upstream.URL, "public")
+
+			req, _ := http.NewRequest(http.MethodPost, base+"/v1/responses/compact", strings.NewReader(compactBody))
+			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			wantBody := compactResult
+			if status != http.StatusOK {
+				wantBody = upstreamError
+			}
+			if resp.StatusCode != status || string(body) != wantBody {
+				t.Fatalf("status=%d body=%s, want status=%d body=%s", resp.StatusCode, body, status, wantBody)
+			}
+		})
+	}
+}
+
 // A Responses request that needs a native upstream (stored conversation, or
 // tools that are not functions) cannot be replayed as a chat completion. The
 // channel has no /v1/responses surface, so all the gateway holds is the

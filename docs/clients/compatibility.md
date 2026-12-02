@@ -18,6 +18,8 @@
 | Responses | Anthropic Messages | Responses | 经 Chat 中间格式转换，再由 Anthropic 适配器映射；保留文本和 function 工具主路径，不具备原生 Responses 的存储状态语义。 |
 | Responses | Gemini `generateContent` | Responses | 经 Chat 中间格式转换；实际可用范围受 Gemini 适配器限制，当前不支持工具调用，内容按文本转换。 |
 
+`POST /v1/responses/compact` 仅做原生 Responses 透传：网关将原始请求发给同一路由的上游 `/v1/responses/compact`，并保留上游成功响应或错误状态与正文。该接口不转换为 Chat，也不做跨渠道重试，因为压缩依赖该上游的 Responses 会话语义。
+
 OpenAI Responses 到 Chat 的转换会丢弃 Chat 无对应项的服务端工具，并通过 `X-Meta-Dropped-Tools` 报告名称；若 `tool_choice` 强制指定被丢弃的工具，请求会被拒绝。Responses 的 `previous_response_id`、`conversation`、`background: true`、`item_reference` 和上游文件 ID 依赖上游状态，不能转成 Chat；需使用原生 Responses 上游。URL 形式的 `input_image` 可转为 Chat 的图片 URL，但文件 ID 不能；下游若经 Anthropic 或 Gemini 再转一次，图像也没有完整保留保证。
 
 输入转换只认识适配器明确实现的字段。未列出的 Responses 字段不会自动获得 Chat 等价语义；例如文本格式只映射 JSON object / JSON schema，其它格式可能被省略。Chat Responses 回转换会合成 `response` 与输出项 ID，不代表上游原生 Responses 对象。Chat 流结束时会生成 Responses 终止事件，但不会完整保留 Chat 的结束原因；原生 Responses 透传则保留上游协议自身的事件。

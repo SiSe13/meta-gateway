@@ -261,6 +261,7 @@ func (h *RelayHandler) Register(r chi.Router) {
 	r.Post("/completions", h.completions)
 	r.Post("/embeddings", h.embeddings)
 	r.Post("/responses", h.responses)
+	r.Post("/responses/compact", h.responsesCompact)
 	r.Post("/messages", h.messages)
 	r.Post("/messages/count_tokens", h.countTokens)
 	r.Post("/redemption/redeem", h.redeemCode)
@@ -458,6 +459,12 @@ func (h *RelayHandler) responses(w http.ResponseWriter, r *http.Request) {
 	// Downstream Responses API clients: upstream translation/fallback is
 	// decided per channel in the proxy.
 	h.forwardModelRequest(w, r, "responses", true, auth.ScopeResponses, "responses")
+}
+
+// responsesCompact transparently relays Responses compaction requests to a
+// native upstream and preserves its response and error contract.
+func (h *RelayHandler) responsesCompact(w http.ResponseWriter, r *http.Request) {
+	h.forwardModelRequest(w, r, "responses/compact", true, auth.ScopeResponses, "responses")
 }
 
 // messages is the Anthropic Messages API surface (native clients). The

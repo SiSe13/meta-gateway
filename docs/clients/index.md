@@ -56,6 +56,7 @@ Codex、Cursor 这类客户端默认走 Responses API。接到只有 chat/comple
 | 请求内容 | 行为 |
 | --- | --- |
 | 普通对话 + function 工具（含 Codex 的 `exec_command` 等） | **可用**：正常转换 |
+| `POST /v1/responses/compact` | **原生透传**：仅支持提供该端点的 Responses 上游；上游错误原样返回，不改走 Chat 或其它渠道 |
 | 服务端工具（`web_search`、`file_search`、`mcp`、`namespace` 等） | **转换时丢弃**，并在响应头 `X-Meta-Dropped-Tools` 里列出（例：`web_search,namespace:multi_agent_v1`）；日志也记一行。模型只是不会用那个工具，对话照常 |
 | `previous_response_id` / `conversation` / `background: true` | **拒绝（501）**：这些状态存在上游，网关无法重建，只有原生 Responses 上游能服务 |
 | `tool_choice` 强制指定一个被丢弃的工具 | **拒绝（501）**：不能向上游要一个它没有的工具 |
