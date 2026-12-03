@@ -56,9 +56,10 @@ describe("HookSection", () => {
     expect(screen.getByText(en("store.hookTripped"))).toBeTruthy();
   });
 
-  it("falls back to the plugin id when no name was declared", () => {
+  it("uses an unnamed label without exposing the plugin id", () => {
     renderSection([{ ...routeHook, plugin_name: undefined }]);
-    expect(screen.getByText("jev-router")).toBeTruthy();
+    expect(screen.getByText("Unnamed plugin")).toBeTruthy();
+    expect(screen.queryByText("jev-router")).toBeNull();
   });
 
   it("renders an unknown point by its raw name instead of a translation key", () => {

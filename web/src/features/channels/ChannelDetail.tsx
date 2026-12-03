@@ -55,7 +55,14 @@ export function ChannelDetail({
   });
   const financeItem = (finance.data?.items ?? []).find((item) => item.channel_id === ch.id);
   const quotaPerUnit = financeItem?.quota_per_unit;
-  const balance = accountData?.quota ?? (financeItem?.balance_known ? financeItem.balance : null);
+  const live =
+    accountData &&
+    (!financeItem?.observed_at ||
+      Date.parse(accountData.checked_at) > Date.parse(financeItem.observed_at))
+      ? accountData
+      : null;
+  const reading = live ?? financeItem;
+  const balance = live ? live.quota : financeItem?.balance_known ? financeItem.balance : null;
   const formatCurrency = (value: number) =>
     quotaPerUnit && quotaPerUnit > 0 && financeItem?.unit
       ? nativeAmount(value / quotaPerUnit, financeItem.unit, t("billing.credit"))
@@ -84,8 +91,6 @@ export function ChannelDetail({
           <p className="detail-kicker">{t("channels.detailKicker")}</p>
           <h2>{ch.name}</h2>
           <p className="detail-subtitle mono" title={displayBase}>
-            <span>#{ch.id}</span>
-            {displayBase ? <span className="detail-dot">·</span> : null}
             {displayBase ? (
               <a
                 className="truncate base-url-link"
@@ -137,10 +142,14 @@ export function ChannelDetail({
           <span className="label">{t("common.models")}</span>
           <span>{overview.model_count}</span>
         </div>
-        {balance != null ? (
+        {balance != null || reading?.unlimited_quota ? (
           <div>
-            <span className="label">{t("channels.balance")}</span>
-            <span title={t("channels.balanceHint")}>{formatCurrency(balance)}</span>
+            <span className="label">
+              {t(reading?.api_key_quota ? "channels.keyQuota" : "channels.balance")}
+            </span>
+            <span>
+              {balance != null ? formatCurrency(balance) : t("channels.keyQuotaUnlimited")}
+            </span>
           </div>
         ) : null}
         <div>

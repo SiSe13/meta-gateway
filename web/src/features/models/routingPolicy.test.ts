@@ -37,6 +37,7 @@ function candidate(
     channelStatus?: Channel["status"];
     channelId?: number;
     channelName?: string;
+    baseUrl?: string;
     group?: string;
     mappingJson?: string;
   },
@@ -56,7 +57,7 @@ function candidate(
     channel: {
       id: over.channelId ?? id,
       name: over.channelName ?? `ch-${id}`,
-      base_url: "",
+      base_url: over.baseUrl ?? "",
       models_csv: "",
       group_name: "",
       priority: 10,
@@ -167,18 +168,18 @@ describe("upstreamChoices", () => {
     expect(choices.map((choice) => choice.label)).toEqual(["dav · 原模型 legacy-name · p10/w100"]);
   });
 
-  it("keeps same-named channels apart by channel id", () => {
+  it("keeps same-named channels apart by upstream address without showing ids", () => {
     const choices = upstreamChoices(
       [
-        candidate(1, { channelId: 7, channelName: "商汤日日新" }),
-        candidate(2, { channelId: 9, channelName: "商汤日日新" }),
+        candidate(1, { channelId: 7, channelName: "商汤日日新", baseUrl: "https://a.example" }),
+        candidate(2, { channelId: 9, channelName: "商汤日日新", baseUrl: "https://b.example" }),
       ],
       undefined,
       t,
     );
     expect(choices.map((choice) => choice.label)).toEqual([
-      "商汤日日新 · p10/w100 · #7",
-      "商汤日日新 · p10/w100 · #9",
+      "商汤日日新 · p10/w100 · 默认 · https://a.example",
+      "商汤日日新 · p10/w100 · 默认 · https://b.example",
     ]);
   });
 
@@ -192,8 +193,8 @@ describe("upstreamChoices", () => {
       t,
     );
     expect(choices.map((choice) => choice.label)).toEqual([
-      "商汤日日新 · p10/w100 · #7 · vip",
-      "商汤日日新 · p10/w100 · #7 · 默认",
+      "商汤日日新 · p10/w100 · vip",
+      "商汤日日新 · p10/w100 · 默认",
     ]);
     expect(choices.map((choice) => choice.group)).toEqual(["vip", "default"]);
   });

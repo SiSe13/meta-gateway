@@ -269,7 +269,11 @@
   font-weight: 600;
 }
 .team-modal-actions .team-button.primary {
-  background: linear-gradient(135deg, color-mix(in srgb, var(--team-accent) 88%, #635bff), var(--team-accent));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--team-accent) 88%, #635bff),
+    var(--team-accent)
+  );
   box-shadow: 0 5px 14px color-mix(in srgb, var(--team-accent) 24%, transparent);
 }
 .team-modal-actions .team-button.quiet {
@@ -473,20 +477,48 @@
   color: var(--ink, var(--team-ink));
 }
 .team-modal:is(.team-import-modal, .team-new-member-modal) .team-modal-actions .team-dialog-cancel {
-  border-color: color-mix(in srgb, var(--primary, var(--team-accent, #275b85)) 18%, var(--team-line, #e1e8ef));
-  background: color-mix(in srgb, var(--primary, var(--team-accent, #275b85)) 7%, var(--team-bg, #fff));
-  color: color-mix(in srgb, var(--primary, var(--team-accent, #275b85)) 78%, var(--team-ink, #1c3043));
+  border-color: color-mix(
+    in srgb,
+    var(--primary, var(--team-accent, #275b85)) 18%,
+    var(--team-line, #e1e8ef)
+  );
+  background: color-mix(
+    in srgb,
+    var(--primary, var(--team-accent, #275b85)) 7%,
+    var(--team-bg, #fff)
+  );
+  color: color-mix(
+    in srgb,
+    var(--primary, var(--team-accent, #275b85)) 78%,
+    var(--team-ink, #1c3043)
+  );
 }
-.team-modal:is(.team-import-modal, .team-new-member-modal) .team-modal-actions .team-dialog-cancel:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--primary, var(--team-accent, #275b85)) 35%, var(--team-line, #e1e8ef));
-  background: color-mix(in srgb, var(--primary, var(--team-accent, #275b85)) 12%, var(--team-bg, #fff));
+.team-modal:is(.team-import-modal, .team-new-member-modal)
+  .team-modal-actions
+  .team-dialog-cancel:hover:not(:disabled) {
+  border-color: color-mix(
+    in srgb,
+    var(--primary, var(--team-accent, #275b85)) 35%,
+    var(--team-line, #e1e8ef)
+  );
+  background: color-mix(
+    in srgb,
+    var(--primary, var(--team-accent, #275b85)) 12%,
+    var(--team-bg, #fff)
+  );
 }
 .team-modal:is(.team-import-modal, .team-new-member-modal) .team-modal-actions .button-primary {
-  background: linear-gradient(135deg, var(--primary, var(--team-accent)), color-mix(in srgb, var(--primary, var(--team-accent)) 72%, #6b64f2));
+  background: linear-gradient(
+    135deg,
+    var(--primary, var(--team-accent)),
+    color-mix(in srgb, var(--primary, var(--team-accent)) 72%, #6b64f2)
+  );
   color: var(--on-primary, #fff);
   box-shadow: 0 5px 14px color-mix(in srgb, var(--primary, var(--team-accent)) 24%, transparent);
 }
-.team-modal:is(.team-import-modal, .team-new-member-modal) .team-modal-actions .button-primary:hover:not(:disabled) {
+.team-modal:is(.team-import-modal, .team-new-member-modal)
+  .team-modal-actions
+  .button-primary:hover:not(:disabled) {
   box-shadow: 0 8px 18px color-mix(in srgb, var(--primary, var(--team-accent)) 32%, transparent);
   transform: translateY(-1px);
 }
@@ -1120,9 +1152,14 @@
   display: grid;
   gap: 12px;
   padding: 18px 20px;
-  border: 1px solid color-mix(in srgb, var(--primary, var(--team-accent, #275b85)) 20%, var(--team-line, #e1e8ef));
+  border: 1px solid
+    color-mix(in srgb, var(--primary, var(--team-accent, #275b85)) 20%, var(--team-line, #e1e8ef));
   border-radius: 12px;
-  background: color-mix(in srgb, var(--primary, var(--team-accent, #275b85)) 4%, var(--team-bg, #fff));
+  background: color-mix(
+    in srgb,
+    var(--primary, var(--team-accent, #275b85)) 4%,
+    var(--team-bg, #fff)
+  );
 }
 .team-credential-row {
   display: grid;
@@ -1371,7 +1408,8 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background var(--dur-base), border-color var(--dur-base);
+  transition: background var(--dur-base),
+    border-color var(--dur-base);
 }
 .quota-meters-button:hover {
   border-color: var(--line);
@@ -1516,10 +1554,19 @@
   gap: 6px;
   max-width: 100%;
   padding: 4px 10px;
-  border: 1px solid color-mix(in srgb, var(--primary, var(--team-accent, #275b85)) 22%, var(--team-line, #e1e8ef));
+  border: 1px solid
+    color-mix(in srgb, var(--primary, var(--team-accent, #275b85)) 22%, var(--team-line, #e1e8ef));
   border-radius: 999px;
-  background: color-mix(in srgb, var(--primary, var(--team-accent, #275b85)) 8%, var(--team-bg, #fff));
-  color: color-mix(in srgb, var(--primary, var(--team-accent, #275b85)) 82%, var(--team-ink, #1c3043));
+  background: color-mix(
+    in srgb,
+    var(--primary, var(--team-accent, #275b85)) 8%,
+    var(--team-bg, #fff)
+  );
+  color: color-mix(
+    in srgb,
+    var(--primary, var(--team-accent, #275b85)) 82%,
+    var(--team-ink, #1c3043)
+  );
   font-size: 12px;
   font-weight: 600;
   line-height: 1.4;

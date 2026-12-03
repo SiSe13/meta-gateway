@@ -10,7 +10,8 @@ import { useToast } from "../toast";
 import type { Channel, DiscoveredModel, RouteMember, RouteOverview } from "../api/types";
 import { EntityState } from "../components/EntityState";
 import { TelemetrySecondary, TelemetryStrip } from "../components/TelemetryStrip";
-import { Button, ConfirmDialog, ErrorState, Page, Panel } from "../components/ui";
+import { Button, ConfirmDialog, ErrorState, Loading, Page, Panel } from "../components/ui";
+import { ResultStrip } from "../components/ResultStrip";
 import { useAdminMutation } from "../hooks/useAdminMutation";
 import { useI18n } from "../i18n";
 import { useSession } from "../session";
@@ -35,11 +36,13 @@ const INVALIDATE = [
  */
 export function ChannelModelsPanel({
   channelId,
-  dialogSync,
+  channelName,
+  inDialog = false,
   initialQuery,
 }: {
   channelId: number;
-  dialogSync?: { pending: boolean; run: () => void };
+  channelName?: string;
+  inDialog?: boolean;
   // Seeds the search box so a deep link (?model=…) lands filtered on that
   // model — e.g. arriving from a routing member row.
   initialQuery?: string;
@@ -47,6 +50,13 @@ export function ChannelModelsPanel({
   const { client } = useSession();
   const { t } = useI18n();
   const service = api(client!);
+
+  // 弹框独立处理同步及反馈，避免结果被写到遮罩后的渠道列表。
+  const refresh = useAdminMutation({
+    mutationFn: () => service.refreshChannel(channelId),
+    invalidateKeys: [...INVALIDATE, ["credentials"]],
+    toastOnError: false,
+  });
 
   const channels = useQuery({
     queryKey: ["channels"],
@@ -490,13 +500,15 @@ export function ChannelModelsPanel({
     return [...known, ...extra];
   }, [filtered]);
 
-  const Stats = dialogSync ? TelemetrySecondary : TelemetryStrip;
+  const Stats = inDialog ? TelemetrySecondary : TelemetryStrip;
   return (
     <>
-      {!dialogSync && (
+      {!inDialog && (
         <div className="channel-models-panel-head">
           <div>
-            <p className="page-kicker">{channel?.name ?? `#${channelId}`}</p>
+            <p className="page-kicker">
+              {channel?.name || channelName || t("common.unnamedChannel")}
+            </p>
           </div>
         </div>
       )}
@@ -506,7 +518,7 @@ export function ChannelModelsPanel({
       <div className={`channel-models-syncbar is-${syncMode}`}>
         <div className="channel-models-syncbar-copy">
           <strong>{t("channels.syncMode")}</strong>
-          {!dialogSync && (
+          {!inDialog && (
             <span>
               {syncMode === "auto"
                 ? t("channels.modelsSyncBannerAuto")
@@ -526,7 +538,7 @@ export function ChannelModelsPanel({
               variant="ghost"
               className={`channel-models-syncbar-option${syncMode === mode ? " is-active" : ""}`}
               aria-pressed={syncMode === mode}
-              isDisabled={setSyncMode.isPending || dialogSync?.pending || !channel}
+              isDisabled={setSyncMode.isPending || refresh.isPending || !channel}
               ref={(element) => {
                 if (!element) return;
                 element.setAttribute(
@@ -542,339 +554,366 @@ export function ChannelModelsPanel({
             </HeroButton>
           ))}
         </div>
-        {dialogSync && (
+        {inDialog && (
           <Button
             variant="secondary"
             className="channel-models-sync-now"
-            icon={<RefreshCw size={14} className={dialogSync.pending ? "spin" : undefined} />}
-            disabled={dialogSync.pending || setSyncMode.isPending}
-            onClick={dialogSync.run}
+            icon={<RefreshCw size={14} className={refresh.isPending ? "spin" : undefined} />}
+            disabled={refresh.isPending || setSyncMode.isPending}
+            onClick={() => {
+              setSelectedIds(new Set());
+              refresh.mutate();
+            }}
           >
             {t("channels.fetchModels")}
           </Button>
         )}
       </div>
 
-      <Stats
-        items={[
-          {
-            label: t("channels.modelsTotalStat"),
-            value: models.length + customModels.length,
-            tone: "primary",
-            hint: t("channels.modelsTotalHint"),
-          },
-          {
-            label: t("channels.modelsAdoptedStat"),
-            value: adoptedCount,
-            tone: "info",
-            hint: t("channels.modelsAdoptedHint"),
-          },
-          { label: t("common.enabled"), value: enabledCount, tone: "success" },
-          { label: t("channels.aliasStat"), value: aliasedCount },
-        ]}
-      />
-      {!dialogSync && syncMode === "manual" && models.length > 0 ? (
-        <p className="detail-section-empty is-quiet channel-models-tip">
-          {t("channels.adoptHint")}
-        </p>
-      ) : null}
-      {cleanupNote ? (
-        <p className="detail-section-empty is-quiet" role="status">
-          {cleanupNote}
-        </p>
-      ) : null}
-
-      <Panel className="ops-list-panel">
-        <div className="models-simple-toolbar">
-          <HeroInput
-            className="models-search"
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={t("routing.searchPlaceholder")}
-          />
-          <div
-            className="channel-model-status-filter"
-            role="radiogroup"
-            aria-label={t("channels.modelsFilterLabel")}
-          >
-            {(
-              [
-                ["all", t("channels.modelsFilterAll"), models.length + customModels.length],
-                ["enabled", t("channels.modelsFilterEnabled"), enabledCount],
-                [
-                  "disabled",
-                  t("channels.modelsFilterDisabled"),
-                  models.length + customModels.length - enabledCount,
-                ],
-              ] as const
-            ).map(([mode, label, count]) => (
-              <HeroButton
-                key={mode}
-                type="button"
-                variant="ghost"
-                className={statusFilter === mode ? "is-active" : ""}
-                aria-pressed={statusFilter === mode}
-                ref={(element) => element?.setAttribute("title", t("channels.modelsFilterHint"))}
-                onPress={() => setStatusFilter(mode)}
-              >
-                {label}
-                <span className="channel-model-status-count">{count}</span>
-              </HeroButton>
-            ))}
-          </div>
-          <div className="channel-model-add">
-            <HeroInput
-              className="channel-model-add-input"
-              value={customName}
-              placeholder={t("channels.customModelPlaceholder")}
-              onChange={(event) => setCustomName(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && customName.trim()) {
-                  addCustom.mutate(customName);
-                  setCustomName("");
-                }
-              }}
-            />
-            {customName.trim() ? (
-              <Button
-                variant="primary"
-                className="channel-model-action channel-model-action-add"
-                icon={<Plus size={14} />}
-                disabled={addCustom.isPending}
-                onClick={() => {
-                  addCustom.mutate(customName);
-                  setCustomName("");
-                }}
-              >
-                {t("channels.customModelAdd")}
-              </Button>
-            ) : null}
-          </div>
-          {parkedMembers.length > 0 ? (
-            <Button
-              variant="danger"
-              className="channel-model-action channel-model-action-cleanup"
-              icon={<Trash2 size={14} />}
-              disabled={cleanupParked.isPending}
-              title={t("channels.modelsCleanupHint")}
-              onClick={() => setCleanupOpen(true)}
-            >
-              {t("channels.modelsCleanup", { n: parkedMembers.length })}
-            </Button>
-          ) : null}
-          {bulkMode ? (
-            <HeroCheckbox
-              className="channel-model-select-all"
-              aria-label={t("channels.modelsSelectAll")}
-              isSelected={allSelected}
-              isIndeterminate={!allSelected && selectedCount > 0}
-              onChange={toggleSelectAll}
-              isDisabled={bulkToggle.isPending}
-            >
-              <HeroCheckbox.Content>
-                <HeroCheckbox.Control>
-                  <HeroCheckbox.Indicator />
-                </HeroCheckbox.Control>
-                {t("channels.modelsSelectAll")}
-              </HeroCheckbox.Content>
-            </HeroCheckbox>
-          ) : (
-            <Button
-              variant="secondary"
-              className="channel-alias-save channel-model-action"
-              onClick={enterBulkMode}
-            >
-              {t("channels.modelsBulkSelect")}
-            </Button>
-          )}
-          {bulkMode && selectedCount > 0 ? (
-            <span className="channel-model-selected-count">
-              {t("channels.modelsSelectedCount", { n: selectedCount })}
-            </span>
-          ) : null}
-          {bulkMode && selectedCount > 0 ? (
-            <div className="channel-model-bulk-actions">
-              <Button
-                variant="secondary"
-                className="channel-alias-save"
-                disabled={bulkToggle.isPending}
-                onClick={() => runBulk(true)}
-              >
-                {t("channels.modelsEnableSelected")}
-              </Button>
-              <Button
-                variant="secondary"
-                className="channel-alias-save"
-                disabled={bulkToggle.isPending}
-                onClick={() => runBulk(false)}
-              >
-                {t("channels.modelsDisableSelected")}
-              </Button>
-              <Button
-                variant="quiet"
-                className="channel-alias-save"
-                disabled={bulkToggle.isPending}
-                onClick={() => setSelectedIds(new Set())}
-              >
-                {t("channels.modelsClearSelection")}
-              </Button>
-            </div>
-          ) : null}
-          {bulkMode ? (
-            <Button
-              variant="quiet"
-              className="channel-alias-save"
-              disabled={bulkToggle.isPending}
-              onClick={exitBulkMode}
-            >
-              {t("channels.modelsBulkDone")}
-            </Button>
-          ) : null}
-        </div>
-        <EntityState
-          isLoading={discovered.isLoading}
-          isError={discovered.isError}
-          error={discovered.error}
-          isEmpty={models.length === 0 && customModels.length === 0}
-          empty={<p className="detail-section-empty is-quiet">{t("channels.modelsEmpty")}</p>}
-          retry={() => discovered.refetch()}
-        >
-          {filtered.length === 0 ? (
-            <p className="detail-section-empty is-quiet">{t("channels.modelsFilterEmpty")}</p>
-          ) : (
-            <ul className="channel-model-list is-page">
-              {grouped.map(({ group, items }) => {
-                const isCollapsed = !forcedOpen && collapsedGroups.has(group);
-                return (
-                  <Fragment key={group}>
-                    <li
-                      className={`channel-model-group-head${isCollapsed ? " is-collapsed" : ""}`}
-                      onClick={() => toggleGroup(group)}
-                      title={isCollapsed ? t("channels.groupExpand") : t("channels.groupCollapse")}
-                    >
-                      <span className="channel-model-group-name">{group}</span>
-                      <span className="channel-model-group-count">{items.length}</span>
-                    </li>
-                    {!isCollapsed &&
-                      items.map((item) => {
-                        const discoveredModel = models.find((m) => m.model_name === item.name);
-                        const member = memberFor(item.name);
-                        const enabled = member ? member.enabled : false;
-                        const aliasInfo = aliasFor(item.name);
-                        const alias = aliasInfo?.overview.route.model_pattern ?? "";
-                        const inputValue = discoveredModel
-                          ? (aliasInputs[discoveredModel.id] ?? alias)
-                          : alias;
-                        return (
-                          <li
-                            key={item.key}
-                            className="channel-model-row is-alias has-availability"
-                          >
-                            {bulkMode ? (
-                              <HeroCheckbox
-                                className="channel-model-select"
-                                aria-label={t("channels.modelsSelectAll")}
-                                isSelected={selectedIds.has(item.key)}
-                                isDisabled={bulkToggle.isPending}
-                                onChange={() => toggleSelect(item.key)}
-                              >
-                                <HeroCheckbox.Content>
-                                  <HeroCheckbox.Control>
-                                    <HeroCheckbox.Indicator />
-                                  </HeroCheckbox.Control>
-                                </HeroCheckbox.Content>
-                              </HeroCheckbox>
-                            ) : (
-                              <HeroCheckbox
-                                className="channel-model-toggle"
-                                aria-label={
-                                  member
-                                    ? t("channels.modelEnabledHint")
-                                    : t("channels.modelAdoptHint")
-                                }
-                                isSelected={enabled}
-                                isDisabled={
-                                  member ? toggleMember.pendingId === member.id : adopt.isPending
-                                }
-                                onChange={() => {
-                                  if (member) toggleMember.mutate(member);
-                                  else adopt.mutate(item.name);
-                                }}
-                              >
-                                <HeroCheckbox.Content>
-                                  <HeroCheckbox.Control>
-                                    <HeroCheckbox.Indicator />
-                                  </HeroCheckbox.Control>
-                                </HeroCheckbox.Content>
-                              </HeroCheckbox>
-                            )}
-                            <span className="mono truncate" title={item.name}>
-                              {item.name}
-                            </span>
-                            <AvailabilityIndicator
-                              item={availability.data?.models.find(
-                                (model) => model.model === item.name,
-                              )}
-                              loading={availability.isPending}
-                              error={availability.isError}
-                            />
-                            <span className="channel-model-alias">
-                              {discoveredModel ? (
-                                <>
-                                  <HeroInput
-                                    className="channel-model-alias-input"
-                                    value={inputValue}
-                                    placeholder={t("channels.aliasPlaceholder")}
-                                    onChange={(event) =>
-                                      setAliasInputs((previous) => ({
-                                        ...previous,
-                                        [discoveredModel.id]: event.target.value,
-                                      }))
-                                    }
-                                  />
-                                  {aliasInfo && inputValue === alias ? (
-                                    <HeroButton
-                                      type="button"
-                                      variant="ghost"
-                                      className="icon-button"
-                                      aria-label={t("channels.aliasRemove")}
-                                      ref={(element) =>
-                                        element?.setAttribute("title", t("channels.aliasRemove"))
-                                      }
-                                      isDisabled={removeAlias.isPending}
-                                      onPress={() => removeAlias.mutate(item.name)}
-                                    >
-                                      <Trash2 size={13} />
-                                    </HeroButton>
-                                  ) : inputValue.trim() !== alias ? (
-                                    <Button
-                                      variant="secondary"
-                                      className="channel-alias-save"
-                                      disabled={saveAlias.isPending || !inputValue.trim()}
-                                      onClick={() =>
-                                        saveAlias.mutate({
-                                          realModel: item.name,
-                                          alias: inputValue,
-                                        })
-                                      }
-                                    >
-                                      {t("channels.aliasSave")}
-                                    </Button>
-                                  ) : null}
-                                </>
-                              ) : null}
-                            </span>
-                          </li>
-                        );
-                      })}
-                  </Fragment>
-                );
+      {refresh.isPending ? (
+        <Loading />
+      ) : (
+        <>
+          {refresh.error ? <ErrorState error={refresh.error} /> : null}
+          {refresh.data ? (
+            <ResultStrip status="success">
+              {t("channels.refreshResult", {
+                name: channel?.name || channelName || t("common.unnamedChannel"),
+                models: (refresh.data.models ?? []).length,
               })}
-            </ul>
-          )}
-        </EntityState>
-      </Panel>
+            </ResultStrip>
+          ) : null}
+          <Stats
+            items={[
+              {
+                label: t("channels.modelsTotalStat"),
+                value: models.length + customModels.length,
+                tone: "primary",
+                hint: t("channels.modelsTotalHint"),
+              },
+              {
+                label: t("channels.modelsAdoptedStat"),
+                value: adoptedCount,
+                tone: "info",
+                hint: t("channels.modelsAdoptedHint"),
+              },
+              { label: t("common.enabled"), value: enabledCount, tone: "success" },
+              { label: t("channels.aliasStat"), value: aliasedCount },
+            ]}
+          />
+          {!inDialog && syncMode === "manual" && models.length > 0 ? (
+            <p className="detail-section-empty is-quiet channel-models-tip">
+              {t("channels.adoptHint")}
+            </p>
+          ) : null}
+          {cleanupNote ? (
+            <p className="detail-section-empty is-quiet" role="status">
+              {cleanupNote}
+            </p>
+          ) : null}
+
+          <Panel className="ops-list-panel">
+            <div className="models-simple-toolbar">
+              <HeroInput
+                className="models-search"
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={t("routing.searchPlaceholder")}
+              />
+              <div
+                className="channel-model-status-filter"
+                role="radiogroup"
+                aria-label={t("channels.modelsFilterLabel")}
+              >
+                {(
+                  [
+                    ["all", t("channels.modelsFilterAll"), models.length + customModels.length],
+                    ["enabled", t("channels.modelsFilterEnabled"), enabledCount],
+                    [
+                      "disabled",
+                      t("channels.modelsFilterDisabled"),
+                      models.length + customModels.length - enabledCount,
+                    ],
+                  ] as const
+                ).map(([mode, label, count]) => (
+                  <HeroButton
+                    key={mode}
+                    type="button"
+                    variant="ghost"
+                    className={statusFilter === mode ? "is-active" : ""}
+                    aria-pressed={statusFilter === mode}
+                    ref={(element) =>
+                      element?.setAttribute("title", t("channels.modelsFilterHint"))
+                    }
+                    onPress={() => setStatusFilter(mode)}
+                  >
+                    {label}
+                    <span className="channel-model-status-count">{count}</span>
+                  </HeroButton>
+                ))}
+              </div>
+              <div className="channel-model-add">
+                <HeroInput
+                  className="channel-model-add-input"
+                  value={customName}
+                  placeholder={t("channels.customModelPlaceholder")}
+                  onChange={(event) => setCustomName(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && customName.trim()) {
+                      addCustom.mutate(customName);
+                      setCustomName("");
+                    }
+                  }}
+                />
+                {customName.trim() ? (
+                  <Button
+                    variant="primary"
+                    className="channel-model-action channel-model-action-add"
+                    icon={<Plus size={14} />}
+                    disabled={addCustom.isPending}
+                    onClick={() => {
+                      addCustom.mutate(customName);
+                      setCustomName("");
+                    }}
+                  >
+                    {t("channels.customModelAdd")}
+                  </Button>
+                ) : null}
+              </div>
+              {parkedMembers.length > 0 ? (
+                <Button
+                  variant="danger"
+                  className="channel-model-action channel-model-action-cleanup"
+                  icon={<Trash2 size={14} />}
+                  disabled={cleanupParked.isPending}
+                  title={t("channels.modelsCleanupHint")}
+                  onClick={() => setCleanupOpen(true)}
+                >
+                  {t("channels.modelsCleanup", { n: parkedMembers.length })}
+                </Button>
+              ) : null}
+              {bulkMode ? (
+                <HeroCheckbox
+                  className="channel-model-select-all"
+                  aria-label={t("channels.modelsSelectAll")}
+                  isSelected={allSelected}
+                  isIndeterminate={!allSelected && selectedCount > 0}
+                  onChange={toggleSelectAll}
+                  isDisabled={bulkToggle.isPending}
+                >
+                  <HeroCheckbox.Content>
+                    <HeroCheckbox.Control>
+                      <HeroCheckbox.Indicator />
+                    </HeroCheckbox.Control>
+                    {t("channels.modelsSelectAll")}
+                  </HeroCheckbox.Content>
+                </HeroCheckbox>
+              ) : (
+                <Button
+                  variant="secondary"
+                  className="channel-alias-save channel-model-action"
+                  onClick={enterBulkMode}
+                >
+                  {t("channels.modelsBulkSelect")}
+                </Button>
+              )}
+              {bulkMode && selectedCount > 0 ? (
+                <span className="channel-model-selected-count">
+                  {t("channels.modelsSelectedCount", { n: selectedCount })}
+                </span>
+              ) : null}
+              {bulkMode && selectedCount > 0 ? (
+                <div className="channel-model-bulk-actions">
+                  <Button
+                    variant="secondary"
+                    className="channel-alias-save"
+                    disabled={bulkToggle.isPending}
+                    onClick={() => runBulk(true)}
+                  >
+                    {t("channels.modelsEnableSelected")}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    className="channel-alias-save"
+                    disabled={bulkToggle.isPending}
+                    onClick={() => runBulk(false)}
+                  >
+                    {t("channels.modelsDisableSelected")}
+                  </Button>
+                  <Button
+                    variant="quiet"
+                    className="channel-alias-save"
+                    disabled={bulkToggle.isPending}
+                    onClick={() => setSelectedIds(new Set())}
+                  >
+                    {t("channels.modelsClearSelection")}
+                  </Button>
+                </div>
+              ) : null}
+              {bulkMode ? (
+                <Button
+                  variant="quiet"
+                  className="channel-alias-save"
+                  disabled={bulkToggle.isPending}
+                  onClick={exitBulkMode}
+                >
+                  {t("channels.modelsBulkDone")}
+                </Button>
+              ) : null}
+            </div>
+            <EntityState
+              isLoading={discovered.isLoading}
+              isError={discovered.isError}
+              error={discovered.error}
+              isEmpty={models.length === 0 && customModels.length === 0}
+              empty={<p className="detail-section-empty is-quiet">{t("channels.modelsEmpty")}</p>}
+              retry={() => discovered.refetch()}
+            >
+              {filtered.length === 0 ? (
+                <p className="detail-section-empty is-quiet">{t("channels.modelsFilterEmpty")}</p>
+              ) : (
+                <ul className="channel-model-list is-page">
+                  {grouped.map(({ group, items }) => {
+                    const isCollapsed = !forcedOpen && collapsedGroups.has(group);
+                    return (
+                      <Fragment key={group}>
+                        <li
+                          className={`channel-model-group-head${isCollapsed ? " is-collapsed" : ""}`}
+                          onClick={() => toggleGroup(group)}
+                          title={
+                            isCollapsed ? t("channels.groupExpand") : t("channels.groupCollapse")
+                          }
+                        >
+                          <span className="channel-model-group-name">{group}</span>
+                          <span className="channel-model-group-count">{items.length}</span>
+                        </li>
+                        {!isCollapsed &&
+                          items.map((item) => {
+                            const discoveredModel = models.find((m) => m.model_name === item.name);
+                            const member = memberFor(item.name);
+                            const enabled = member ? member.enabled : false;
+                            const aliasInfo = aliasFor(item.name);
+                            const alias = aliasInfo?.overview.route.model_pattern ?? "";
+                            const inputValue = discoveredModel
+                              ? (aliasInputs[discoveredModel.id] ?? alias)
+                              : alias;
+                            return (
+                              <li
+                                key={item.key}
+                                className="channel-model-row is-alias has-availability"
+                              >
+                                {bulkMode ? (
+                                  <HeroCheckbox
+                                    className="channel-model-select"
+                                    aria-label={t("channels.modelsSelectAll")}
+                                    isSelected={selectedIds.has(item.key)}
+                                    isDisabled={bulkToggle.isPending}
+                                    onChange={() => toggleSelect(item.key)}
+                                  >
+                                    <HeroCheckbox.Content>
+                                      <HeroCheckbox.Control>
+                                        <HeroCheckbox.Indicator />
+                                      </HeroCheckbox.Control>
+                                    </HeroCheckbox.Content>
+                                  </HeroCheckbox>
+                                ) : (
+                                  <HeroCheckbox
+                                    className="channel-model-toggle"
+                                    aria-label={
+                                      member
+                                        ? t("channels.modelEnabledHint")
+                                        : t("channels.modelAdoptHint")
+                                    }
+                                    isSelected={enabled}
+                                    isDisabled={
+                                      member
+                                        ? toggleMember.pendingId === member.id
+                                        : adopt.isPending
+                                    }
+                                    onChange={() => {
+                                      if (member) toggleMember.mutate(member);
+                                      else adopt.mutate(item.name);
+                                    }}
+                                  >
+                                    <HeroCheckbox.Content>
+                                      <HeroCheckbox.Control>
+                                        <HeroCheckbox.Indicator />
+                                      </HeroCheckbox.Control>
+                                    </HeroCheckbox.Content>
+                                  </HeroCheckbox>
+                                )}
+                                <span className="mono truncate" title={item.name}>
+                                  {item.name}
+                                </span>
+                                <AvailabilityIndicator
+                                  item={availability.data?.models.find(
+                                    (model) => model.model === item.name,
+                                  )}
+                                  loading={availability.isPending}
+                                  error={availability.isError}
+                                />
+                                <span className="channel-model-alias">
+                                  {discoveredModel ? (
+                                    <>
+                                      <HeroInput
+                                        className="channel-model-alias-input"
+                                        value={inputValue}
+                                        placeholder={t("channels.aliasPlaceholder")}
+                                        onChange={(event) =>
+                                          setAliasInputs((previous) => ({
+                                            ...previous,
+                                            [discoveredModel.id]: event.target.value,
+                                          }))
+                                        }
+                                      />
+                                      {aliasInfo && inputValue === alias ? (
+                                        <HeroButton
+                                          type="button"
+                                          variant="ghost"
+                                          className="icon-button"
+                                          aria-label={t("channels.aliasRemove")}
+                                          ref={(element) =>
+                                            element?.setAttribute(
+                                              "title",
+                                              t("channels.aliasRemove"),
+                                            )
+                                          }
+                                          isDisabled={removeAlias.isPending}
+                                          onPress={() => removeAlias.mutate(item.name)}
+                                        >
+                                          <Trash2 size={13} />
+                                        </HeroButton>
+                                      ) : inputValue.trim() !== alias ? (
+                                        <Button
+                                          variant="secondary"
+                                          className="channel-alias-save"
+                                          disabled={saveAlias.isPending || !inputValue.trim()}
+                                          onClick={() =>
+                                            saveAlias.mutate({
+                                              realModel: item.name,
+                                              alias: inputValue,
+                                            })
+                                          }
+                                        >
+                                          {t("channels.aliasSave")}
+                                        </Button>
+                                      ) : null}
+                                    </>
+                                  ) : null}
+                                </span>
+                              </li>
+                            );
+                          })}
+                      </Fragment>
+                    );
+                  })}
+                </ul>
+              )}
+            </EntityState>
+          </Panel>
+        </>
+      )}
       {cleanupOpen ? (
         <ConfirmDialog
           title={t("channels.modelsCleanup", { n: parkedMembers.length })}

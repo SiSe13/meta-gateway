@@ -47,6 +47,7 @@ func (s *AuditEventStore) List(limit int, beforeID int64) ([]AuditEvent, error) 
           WHEN 'channel' THEN COALESCE((SELECT name FROM channels WHERE id = audit_events.resource_id), '')
           WHEN 'site' THEN COALESCE((SELECT name FROM sites WHERE id = audit_events.resource_id), '')
           WHEN 'route' THEN COALESCE((SELECT model_pattern FROM routes WHERE id = audit_events.resource_id), '')
+          WHEN 'downstream_key' THEN COALESCE((SELECT name FROM downstream_keys WHERE id = audit_events.resource_id), '')
           WHEN 'credential' THEN COALESCE((SELECT name FROM sites WHERE id =
               (SELECT site_id FROM credentials WHERE id = audit_events.resource_id)), '')
           WHEN 'team' THEN COALESCE((SELECT NULLIF(name, '') FROM team_users WHERE id = audit_events.resource_id),

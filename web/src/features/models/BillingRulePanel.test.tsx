@@ -173,6 +173,25 @@ it("freezes a copy target, requires native conversion and submits the reviewed r
   expect(calls[0]!.body).toEqual({ quote_id: 1, expected_revision: 2, usd_per_unit: 0.5 });
 });
 
+it("names accounts and member targets while submitting their original ids", async () => {
+  render(
+    wrap(
+      <QuoteActions
+        quote={{ ...quote, account_id: 19, account_name: "主账号" }}
+        target={{ scope: "member", key: "27", name: "主力渠道", revision: 2 }}
+      />,
+    ),
+  );
+  expect(screen.getByText("Account: 主账号")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Use as my price" }));
+  expect(screen.getByText(/主力渠道/)).toBeInTheDocument();
+  expect(screen.queryByText(/#19|#27/)).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("USD per 1 site credit"), { target: { value: "1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Confirm and use it" }));
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls[0]!.path).toContain("scope=member&key=27");
+});
+
 it("stores manual upstream observations without writing the gateway rule", async () => {
   const { ManualQuoteDialog } = await import("./ManualQuoteDialog");
   const close = vi.fn();

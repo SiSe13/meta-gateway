@@ -283,7 +283,8 @@ describe("log row drill-down", () => {
     // The compact trail lives in the channel cell: stops in walk order, failed
     // ones carrying their status.
     expect(screen.getByText("3 attempts")).toBeInTheDocument();
-    expect(screen.getByText("#1")).toBeInTheDocument();
+    expect(screen.getAllByText("Unnamed channel").length).toBeGreaterThan(0);
+    expect(screen.queryByText("#1")).not.toBeInTheDocument();
     expect(screen.getByText("429")).toBeInTheDocument();
     expect(screen.getByText("502")).toBeInTheDocument();
 
@@ -357,10 +358,8 @@ describe("log row drill-down", () => {
       "href",
       "/models?model=gpt-*",
     );
-    expect(
-      within(chain.querySelectorAll(".log-chain-step")[2]! as HTMLElement).getByText("#7"),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /gpt-\*.*#7/ })).toBeInTheDocument();
+    expect(within(chain).queryByText(/^#\d+$/)).not.toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "gpt-*" })).toHaveLength(2);
     // The ingress hop names the client by its raw User-Agent rather than by the
     // coarse bucket: the bucket only covers clients the classifier was taught,
     // and the string is what identifies everyone else.
@@ -373,7 +372,7 @@ describe("log row drill-down", () => {
     // Which upstream key served it: the id is stored, the name is joined in, and
     // the hop goes straight to that channel's key list (?keys= deep-link).
     expect(within(chain).getByText("cc")).toBeInTheDocument();
-    expect(within(chain).getByText("#141")).toBeInTheDocument();
+    expect(within(chain).queryByText("#141")).not.toBeInTheDocument();
     expect(within(chain).getByRole("link", { name: "cc" })).toHaveAttribute(
       "href",
       "/channels?keys=3",
@@ -434,9 +433,8 @@ describe("log row drill-down", () => {
     ).toBeInTheDocument();
   });
 
-  // An UNNAMED key (most of the live DB: 41 of 78 credentials carry no name)
-  // falls back to its id — which must not then repeat itself in the note.
-  it("shows an unnamed upstream key as its id, without repeating the id", async () => {
+  // 未命名密钥使用文字兜底，不展示数据库编号。
+  it("shows an unnamed upstream key without its id", async () => {
     renderLogs("/logs", [
       {
         id: 8,
@@ -455,7 +453,7 @@ describe("log row drill-down", () => {
     const chain = document.querySelector(".log-chain") as HTMLElement;
     const hop = chain.querySelectorAll(".log-chain-step")[4] as HTMLElement;
     expect(hop.querySelector(".log-chain-label")?.textContent).toBe("Upstream key");
-    expect(hop.querySelector(".log-chain-value")?.textContent).toBe("#181");
+    expect(hop.querySelector(".log-chain-value")?.textContent).toBe("Unnamed key");
     expect(hop.querySelector(".log-chain-note")).toBeNull();
   });
 
@@ -871,7 +869,7 @@ describe("log billing explanation", () => {
     expect(billing).not.toBeNull();
     expect(within(billing).getByText("Request billing explanation")).toBeInTheDocument();
     expect(within(billing).getByText("Settled")).toBeInTheDocument();
-    expect(within(billing).getByText("model:gpt-test")).toBeInTheDocument();
+    expect(within(billing).getByText("gpt-test")).toBeInTheDocument();
     expect(within(billing).getByText("7")).toBeInTheDocument();
     // Rates are stored per 1k and read per 1M: 1.5 → $1,500.00.
     expect(within(billing).getByText("$1,500.00")).toBeInTheDocument();

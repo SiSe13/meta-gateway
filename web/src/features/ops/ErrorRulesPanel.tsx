@@ -18,6 +18,13 @@ import {
 } from "../../components/ui";
 import { RuleEditorDialog } from "./RuleEditorDialog";
 
+const actionLabelKeys = {
+  passthrough: "ops.errorRules.actionPassthrough",
+  rewrite: "ops.errorRules.actionRewrite",
+  failover: "ops.errorRules.actionFailover",
+  ignore_monitor: "ops.errorRules.actionIgnore",
+} as const satisfies Record<ErrorPassRule["action"], string>;
+
 export // Upstream error rules: status/keyword → passthrough / rewrite / failover /
 // ignore_monitor. Read live on every request, so edits apply instantly.
 function ErrorRulesPanel() {
@@ -90,7 +97,9 @@ function ErrorRulesPanel() {
         <div className="error-rules-list">
           {items.map((rule) => (
             <div key={rule.id} className="error-rule-row">
-              <span className={"error-rule-badge is-" + rule.action}>{rule.action}</span>
+              <span className={"error-rule-badge is-" + rule.action}>
+                {t(actionLabelKeys[rule.action])}
+              </span>
               <span className="error-rule-name">{rule.name}</span>
               <code className="error-rule-cond">
                 {rule.status_code || t("ops.errorRules.any4xx")} · {rule.keyword || "*"}
@@ -204,17 +213,14 @@ function ErrorRuleEditor({
       <Field label={t("ops.errorRules.action")}>
         <SelectControl
           value={form.action ?? "passthrough"}
-          onChange={(e) =>
-            patch({
-              action: e.target.value as "passthrough" | "rewrite" | "ignore_monitor" | "failover",
-            })
-          }
+          onChange={(e) => patch({ action: e.target.value as ErrorPassRule["action"] })}
           disabled={pending}
         >
-          <option value="passthrough">{t("ops.errorRules.actionPassthrough")}</option>
-          <option value="rewrite">{t("ops.errorRules.actionRewrite")}</option>
-          <option value="failover">{t("ops.errorRules.actionFailover")}</option>
-          <option value="ignore_monitor">{t("ops.errorRules.actionIgnore")}</option>
+          {Object.entries(actionLabelKeys).map(([action, labelKey]) => (
+            <option key={action} value={action}>
+              {t(labelKey)}
+            </option>
+          ))}
         </SelectControl>
       </Field>
       {form.action === "rewrite" ? (

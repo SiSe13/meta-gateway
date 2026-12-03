@@ -6,6 +6,20 @@ import { translate } from "./i18n";
 
 const t = (key: string, vars?: Record<string, string | number>) => translate("zh-CN", key, vars);
 
+describe("model discovery prerequisites", () => {
+  it.each([
+    ["channel_disabled", "启用"],
+    ["site_unavailable", "站点"],
+    ["credential_unavailable", "API Key"],
+    ["unsupported_adapter", "类型"],
+  ])("explains %s even when the response is HTTP 422", (code, expected) => {
+    const formatted = formatErrorObject(new ApiError(422, code), t);
+    expect(formatted.cause).toContain(expected);
+    expect(formatted.raw).toBe(code);
+    expect(formatted.status).toBe(422);
+  });
+});
+
 /**
  * `invalid_payload` is the adapter's verdict on an upstream 2xx body it cannot
  * read. It sat in the "config" class, so a correctly configured channel whose

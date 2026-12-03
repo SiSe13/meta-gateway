@@ -19,7 +19,8 @@ function PluginPage({ id }: { id: string }) {
   const [embedToken, setEmbedToken] = useState("");
   const modules = useModules();
   const hiddenPlugins = useHiddenPlugins();
-  const pluginName = modules.modules.find((item) => item.id === id)?.name ?? id;
+  const pluginName =
+    modules.modules.find((item) => item.id === id)?.name || t("common.unnamedPlugin");
   const navHidden = id ? hiddenPlugins.has(id) : false;
 
   useEffect(() => {

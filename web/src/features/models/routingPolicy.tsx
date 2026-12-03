@@ -56,6 +56,7 @@ export type UpstreamChoice = {
   memberId: number;
   channelId: number;
   name: string;
+  baseUrl: string;
   /** The upstream name this member rewrites to; "" = forwarded unchanged. */
   origin: string;
   /** Member group ("default" when unset); narrows which keys can reach it. */
@@ -80,12 +81,13 @@ export function upstreamChoices(
 ): UpstreamChoice[] {
   const choices = sortMembers(members).map((candidate) => {
     const origin = originModelOf(candidate.member, route);
-    const name = candidate.channel.name;
+    const name = candidate.channel.name || t("common.unnamedChannel");
     const head = origin ? `${name} · ${t("routing.memberOrigin", { model: origin })}` : name;
     return {
       memberId: candidate.member.id,
       channelId: candidate.channel.id,
       name,
+      baseUrl: candidate.channel.base_url,
       origin,
       group: (candidate.member.group_name || "").trim() || "default",
       priority: candidate.member.priority,
@@ -93,15 +95,10 @@ export function upstreamChoices(
       label: `${head} · p${candidate.member.priority}/w${candidate.member.weight}`,
     };
   });
-  // Rows that print identically cannot be told apart, let alone chosen, so grow
-  // the label until they can — using the smallest fact that does the job: the
-  // channel id (the console keys the channel-models page by it) and then the
-  // group, which is what separates two members that only differ that way. A
-  // collision surviving both is one upstream by every displayed fact, and the
-  // picker has nothing left to say about it.
+  // 同名渠道用分组和上游地址区分，选择值仍保留成员 ID。
   return separate(
-    separate(choices, (choice) => `#${choice.channelId}`),
-    (choice) => formatGroupName(choice.group, t),
+    separate(choices, (choice) => formatGroupName(choice.group, t)),
+    (choice) => choice.baseUrl,
   );
 }
 
@@ -115,7 +112,7 @@ function separate(
     counts.set(choice.label, (counts.get(choice.label) ?? 0) + 1);
   }
   return choices.map((choice) =>
-    (counts.get(choice.label) ?? 0) > 1
+    (counts.get(choice.label) ?? 0) > 1 && suffix(choice)
       ? { ...choice, label: `${choice.label} · ${suffix(choice)}` }
       : choice,
   );

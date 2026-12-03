@@ -51,6 +51,14 @@ function checkinSourceLabel(source: string, t: (key: string) => string): string 
   return source;
 }
 
+/** 签到奖励仅在展示时取整或保留两位小数。 */
+function formatRewardAmount(amount: number, locale: string): string {
+  return amount.toLocaleString(locale, {
+    minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+}
+
 function siteDisplayName(
   siteId: number,
   sitesById: Map<number, { name: string; base_url: string }>,
@@ -79,7 +87,7 @@ function todayLocalDate(): string {
 
 export function CheckinsPanel() {
   const { client } = useSession();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const toast = useToast();
   const s = api(client!);
   const qc = useQueryClient();
@@ -323,13 +331,11 @@ export function CheckinsPanel() {
                       legacyQuota || financeRate?.source !== "site"
                         ? "ops.checkin.rewardEstimated"
                         : "ops.checkin.rewardBalance",
-                      {
-                        amount: (amount / rate).toLocaleString(undefined, {
-                          maximumSignificantDigits: 12,
-                        }),
-                      },
+                      { amount: formatRewardAmount(amount / rate, locale) },
                     )
-                  : raw;
+                  : /^[+-]?\d*\.\d+$/.test(raw) && Math.abs(amount) < Number.MAX_SAFE_INTEGER
+                    ? formatRewardAmount(amount, locale)
+                    : raw;
                 const label = checkinCategoryLabel(l.category, t);
                 const message = l.message?.trim();
                 const hasDetail =

@@ -147,7 +147,7 @@ func TestNewAPIAccountAdapterUnlimitedAPIKeyHasUnknownQuota(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if self.Quota != nil {
+	if self.Quota != nil || !self.UnlimitedQuota || self.UsedQuota == nil || *self.UsedQuota != 0 {
 		t.Fatalf("unlimited key must not fabricate a zero balance: %+v", self)
 	}
 }

@@ -135,6 +135,8 @@ type PriceQuoteSnapshot struct {
 	// for display: the snapshot itself only carries the site id, because a site
 	// can be renamed without rewriting stored evidence.
 	SiteName string `json:"site_name,omitempty"`
+	// AccountName 仅用于展示，读取时解析账号名称，不携带凭据。
+	AccountName string `json:"account_name,omitempty"`
 	// Tiers and Windows are the two structures a published billing expression can
 	// describe beyond the flat values: a ladder picked by prompt size, and time
 	// windows that scale whatever the ladder chose. A reader that ignores them

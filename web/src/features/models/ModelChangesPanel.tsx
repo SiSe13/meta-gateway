@@ -1,7 +1,7 @@
 import { ArrowRight, ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { Input as HeroInput } from "@heroui/react";
+import { Checkbox as HeroCheckbox, Input as HeroInput } from "@heroui/react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../api/client";
 import { SearchableSelect, type SelectOption } from "../../components/SearchableSelect";
@@ -86,6 +86,31 @@ export function ModelChangesPanel({
   const [discard, setDiscard] = useState<ModelChange[] | null>(null);
   const [ignoreIds, setIgnoreIds] = useState<number[] | null>(null);
   const [message, setMessage] = useState("");
+  const discardDone = (result: { removed: number; routes: number }) => {
+    setDiscard(null);
+    setSelected([]);
+    setMessage(t("modelChanges.discardDone", { members: result.removed, routes: result.routes }));
+  };
+  const directDiscard = useAdminMutation({
+    mutationFn: async (request: ModelDiscardRequest) => {
+      // 已确认缺失只省略人工确认；服务端仍在事务中核对绑定和路由快照。
+      const preview = await service.previewModelDiscard(request);
+      return service.applyModelDiscard({ ...request, preview_token: preview.preview_token });
+    },
+    invalidateKeys: INVALIDATE,
+    onSuccess: discardDone,
+  });
+  const startDiscard = (rows: ModelChange[]) => {
+    setMessage("");
+    if (!rows.every((row) => row.confirmed)) {
+      setDiscard(rows);
+      return;
+    }
+    directDiscard.mutate({
+      change_ids: rows.map((row) => row.id),
+      member_ids: [...new Set(rows.flatMap(discardableMembers).map((member) => member.member_id))],
+    });
+  };
   useEffect(() => {
     try {
       sessionStorage.setItem("models.changes", JSON.stringify(filters));
@@ -118,7 +143,8 @@ export function ModelChangesPanel({
         .toLowerCase()
         .includes(filters.query.trim().toLowerCase()),
   );
-  const chosen = visible.filter((item) => selected.includes(item.id) && item.status === "pending");
+  const pending = visible.filter((item) => item.status === "pending");
+  const chosen = pending.filter((item) => selected.includes(item.id));
   const replaceable =
     chosen.length > 0 &&
     chosen.every(
@@ -273,47 +299,66 @@ export function ModelChangesPanel({
               />
             </div>
           </div>
-          {chosen.length ? (
+          {pending.length ? (
             <div className="model-change-bulk">
-              <Button disabled={!replaceable} onClick={() => setReplacement(chosen)}>
-                {t("modelChanges.bulk", { count: chosen.length })}
-              </Button>
-              <Button
-                variant="secondary"
-                disabled={!discardable}
-                title={discardable ? undefined : discardDisabledHint}
-                onClick={() => setDiscard(chosen)}
+              <HeroCheckbox
+                isSelected={chosen.length === pending.length}
+                isIndeterminate={chosen.length > 0 && chosen.length < pending.length}
+                isDisabled={directDiscard.isPending}
+                onChange={(checked) => setSelected(checked ? pending.map((item) => item.id) : [])}
               >
-                {t("modelChanges.bulkDiscard", { count: chosen.length })}
-              </Button>
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  ignore.reset();
-                  setIgnoreIds(chosen.map((item) => item.id));
-                }}
-              >
-                {t("modelChanges.ignore")}
-              </Button>
-              {selectionHints.map((hint) => (
-                <span className="muted model-change-selection-hint" key={hint}>
-                  {hint}
-                </span>
-              ))}
-            </div>
-          ) : null}
-          {!chosen.length && harmlessVisible.length ? (
-            <div className="model-change-bulk">
-              <Button
-                variant="secondary"
-                title={t("modelChanges.ignoreHarmlessHint")}
-                onClick={() => {
-                  ignore.reset();
-                  setIgnoreIds(harmlessVisible.map((item) => item.id));
-                }}
-              >
-                {t("modelChanges.ignoreHarmless", { count: harmlessVisible.length })}
-              </Button>
+                <HeroCheckbox.Content>
+                  <HeroCheckbox.Control>
+                    <HeroCheckbox.Indicator />
+                  </HeroCheckbox.Control>
+                  {t("modelChanges.selectAll", { count: pending.length })}
+                </HeroCheckbox.Content>
+              </HeroCheckbox>
+              {chosen.length ? (
+                <>
+                  <Button
+                    disabled={!replaceable || directDiscard.isPending}
+                    onClick={() => setReplacement(chosen)}
+                  >
+                    {t("modelChanges.bulk", { count: chosen.length })}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={!discardable || directDiscard.isPending}
+                    title={discardable ? undefined : discardDisabledHint}
+                    onClick={() => startDiscard(chosen)}
+                  >
+                    {t("modelChanges.bulkDiscard", { count: chosen.length })}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={directDiscard.isPending}
+                    onClick={() => {
+                      ignore.reset();
+                      setIgnoreIds(chosen.map((item) => item.id));
+                    }}
+                  >
+                    {t("modelChanges.ignore")}
+                  </Button>
+                  {selectionHints.map((hint) => (
+                    <span className="muted model-change-selection-hint" key={hint}>
+                      {hint}
+                    </span>
+                  ))}
+                </>
+              ) : harmlessVisible.length ? (
+                <Button
+                  variant="secondary"
+                  disabled={directDiscard.isPending}
+                  title={t("modelChanges.ignoreHarmlessHint")}
+                  onClick={() => {
+                    ignore.reset();
+                    setIgnoreIds(harmlessVisible.map((item) => item.id));
+                  }}
+                >
+                  {t("modelChanges.ignoreHarmless", { count: harmlessVisible.length })}
+                </Button>
+              ) : null}
             </div>
           ) : null}
           {changes.isPending ? (
@@ -332,6 +377,7 @@ export function ModelChangesPanel({
                           channel: item.channel_name,
                         })}
                         checked={selected.includes(item.id)}
+                        disabled={directDiscard.isPending}
                         onChange={(e) =>
                           setSelected((current) =>
                             e.target.checked
@@ -419,7 +465,6 @@ export function ModelChangesPanel({
                               {member.route_name}{" "}
                               <span className="muted">
                                 {t("modelChanges.member", {
-                                  id: member.member_id,
                                   group: formatGroupName(member.group_name, t),
                                 })}
                               </span>
@@ -449,16 +494,16 @@ export function ModelChangesPanel({
                         <>
                           <Button
                             variant="secondary"
-                            disabled={!item.members.length}
+                            disabled={!item.members.length || directDiscard.isPending}
                             onClick={() => setReplacement([item])}
                           >
                             {t("modelChanges.replace")}
                           </Button>
                           <Button
                             variant="secondary"
-                            disabled={!discardableMembers(item).length}
+                            disabled={!discardableMembers(item).length || directDiscard.isPending}
                             title={discardHint(item)}
-                            onClick={() => setDiscard([item])}
+                            onClick={() => startDiscard([item])}
                           >
                             {t("modelChanges.discard")}
                           </Button>
@@ -478,6 +523,7 @@ export function ModelChangesPanel({
                       ) : null}
                       <Button
                         variant="secondary"
+                        disabled={directDiscard.isPending}
                         onClick={() => {
                           ignore.reset();
                           setIgnoreIds([item.id]);
@@ -505,17 +551,7 @@ export function ModelChangesPanel({
         />
       ) : null}
       {discard ? (
-        <DiscardDialog
-          changes={discard}
-          onClose={() => setDiscard(null)}
-          onDone={(result) => {
-            setDiscard(null);
-            setSelected([]);
-            setMessage(
-              t("modelChanges.discardDone", { members: result.removed, routes: result.routes }),
-            );
-          }}
-        />
+        <DiscardDialog changes={discard} onClose={() => setDiscard(null)} onDone={discardDone} />
       ) : null}
       {ignoreIds ? (
         <ConfirmDialog
@@ -611,7 +647,7 @@ function ReplacementDialog({
   };
   const channelName = (id: number) =>
     channels.data?.find((channel) => channel.id === id)?.name ??
-    (id === sourceChannel ? changes[0]!.channel_name : `#${id}`);
+    (id === sourceChannel ? changes[0]!.channel_name : t("common.unnamedChannel"));
   return (
     <Dialog
       title={t("modelChanges.replaceTitle")}
@@ -629,9 +665,7 @@ function ReplacementDialog({
             {preview.result.items.map((item) => (
               <div key={item.member_id}>
                 <strong className="mono">{item.model_pattern}</strong>
-                <span className="muted">
-                  {item.route_name} · #{item.member_id}
-                </span>
+                <span className="muted">{item.route_name}</span>
                 <div className="model-change-mapping">
                   <span>
                     {channelName(item.source_channel_id)}
@@ -774,7 +808,6 @@ function ReplacementDialog({
                     <small>
                       {member.route_name} ·{" "}
                       {t("modelChanges.member", {
-                        id: member.member_id,
                         group: formatGroupName(member.group_name, t),
                       })}
                     </small>
@@ -888,7 +921,7 @@ function DiscardDialog({
               <div key={item.member_id}>
                 <strong className="mono">{item.model_pattern}</strong>
                 <span className="muted">
-                  {item.route_name} · #{item.member_id} · {formatGroupName(item.group_name, t)}
+                  {item.route_name} · {formatGroupName(item.group_name, t)}
                 </span>
                 {/* One value and what deleting it costs — not the "from → to"
                     pair the replacement preview draws. Sharing that three-column
@@ -964,7 +997,6 @@ function DiscardDialog({
                     <small>
                       {member.route_name} ·{" "}
                       {t("modelChanges.member", {
-                        id: member.member_id,
                         group: formatGroupName(member.group_name, t),
                       })}
                     </small>

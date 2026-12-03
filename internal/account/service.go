@@ -38,6 +38,8 @@ type Error struct {
 func (e *Error) Error() string { return fmt.Sprintf("account failed: %s", e.Category) }
 
 type ProbeResult struct {
+	APIKeyQuota    bool      `json:"api_key_quota,omitempty"`
+	UnlimitedQuota bool      `json:"unlimited_quota,omitempty"`
 	ChannelID      int64     `json:"channel_id"`
 	CredentialID   int64     `json:"credential_id"`
 	Username       string    `json:"username"`
@@ -260,6 +262,8 @@ func (s *Service) Probe(ctx context.Context, channelID int64) (*ProbeResult, err
 	// A successful probe lifts any previous rate-limit pause.
 	_ = s.db.Channel.ClearRateLimit(channelID)
 	return &ProbeResult{
+		APIKeyQuota:    resolved.input.APIKeyAuth,
+		UnlimitedQuota: self.UnlimitedQuota,
 		ChannelID:      channelID,
 		CredentialID:   resolved.credential.ID,
 		Username:       self.Username,
@@ -558,6 +562,9 @@ func (s *Service) GetPricing(ctx context.Context, channelID int64) ([]adapters.M
 // the upstream did not report a quota — a missing balance must never be
 // presented as a zero one.
 type FinanceItem struct {
+	APIKeyQuota        bool                                 `json:"api_key_quota,omitempty"`
+	UnlimitedQuota     bool                                 `json:"unlimited_quota,omitempty"`
+	APIKeyUsedKnown    bool                                 `json:"api_key_used_known,omitempty"`
 	ChannelID          int64                                `json:"channel_id"`
 	AccountID          int64                                `json:"account_id,omitempty"`
 	SiteID             int64                                `json:"site_id,omitempty"`
@@ -623,6 +630,9 @@ type financeTarget struct {
 // financeFacts are the probed values shared by every channel in one dedupe
 // group (same credential, site, base URL and upstream group).
 type financeFacts struct {
+	apiKeyQuota        bool
+	unlimitedQuota     bool
+	apiKeyUsedKnown    bool
 	failed             bool
 	refreshError       string
 	pricingFailed      bool
@@ -894,6 +904,7 @@ func (s *Service) probeFinanceGroup(ctx context.Context, resolved *resolvedTarge
 	defer zeroAccountInput(&resolved.input)
 	now := s.now()
 	facts := financeFacts{
+		apiKeyQuota:   resolved.input.APIKeyAuth,
 		observedAt:    now,
 		balanceStatus: balanceStatusUnknown,
 		prices:        map[string]adapters.ModelPrice{},
@@ -908,10 +919,15 @@ func (s *Service) probeFinanceGroup(ctx context.Context, resolved *resolvedTarge
 		facts.refreshError = errorCategory(mapAdapterError(selfErr))
 		return facts
 	}
+	facts.unlimitedQuota = self.UnlimitedQuota
+	facts.apiKeyUsedKnown = facts.apiKeyQuota && self.UsedQuota != nil
 	if self.Quota != nil {
 		facts.balanceKnown = true
 		facts.balanceStatus = balanceStatusKnown
 		facts.balance = *self.Quota
+	} else if self.UnlimitedQuota {
+		// 上游明确不限额，不参与数值比较或低余额告警。
+		facts.balanceStatus = balanceStatusKnown
 	} else {
 		// A missing quota is unknown, never a zero balance: reporting 0 would
 		// fabricate a low-balance alert for a site that simply omits the field.
@@ -974,6 +990,9 @@ func (s *Service) probeFinanceGroup(ctx context.Context, resolved *resolvedTarge
 // instead of reporting a false zero.
 func (s *Service) financeItemForChannel(channelID int64, key financeGroupKey, facts financeFacts) FinanceItem {
 	item := FinanceItem{
+		APIKeyQuota:        facts.apiKeyQuota,
+		UnlimitedQuota:     facts.unlimitedQuota,
+		APIKeyUsedKnown:    facts.apiKeyUsedKnown,
 		ChannelID:          channelID,
 		AccountID:          key.credentialID,
 		SiteID:             key.siteID,
@@ -1001,6 +1020,8 @@ func (s *Service) financeItemForChannel(channelID int64, key financeGroupKey, fa
 		if prev, ok := s.previousItem(channelID); ok && prev.AccountID == key.credentialID && prev.SiteID == key.siteID && prev.UpstreamGroup == key.group {
 			item.Balance = prev.Balance
 			item.BalanceKnown = prev.BalanceKnown
+			item.UnlimitedQuota = prev.UnlimitedQuota
+			item.APIKeyUsedKnown = prev.APIKeyUsedKnown
 			item.QuotaTotal = prev.QuotaTotal
 			item.QuotaUsed = prev.QuotaUsed
 			item.QuotaPerUnit = prev.QuotaPerUnit

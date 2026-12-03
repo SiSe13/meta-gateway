@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../i18n";
 import { SessionProvider } from "../session";
 import { ToastProvider } from "../toast";
+import { Dialog } from "../components/ui";
 import { ChannelModelsPanel } from "./ChannelModels";
 
 // One manual-sync channel: gpt-4o adopted and enabled, deepseek-chat adopted
@@ -105,7 +106,7 @@ const ROUTE_OVERVIEWS = [
           channel_id: 5,
           enabled: true,
           auto: true,
-          manual_override: false,
+          manual_override: true,
         },
       },
       {
@@ -151,7 +152,7 @@ function stubPanelEndpoints(deletions: string[] = [], puts: string[] = []) {
   );
 }
 
-function renderPanel(channelId = 5) {
+function renderPanel(channelId = 5, inDialog = false) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -160,7 +161,13 @@ function renderPanel(channelId = 5) {
       <I18nProvider>
         <ToastProvider>
           <SessionProvider>
-            <ChannelModelsPanel channelId={channelId} />
+            {inDialog ? (
+              <Dialog title="管理模型" onClose={() => {}}>
+                <ChannelModelsPanel channelId={channelId} inDialog />
+              </Dialog>
+            ) : (
+              <ChannelModelsPanel channelId={channelId} />
+            )}
           </SessionProvider>
         </ToastProvider>
       </I18nProvider>
@@ -202,6 +209,77 @@ describe("ChannelModelsPanel", () => {
       "aria-pressed",
       "false",
     );
+  });
+
+  it.each([{ syncedModels: ["gpt-4o"] }, { syncedModels: [] }])(
+    "replaces the dialog snapshot with $syncedModels and keeps explicit custom bindings",
+    async ({ syncedModels }) => {
+      stubPanelEndpoints();
+      const original = globalThis.fetch;
+      let snapshot = MODELS;
+      let routeSnapshot = ROUTE_OVERVIEWS;
+      let finishSync!: () => void;
+      const syncResponse = new Promise<Response>((resolve) => {
+        finishSync = () => {
+          snapshot = MODELS.filter((model) => syncedModels.includes(model.model_name));
+          routeSnapshot = ROUTE_OVERVIEWS.filter(
+            (overview) =>
+              overview.route.id === 13 || syncedModels.includes(overview.route.model_pattern),
+          );
+          resolve(jsonResponse({ channel_id: 5, models: syncedModels }));
+        };
+      });
+      const writes: string[] = [];
+      vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input);
+        if (init?.method && init.method !== "GET") writes.push(path);
+        if (path === "/admin/discovery/channels/5/refresh") return syncResponse;
+        if (path.includes("/admin/discovery/models")) return jsonResponse(snapshot);
+        if (path === "/admin/routes/overview") return jsonResponse(routeSnapshot);
+        return original(input, init);
+      });
+      renderPanel(5, true);
+      await expandAllGroups();
+      const dialog = within(await screen.findByRole("dialog", { name: "管理模型" }));
+      expect(dialog.getByText("deepseek-chat")).toBeVisible();
+      fireEvent.click(dialog.getByRole("button", { name: "同步模型" }));
+      expect(await dialog.findByText("加载中")).toBeVisible();
+      expect(dialog.queryByText("deepseek-chat")).not.toBeInTheDocument();
+      expect(dialog.getByRole("button", { name: "同步模型" })).toBeDisabled();
+      finishSync();
+      expect(await dialog.findByText(`WONG：拉取了 ${syncedModels.length} 个模型。`)).toBeVisible();
+      await expandAllGroups();
+      expect(dialog.queryByText("deepseek-chat")).not.toBeInTheDocument();
+      expect(dialog.queryByText("grok-2")).not.toBeInTheDocument();
+      if (syncedModels.length) expect(dialog.getByText("gpt-4o")).toBeVisible();
+      else expect(dialog.queryByText("gpt-4o")).not.toBeInTheDocument();
+      expect(dialog.getByText("shared-model")).toBeVisible();
+      expect(
+        within(dialog.getByRole("radiogroup", { name: "按启用状态筛选" })).getAllByRole(
+          "button",
+        )[0],
+      ).toHaveTextContent(String(syncedModels.length + 1));
+      expect(writes).toEqual(["/admin/discovery/channels/5/refresh"]);
+    },
+  );
+
+  it("shows a failed sync inside the dialog and restores the previous model list", async () => {
+    stubPanelEndpoints();
+    const original = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === "/admin/discovery/channels/5/refresh"
+        ? Promise.resolve(jsonResponse({ error: "channel_disabled" }, 422))
+        : original(input, init),
+    );
+    renderPanel(5, true);
+    await expandAllGroups();
+    const dialog = within(await screen.findByRole("dialog", { name: "管理模型" }));
+    fireEvent.click(dialog.getByRole("button", { name: "同步模型" }));
+    expect(await dialog.findByText(/已禁用.*同步/)).toBeVisible();
+    await expandAllGroups();
+    expect(dialog.getByText("gpt-4o")).toBeVisible();
+    expect(dialog.getByText("deepseek-chat")).toBeVisible();
+    expect(dialog.getByRole("button", { name: "同步模型" })).toBeEnabled();
   });
 
   it("narrows the model list by enabled state", async () => {

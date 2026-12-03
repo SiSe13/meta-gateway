@@ -109,7 +109,7 @@ export function MembersPanel() {
   const policyNames = (ids: number[]) =>
     ids.map((id) => ({
       id,
-      name: policies.data?.find((policy) => policy.id === id)?.name ?? `#${id}`,
+      name: policies.data?.find((policy) => policy.id === id)?.name || t("policies"),
     }));
 
   return (

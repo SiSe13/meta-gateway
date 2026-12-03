@@ -149,7 +149,8 @@ describe("ChannelKeysDialog model allowlist", () => {
     renderDrawer([
       { ...GEMINI_KEY, meta_json: JSON.stringify({ name: "upstream-key", group: "default" }) },
     ]);
-    expect(await screen.findByText(/^默认 · #143/)).toBeInTheDocument();
+    expect(await screen.findByText(/^默认(?: ·|$)/)).toBeInTheDocument();
+    expect(screen.queryByText(/#143/)).not.toBeInTheDocument();
     expect(screen.queryByText(/default/)).not.toBeInTheDocument();
   });
 

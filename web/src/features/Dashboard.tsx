@@ -706,12 +706,7 @@ export function DashboardView({
                 {recentLogs.map((log: ProxyLog) => {
                   const tone = statusTone(log.status);
                   const routeName = log.route_pattern?.trim();
-                  const routeLabel =
-                    routeName && routeName !== log.model
-                      ? ` · ${routeName}`
-                      : log.route_id && !routeName
-                        ? ` #${log.route_id}`
-                        : "";
+                  const routeLabel = routeName && routeName !== log.model ? ` · ${routeName}` : "";
                   return (
                     <li key={log.id} className="cockpit-log-item">
                       <span className={`cockpit-log-status is-${tone}`} aria-hidden="true" />

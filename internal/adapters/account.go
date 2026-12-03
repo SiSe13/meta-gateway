@@ -37,6 +37,7 @@ type AccountInput struct {
 
 // AccountSelf is a redacted account probe result (no secrets).
 type AccountSelf struct {
+	UnlimitedQuota bool
 	PlatformUserID int64
 	Username       string
 	DisplayName    string
@@ -590,7 +591,7 @@ func (a *NewAPIAccountAdapter) ProbeAPIKeyQuota(ctx context.Context, input Accou
 		return AccountSelf{}, &Error{Kind: ErrorPayload}
 	}
 	if payload.Data.UnlimitedQuota {
-		return AccountSelf{}, nil
+		return AccountSelf{UnlimitedQuota: true, UsedQuota: payload.Data.TotalUsed}, nil
 	}
 	return AccountSelf{
 		Quota:     payload.Data.TotalAvailable,

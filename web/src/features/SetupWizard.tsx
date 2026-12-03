@@ -607,7 +607,7 @@ export function SetupWizard({ onClose }: { onClose?: () => void } = {}) {
                       <ul>
                         {(imported?.skipped ?? []).slice(0, 5).map((row) => (
                           <li key={`wiz-skip-${row.index}-${row.reason}`}>
-                            <span>{row.name || `#${row.index + 1}`}</span>
+                            <span>{row.name || t("common.unnamedEntry")}</span>
                             <small>{t(`exchange.skipReason.${skipReasonKey(row.reason)}`)}</small>
                           </li>
                         ))}

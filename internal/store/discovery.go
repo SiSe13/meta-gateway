@@ -30,9 +30,11 @@ type ReconcileInput struct {
 	// may be false positives (an unreachable key hides its models from the
 	// merge), so they are flagged and do not advance the confirmation counter.
 	PartialDiscovery bool
-	Source           string
-	LatencyMs        int
-	CheckedAt        time.Time
+	// PruneMissingModels 在完整刷新时清理当前渠道已下架模型的绑定；只记录快照时可保留供人工迁移。
+	PruneMissingModels bool
+	Source             string
+	LatencyMs          int
+	CheckedAt          time.Time
 }
 
 type ReconcileResult struct {
@@ -207,11 +209,15 @@ func (s *DiscoveredModelStore) Reconcile(ctx context.Context, input ReconcileInp
 		}
 		// An existing member's enabled flag is left alone: whether a member is
 		// off belongs to the operator (or the probe that disabled it), not to a
-		// snapshot refresh. Reconcile only creates members.
+		// snapshot refresh.
 	}
 
-	// Retain disappeared bindings and routes, including automatic ones, so an
-	// operator can remap them without losing IDs, overrides, or health state.
+	// 只有完整成功的刷新才能证明模型已下架，部分 Key 失败时不得清理绑定。
+	if input.PruneMissingModels && !input.PartialDiscovery {
+		if err = settleModelChanges(tx, input, &result); err != nil {
+			return result, err
+		}
+	}
 
 	if err = tx.Commit(); err != nil {
 		return result, fmt.Errorf("discovery reconcile commit: %w", err)
@@ -222,4 +228,92 @@ func (s *DiscoveredModelStore) Reconcile(ctx context.Context, input ReconcileInp
 		s.credential.InvalidateModelSetFor(credentialID)
 	}
 	return result, nil
+}
+
+const discoveryMissingReason = "discovery_confirmed_missing"
+
+// settleModelChanges 只处理本渠道本次完整清单能确定的变化，包括升级前积压的待处理记录。
+func settleModelChanges(tx *sql.Tx, input ReconcileInput, result *ReconcileResult) error {
+	if _, err := tx.Exec(`DELETE FROM channel_model_blocks WHERE channel_id=? AND reason=? AND model IN
+		(SELECT model_name FROM discovered_models WHERE channel_id=?)`, input.ChannelID, discoveryMissingReason, input.ChannelID); err != nil {
+		return err
+	}
+	rows, err := tx.Query(`SELECT x.id,x.model_name,x.kind FROM model_changes x
+		WHERE x.channel_id=? AND x.status='pending' AND
+		((x.kind='added' AND EXISTS (SELECT 1 FROM discovered_models d WHERE d.channel_id=x.channel_id AND d.model_name=x.model_name))
+		OR (x.kind='removed' AND x.miss_count>=? AND NOT EXISTS (SELECT 1 FROM discovered_models d WHERE d.channel_id=x.channel_id AND d.model_name=x.model_name)))`,
+		input.ChannelID, ModelChangeConfirmSynces)
+	if err != nil {
+		return err
+	}
+	type change struct {
+		id          int64
+		model, kind string
+	}
+	var pending []change
+	for rows.Next() {
+		var c change
+		if err := rows.Scan(&c.id, &c.model, &c.kind); err != nil {
+			rows.Close()
+			return err
+		}
+		pending = append(pending, c)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil || len(pending) == 0 {
+		return err
+	}
+	members, err := changeMembers(tx, input.ChannelID)
+	if err != nil {
+		return err
+	}
+	affected := map[int64]bool{}
+	for _, c := range pending {
+		status := "resolved"
+		matched := false
+		for _, m := range members {
+			if m.UpstreamModel != c.model && (m.UpstreamModel != "" || !MatchModelPattern(m.ModelPattern, c.model)) {
+				continue
+			}
+			matched = true
+			if c.kind == "added" {
+				break
+			}
+			status = "applied"
+			if !m.Deletable {
+				// 保留共享通配绑定，仅阻止该渠道继续接收这个已下架的模型。
+				if _, err := tx.Exec(`INSERT OR IGNORE INTO channel_model_blocks(channel_id,model,reason,created_at) VALUES(?,?,?,?)`,
+					input.ChannelID, c.model, discoveryMissingReason, input.CheckedAt.UTC().Format(time.RFC3339Nano)); err != nil {
+					return err
+				}
+				continue
+			}
+			if err := deleteRouteMember(tx, m.MemberID); err != nil {
+				return err
+			}
+			result.DeletedMembers++
+			affected[m.RouteID] = true
+		}
+		if c.kind == "added" && !matched {
+			// 手动接入且尚无绑定的新增模型，留给站长选择。
+			continue
+		}
+		if _, err := tx.Exec(`UPDATE model_changes SET status=? WHERE id=?`, status, c.id); err != nil {
+			return err
+		}
+	}
+	for routeID := range affected {
+		var remaining int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM route_members WHERE route_id=?`, routeID).Scan(&remaining); err != nil {
+			return err
+		}
+		if remaining == 0 {
+			if err := deleteRoute(tx, routeID); err != nil {
+				return err
+			}
+			result.DeletedRoutes++
+		}
+	}
+	return nil
 }

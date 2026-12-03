@@ -63,6 +63,7 @@ func (h *AdminHandler) createChannel(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(ch.GroupName) == "" {
 		ch.GroupName = "default"
 	}
+	ch.ID = 0
 	if err := h.validateChannel(&ch); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -621,11 +622,29 @@ func (h *AdminHandler) validateChannel(ch *domain.Channel) error {
 		return errors.New("site not found")
 	}
 	if ch.CredentialID == nil || *ch.CredentialID <= 0 {
-		return errors.New("credential_id is required")
-	}
-	credential, err := h.db.Credential.GetByID(*ch.CredentialID)
-	if err != nil || credential == nil || credential.SiteID != *ch.SiteID {
-		return errors.New("credential does not belong to site")
+		if ch.ID <= 0 {
+			return errors.New("credential_id is required")
+		}
+		// 原绑定被删除后，已有渠道仍可使用同站点令牌池，和同步及转发的选 Key 规则保持一致。
+		keys, err := h.db.Credential.ListEnabledAPIKeysBySite(*ch.SiteID)
+		if err != nil {
+			return err
+		}
+		usable := false
+		for _, key := range keys {
+			if len(key.SecretEnc) > 0 {
+				usable = true
+				break
+			}
+		}
+		if !usable {
+			return errors.New("credential_unavailable")
+		}
+	} else {
+		credential, err := h.db.Credential.GetByID(*ch.CredentialID)
+		if err != nil || credential == nil || credential.SiteID != *ch.SiteID {
+			return errors.New("credential does not belong to site")
+		}
 	}
 	// A provider whose wire contract is not OpenAI chat ships its endpoint and
 	// field mapping with the provider itself, so picking it in the console is

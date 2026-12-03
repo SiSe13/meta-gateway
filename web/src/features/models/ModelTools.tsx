@@ -7,6 +7,7 @@ import { AggregateModelsDialog } from "./AggregateModelsDialog";
 
 import { CapabilityRegistryDialog } from "./CapabilityRegistry";
 import { AutoMatchMembersDialog } from "./AutoMatchMembersDialog";
+import { UncoveredModelsDialog } from "./UncoveredModelsDialog";
 
 /**
  * The models board's tools: the panels that answer questions *about* the
@@ -19,6 +20,8 @@ import { AutoMatchMembersDialog } from "./AutoMatchMembersDialog";
  * auto-match needs from the board's selection arrive as props.
  */
 export type ModelTools = {
+  uncoveredOpen: boolean;
+  setUncoveredOpen: (open: boolean) => void;
   probeOpen: boolean;
   setProbeOpen: (open: boolean) => void;
 
@@ -36,6 +39,7 @@ export type ModelTools = {
 };
 
 export function useModelTools(): ModelTools {
+  const [uncoveredOpen, setUncoveredOpen] = useState(false);
   const [probeOpen, setProbeOpen] = useState(false);
 
   const [capabilitiesOpen, setCapabilitiesOpen] = useState(false);
@@ -44,6 +48,8 @@ export function useModelTools(): ModelTools {
   const [aggregatesOpen, setAggregatesOpen] = useState(false);
   const [changesOpenRequest, setChangesOpenRequest] = useState(0);
   return {
+    uncoveredOpen,
+    setUncoveredOpen,
     probeOpen,
     setProbeOpen,
 
@@ -62,6 +68,7 @@ export function useModelTools(): ModelTools {
 
 export function ModelToolDialogs({
   tools,
+  channels,
   autoMatchRoute,
   setAutoMatchRoute,
   selectedRoute,
@@ -69,6 +76,7 @@ export function ModelToolDialogs({
   visibleMembers,
 }: {
   tools: ModelTools;
+  channels: { id: number; name: string }[];
   autoMatchRoute: Route | null;
   setAutoMatchRoute: (route: Route | null) => void;
   selectedRoute: Route | null;
@@ -77,6 +85,9 @@ export function ModelToolDialogs({
 }) {
   return (
     <>
+      {tools.uncoveredOpen ? (
+        <UncoveredModelsDialog channels={channels} onClose={() => tools.setUncoveredOpen(false)} />
+      ) : null}
       {tools.unifyOpen ? <UnifyDialog onClose={() => tools.setUnifyOpen(false)} /> : null}
       {tools.unifyHistoryOpen ? (
         <UnifyHistory onClose={() => tools.setUnifyHistoryOpen(false)} />

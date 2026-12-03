@@ -475,7 +475,7 @@ export function ProbeDialog({ onClose }: { onClose: () => void }) {
               {(results.data ?? []).map((result) => (
                 <tr key={result.id}>
                   {/* Raw ids are unreadable next to the picker's names. */}
-                  <td>{channelNames.get(result.channel_id) ?? result.channel_id}</td>
+                  <td>{channelNames.get(result.channel_id) || t("common.unnamedChannel")}</td>
                   <td className="mono">{result.model}</td>
                   <td>
                     <span className={`model-meta-badge${result.ok ? " is-mapped" : ""}`}>

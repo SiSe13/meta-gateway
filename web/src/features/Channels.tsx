@@ -78,9 +78,6 @@ export function Channels() {
   const board = useChannelBoard({ service, params, setParams });
   // Shared "pin to top" list: server-side, so every admin sees the same order.
   const channelPins = useConsolePins("channel");
-  const [recentlyCreatedChannelId, setRecentlyCreatedChannelId] = useState<number | null>(() =>
-    readChannelTab<number | null>("recentlyCreated", null),
-  );
   const {
     overviews,
     sites,
@@ -204,8 +201,7 @@ export function Channels() {
         });
       }
       setAddOpen(false);
-      setRecentlyCreatedChannelId(result.channel.id);
-      writeChannelTab("recentlyCreated", result.channel.id);
+      pagination.setPage(1);
       setSelectedId(result.channel.id);
       writeChannelTab("selected", result.channel.id);
       setInspectorOpen(false);
@@ -310,7 +306,6 @@ export function Channels() {
     mutationFn: async (overview: ChannelOverview) => {
       const next = overview.channel.status === "enabled" ? "disabled" : "enabled";
       return service.updateChannel(overview.channel.id, {
-        ...overview.channel,
         status: next,
       });
     },
@@ -658,18 +653,14 @@ export function Channels() {
         ch.name.toLowerCase().includes(term) || base.includes(term) || String(ch.id).includes(term)
       );
     });
-    // 新创建的站点优先展示；其余站点继续遵循共享置顶顺序和接口顺序。
-    const sorted = sortChannelsByPin(filtered, (overview) => String(overview.channel.id));
-    const createdIndex = sorted.findIndex(
-      (overview) => overview.channel.id === recentlyCreatedChannelId,
-    );
-    if (createdIndex <= 0) return sorted;
-    return [
-      sorted[createdIndex]!,
-      ...sorted.slice(0, createdIndex),
-      ...sorted.slice(createdIndex + 1),
-    ];
-  }, [overviews.data, query, siteById, passesFilters, sortChannelsByPin, recentlyCreatedChannelId]);
+    // 展示顺序独立于转发优先级；旧数据没有站点时间时用渠道时间，同一时间按 ID 倒序。
+    const createdAt = ({ channel }: ChannelOverview) =>
+      Date.parse(siteById.get(channel.site_id ?? 0)?.created_at ?? "") ||
+      Date.parse(channel.created_at) ||
+      0;
+    filtered.sort((a, b) => createdAt(b) - createdAt(a) || b.channel.id - a.channel.id);
+    return sortChannelsByPin(filtered, (overview) => String(overview.channel.id));
+  }, [overviews.data, query, siteById, passesFilters, sortChannelsByPin]);
 
   // The same term also searches MODELS, and that answer needs the catalog rather
   // than the loaded page: it arrives debounced and lands in its own group below
@@ -706,11 +697,6 @@ export function Channels() {
   }, [modelSearch.data, modelTerm, rows, overviews.data, passesFilters]);
 
   const pagination = useClientPagination(rows, 20, "channels");
-  const setPaginationPage = pagination.setPage;
-  // 创建后回到第一页，确保置顶的新站点立即出现在列表中。
-  useEffect(() => {
-    if (recentlyCreatedChannelId != null) setPaginationPage(1);
-  }, [recentlyCreatedChannelId, setPaginationPage]);
   const pageRows = pagination.pageItems;
   const pageAllSelected =
     pageRows.length > 0 && pageRows.every((o) => bulkSelected.has(o.channel.id));
@@ -835,7 +821,10 @@ export function Channels() {
   };
 
   const retryVerify = (channelId: number) => {
-    const name = stageMessage?.name ?? `#${channelId}`;
+    const name =
+      stageMessage?.name ??
+      overviews.data?.find((item) => item.channel.id === channelId)?.channel.name ??
+      t("common.unnamedChannel");
     runVerifyRef.current(channelId, name);
   };
 
@@ -858,7 +847,9 @@ export function Channels() {
             <div role="alert" className="inline-error">
               {bulkFailures.map((failure) => (
                 <p key={failure.item}>
-                  #{failure.item}: {formatErrorMessage(failure.error, t)}
+                  {overviews.data?.find((item) => item.channel.id === failure.item)?.channel.name ||
+                    t("common.unnamedChannel")}
+                  : {formatErrorMessage(failure.error, t)}
                 </p>
               ))}
             </div>
@@ -951,7 +942,9 @@ export function Channels() {
           {refresh.data && stageMessage?.kind !== "created_and_verified" ? (
             <ResultStrip status="success">
               {t("channels.refreshResult", {
-                id: refresh.data.channel_id,
+                name:
+                  overviews.data?.find((item) => item.channel.id === refresh.data.channel_id)
+                    ?.channel.name || t("common.unnamedChannel"),
                 models: (refresh.data.models ?? []).length,
               })}
             </ResultStrip>
@@ -959,7 +952,9 @@ export function Channels() {
           {probe.data ? (
             <ResultStrip status="success">
               {t("channels.probeResult", {
-                id: probe.data.channel_id,
+                name:
+                  overviews.data?.find((item) => item.channel.id === probe.data.channel_id)?.channel
+                    .name || t("common.unnamedChannel"),
                 models: (probe.data.models ?? []).length,
                 latency: probe.data.latency_ms,
               })}

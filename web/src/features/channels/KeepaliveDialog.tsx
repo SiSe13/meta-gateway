@@ -142,7 +142,7 @@ export function KeepaliveDialog({ onClose }: { onClose: () => void }) {
             {editing ? (
               <Dialog
                 title={t("channels.keepalive.settingsFor", {
-                  site: editing.row.site_name || `#${editing.siteId}`,
+                  site: editing.row.site_name || t("common.siteId"),
                 })}
                 onClose={() => setEditing(null)}
                 className="keepalive-site-settings-dialog"

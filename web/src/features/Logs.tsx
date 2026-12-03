@@ -136,8 +136,7 @@ function DecisionSnapshotView({ requestId, attempt }: { requestId: string; attem
               className={`${candidate.eligible ? "is-eligible" : "is-skipped"}${isPicked ? " is-picked" : ""}`}
             >
               <span className="log-decision-channel">
-                {candidate.candidate?.channel?.name ??
-                  `#${candidate.candidate?.channel?.id ?? "?"}`}
+                {candidate.candidate?.channel?.name || t("common.unnamedChannel")}
               </span>
               {candidate.score != null && candidate.score > 0 ? (
                 <code>{Math.round(candidate.score)}</code>
@@ -223,7 +222,8 @@ function LogChain({
 }) {
   const { t } = useI18n();
   const knownTokenName = log.downstream_key_id ? keyName.get(log.downstream_key_id) : undefined;
-  const tokenLabel = knownTokenName ?? (log.downstream_key_id ? `#${log.downstream_key_id}` : null);
+  const tokenLabel =
+    knownTokenName || (log.downstream_key_id ? t("logsPage.filterMissingToken") : null);
   /**
    * The ingress note names the client. The raw User-Agent is preferred over the
    * family bucket: the bucket only names clients the classifier was taught
@@ -245,14 +245,10 @@ function LogChain({
   // column existed carry only the fingerprint — say so rather than show a
   // blank hop, which would read as "no key was used".
   const keyID = log.upstream_key_id ?? 0;
-  const keyLabel = keyID ? log.upstream_key_name || `#${keyID}` : log.key_fingerprint || "—";
-  const keyNote = keyID
-    ? log.upstream_key_name
-      ? `#${keyID}`
-      : undefined
-    : log.key_fingerprint
-      ? t("logsPage.chainKeyFingerprintOnly")
-      : undefined;
+  const keyLabel = keyID
+    ? log.upstream_key_name || t("channels.apiKeyUnnamed")
+    : log.key_fingerprint || "—";
+  const keyNote = !keyID && log.key_fingerprint ? t("logsPage.chainKeyFingerprintOnly") : undefined;
   const steps: Array<{
     label: string;
     value: ReactNode;
@@ -262,9 +258,6 @@ function LogChain({
     {
       label: t("logsPage.token"),
       value: tokenLabel ?? t("logsPage.chainNoToken"),
-      // The id only rides along when the name carried it; otherwise the value
-      // IS the id and repeating it in the note reads as two facts.
-      note: knownTokenName ? `#${log.downstream_key_id}` : undefined,
       // The Keys page has no per-row detail view; its search box is the
       // only way to land on one token, so the hop links there by name.
       to: knownTokenName ? `/keys?search=${encodeURIComponent(knownTokenName)}` : undefined,
@@ -276,19 +269,12 @@ function LogChain({
     },
     {
       label: t("common.route"),
-      value: log.route_pattern || (log.route_id ? `#${log.route_id}` : "—"),
-      note: log.route_pattern
-        ? log.route_id
-          ? `#${log.route_id}`
-          : undefined
-        : log.route_id
-          ? t("logsPage.chainUnrouted")
-          : undefined,
+      value: log.route_pattern || (log.route_id ? t("common.unnamedRoute") : "—"),
       to: log.route_id ? `/models?model=${encodeURIComponent(log.route_pattern ?? "")}` : undefined,
     },
     {
       label: t("common.channel"),
-      value: channelName.get(log.channel_id) ?? `#${log.channel_id}`,
+      value: channelName.get(log.channel_id) || t("common.unnamedChannel"),
       to: `/channels?id=${log.channel_id}`,
     },
     {
@@ -345,7 +331,7 @@ function FailoverTrail({
   const { t } = useI18n();
   const summary = attempts
     .map((hop) => {
-      const label = channelName.get(hop.channel_id) ?? `#${hop.channel_id}`;
+      const label = channelName.get(hop.channel_id) || t("common.unnamedChannel");
       return hop.status >= 400 ? `${label} ${hop.status}` : label;
     })
     .join(" → ");
@@ -355,7 +341,7 @@ function FailoverTrail({
         {t("logsPage.failoverHops", { n: attempts.length })}
       </span>
       {attempts.map((hop, index) => {
-        const label = channelName.get(hop.channel_id) ?? `#${hop.channel_id}`;
+        const label = channelName.get(hop.channel_id) || t("common.unnamedChannel");
         return (
           <Fragment key={hop.log_id}>
             {index > 0 ? (
@@ -400,7 +386,7 @@ function FailoverDetail({
       </div>
       <ol className="log-failover-list">
         {attempts.map((hop, index) => {
-          const label = channelName.get(hop.channel_id) ?? `#${hop.channel_id}`;
+          const label = channelName.get(hop.channel_id) || t("common.unnamedChannel");
           const failed = hop.status >= 400;
           return (
             <li key={hop.log_id} className={failed ? "is-bad" : "is-ok"}>
@@ -497,7 +483,12 @@ function BillingEntry({ explanation }: { explanation: BillingExplanation }) {
     items.push({ label: t("logsPage.billing.snapshot"), value: t("logsPage.billing.noSnapshot") });
   } else {
     if (typeof evidence.owner === "string") {
-      items.push({ label: t("logsPage.billing.owner"), value: <code>{evidence.owner}</code> });
+      const owner = evidence.owner.startsWith("member:")
+        ? t("billing.memberScope")
+        : evidence.owner.startsWith("model:")
+          ? evidence.owner.slice("model:".length)
+          : evidence.owner;
+      items.push({ label: t("logsPage.billing.owner"), value: <code>{owner}</code> });
     }
     if (typeof evidence.revision === "number") {
       items.push({ label: t("logsPage.billing.revision"), value: String(evidence.revision) });
@@ -883,7 +874,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
       log.created_at,
       log.model,
       ...(caps.upstream
-        ? [log.route_pattern || "", channelName.get(log.channel_id) ?? `#${log.channel_id}`]
+        ? [log.route_pattern || "", channelName.get(log.channel_id) || t("common.unnamedChannel")]
         : []),
       log.status,
       log.reasoning_effort ?? "",
@@ -904,7 +895,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
               ? log
                   .attempts!.map(
                     (hop) =>
-                      `${channelName.get(hop.channel_id) ?? `#${hop.channel_id}`} ${hop.status}${
+                      `${channelName.get(hop.channel_id) || t("common.unnamedChannel")} ${hop.status}${
                         hop.error_brief ? ` (${hop.error_brief})` : ""
                       }`,
                   )
@@ -1261,14 +1252,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                                 to={`/models?model=${encodeURIComponent(log.route_pattern ?? "")}`}
                                 title={log.route_pattern || undefined}
                               >
-                                {log.route_pattern ? (
-                                  <>
-                                    <code>{log.route_pattern}</code>
-                                    <small className="mono">#{log.route_id}</small>
-                                  </>
-                                ) : (
-                                  <code>#{log.route_id}</code>
-                                )}
+                                <code>{log.route_pattern || t("common.unnamedRoute")}</code>
                               </Link>
                             ) : (
                               "—"
@@ -1281,7 +1265,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                               to={`/channels?id=${log.channel_id}`}
                               title={t("logsPage.openConnection")}
                             >
-                              {channelName.get(log.channel_id) ?? `#${log.channel_id}`}
+                              {channelName.get(log.channel_id) || t("common.unnamedChannel")}
                             </Link>
                             {/* The endpoint this attempt actually called. It differs from the
 										    client path whenever a channel endpoint override/map or a

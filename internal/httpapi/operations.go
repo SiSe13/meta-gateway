@@ -78,6 +78,20 @@ func recoverMiddleware(logger *slog.Logger) func(http.Handler) http.Handler {
 // auditRequestIDLimit caps request IDs stored in audit rows as a final storage guard.
 const auditRequestIDLimit = 128
 
+type auditFailureKey struct{}
+
+type auditFailure struct{ category string }
+
+// setDiscoveryAuditFailure 仅记录固定错误码，不把上游响应或凭据写入审计。
+func setDiscoveryAuditFailure(r *http.Request, category string) {
+	switch category {
+	case "channel_disabled", "site_unavailable", "unsupported_adapter", "credential_unavailable", "invalid_base_url":
+		if detail, ok := r.Context().Value(auditFailureKey{}).(*auditFailure); ok {
+			detail.category = category
+		}
+	}
+}
+
 func auditRequestID(value string) string {
 	if len(value) <= auditRequestIDLimit {
 		return value
@@ -95,6 +109,8 @@ func auditAdmin(logger *slog.Logger, events *store.AuditEventStore, failureLimit
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			wrapped := chimw.NewWrapResponseWriter(w, r.ProtoMajor)
+			detail := &auditFailure{}
+			r = r.WithContext(context.WithValue(r.Context(), auditFailureKey{}, detail))
 			next.ServeHTTP(wrapped, r)
 			status := wrapped.Status()
 			if status == 0 {
@@ -118,6 +134,9 @@ func auditAdmin(logger *slog.Logger, events *store.AuditEventStore, failureLimit
 			if status >= 400 {
 				outcome = "failure"
 				category = auditCategory(status)
+				if detail.category != "" {
+					category = detail.category
+				}
 			}
 			event := &store.AuditEvent{RequestID: auditRequestID(chimw.GetReqID(r.Context())), ActorKind: "admin", Action: action,
 				ResourceKind: resourceKind, ResourceID: resourceID, Outcome: outcome, StatusCode: status, Category: category}
@@ -138,6 +157,9 @@ func auditAction(method, route string, status int) string {
 	}
 	if route == "" {
 		return "admin.request"
+	}
+	if method == http.MethodPost && strings.HasSuffix(route, "/discovery/channels/{id}/refresh") {
+		return "admin.discovery.refresh"
 	}
 	verb := map[string]string{http.MethodPost: "create", http.MethodPut: "update", http.MethodPatch: "update", http.MethodDelete: "delete"}[method]
 	if verb == "" {
@@ -160,6 +182,9 @@ func auditResource(r *http.Request) (string, *int64) {
 }
 
 func auditResourceKind(route string) string {
+	if strings.HasSuffix(route, "/discovery/channels/{id}/refresh") {
+		return "channel"
+	}
 	for _, item := range []struct{ fragment, kind string }{
 		{"route-members", "route_member"}, {"downstream-keys", "downstream_key"}, {"audit-events", "audit_event"},
 		{"credentials", "credential"}, {"discovery", "discovery"}, {"checkin", "checkin"}, {"exchange", "exchange"},

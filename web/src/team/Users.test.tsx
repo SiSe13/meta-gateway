@@ -144,6 +144,7 @@ describe("user management module", () => {
     renderUsers();
     expect(await screen.findByText("Alice")).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Activity" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Token count" })).toBeInTheDocument();
     const row = screen.getByRole("row", { name: /Alice/ });
     expect(row.querySelectorAll("time")).toHaveLength(1);
     expect(row.querySelector("time")).toHaveTextContent("—");

@@ -223,6 +223,10 @@ function RedemptionDialog({ onClose }: { onClose: () => void }) {
     toastOnError: false,
   });
   const items = query.data?.items ?? [];
+  const keys = useQuery({
+    queryKey: ["keys"],
+    queryFn: ({ signal }) => service.keys(signal),
+  });
   return (
     <Dialog
       title={t("keys.redemptionTitle")}
@@ -285,7 +289,9 @@ function RedemptionDialog({ onClose }: { onClose: () => void }) {
               <span>{formatNumber(c.quota_tokens)}</span>
               {c.redeemed_by_key_id ? (
                 <span className="is-quiet">
-                  {t("keys.redemptionUsed")} · #{c.redeemed_by_key_id}
+                  {t("keys.redemptionUsed")} ·{" "}
+                  {keys.data?.find((key) => key.id === c.redeemed_by_key_id)?.name ||
+                    t("logsPage.filterMissingToken")}
                 </span>
               ) : (
                 <HeroButton

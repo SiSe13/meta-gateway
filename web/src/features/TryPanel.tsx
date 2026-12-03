@@ -64,7 +64,6 @@ export function TryPanel({
         response.channel_name != null
           ? t("try.viaChannel", {
               name: response.channel_name,
-              id: response.channel_id ?? "—",
             })
           : t("try.viaAuto");
       const origin =

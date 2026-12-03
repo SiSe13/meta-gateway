@@ -342,6 +342,52 @@ describe("Channels model sync payload", () => {
     vi.unstubAllGlobals();
   });
 
+  it("enables a disabled channel without resubmitting stale configuration", async () => {
+    const channel = {
+      id: 19,
+      name: "disabled-channel",
+      status: "disabled",
+      model_sync_mode: "",
+      base_url: "https://api.example.com",
+      models_csv: "old-model",
+      group_name: "default",
+      priority: 0,
+      weight: 100,
+      created_at: "",
+      updated_at: "",
+    };
+    const update = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input).split("?")[0];
+        if (path === "/admin/channels/19" && init?.method === "PUT") {
+          const body = JSON.parse(String(init.body));
+          update(body);
+          Object.assign(channel, body);
+          return jsonResponse(channel);
+        }
+        if (path === "/admin/channels/overview") {
+          return jsonResponse([
+            {
+              channel,
+              has_api_key: true,
+              site_usable: true,
+              credential_usable: true,
+              model_count: 0,
+              discovered_model_count: 0,
+            },
+          ]);
+        }
+        return jsonResponse([]);
+      }),
+    );
+    renderChannels();
+    fireEvent.click(await screen.findByRole("button", { name: "Enable: disabled-channel" }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ status: "enabled" }));
+    expect(await screen.findByRole("button", { name: "Disable: disabled-channel" })).toBeEnabled();
+  });
+
   // Regression: refreshChannel answers through a bare post<RefreshResult>, so a
   // `"models": null` payload (an upstream that lists nothing) reached
   // `.models.length` during render and took the whole page down to a blank
@@ -415,7 +461,7 @@ describe("Channels model sync payload", () => {
     await screen.findByText("empty-upstream");
     fireEvent.click(screen.getAllByRole("button", { name: "More actions" })[0]!);
     fireEvent.click(await screen.findByRole("menuitem", { name: "Sync models" }));
-    expect(await screen.findByText(/Connection #21: fetched 0 models/i)).toBeInTheDocument();
+    expect(await screen.findByText(/empty-upstream: fetched 0 models/i)).toBeInTheDocument();
   });
 });
 
@@ -1801,10 +1847,12 @@ describe("Channels key-pool deep-link", () => {
     expect(within(dialog).queryByText("gemini-key-only")).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "Sync models" }));
     expect(await within(dialog).findByText("gemini-key-only")).toBeInTheDocument();
+    expect(within(dialog).getByText("WorkBuddy: fetched 2 models.")).toBeVisible();
     expect(modelSyncCalls).toEqual(["/admin/discovery/channels/21/refresh"]);
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByText("WorkBuddy: fetched 2 models.")).not.toBeInTheDocument();
   });
 
   it("refreshes only the clicked balance, including zero, and keeps it after a failed retry", async () => {
@@ -1827,8 +1875,11 @@ describe("Channels key-pool deep-link", () => {
             items: [
               {
                 channel_id: 21,
-                balance_known: true,
-                balance: 13225,
+                balance_known: false,
+                api_key_quota: true,
+                unlimited_quota: true,
+                api_key_used_known: true,
+                balance: 0,
                 quota_used: 12424,
                 quota_per_unit: 100,
                 unit: { kind: "site_credit" },
@@ -1846,16 +1897,18 @@ describe("Channels key-pool deep-link", () => {
     );
     renderChannels();
     const button = await screen.findByRole("button", {
-      name: /Refresh balance for WorkBuddy.*132\.25/,
+      name: /Refresh balance for WorkBuddy.*Unlimited/,
     });
+    expect(button).toHaveTextContent("API key quota");
     expect(screen.queryByRole("button", { name: /Refresh balance for Other/ })).toBeNull();
     fireEvent.click(button);
     await waitFor(() => expect(button).toBeDisabled());
-    expect(button).toHaveTextContent("132.25");
+    expect(button).toHaveTextContent("Used 124.24");
     expect(screen.queryByRole("dialog")).toBeNull();
     finishProbe(
       jsonResponse({
         channel_id: 21,
+        api_key_quota: true,
         quota: 0,
         used_quota: 25649,
         checked_at: "2026-11-30T00:00:00Z",
@@ -1867,6 +1920,37 @@ describe("Channels key-pool deep-link", () => {
     await waitFor(() => expect(probes).toEqual(Array(2).fill("/admin/channels/21/account/probe")));
     await waitFor(() => expect(button).toBeEnabled());
     expect(within(button).getByText("0.00")).toBeInTheDocument();
+  });
+
+  it("orders sites newest first regardless of channel priority or insertion order", async () => {
+    const entries = [
+      overview(21, "New site", 1),
+      overview(22, "Old site", 2),
+      overview(23, "Middle site", 3),
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const path = String(input).split("?")[0];
+        if (path === "/admin/channels/overview")
+          return jsonResponse([entries[1], entries[2], entries[0]]);
+        if (path === "/admin/sites")
+          return jsonResponse(
+            [3, 1, 2].map((day, index) => ({
+              id: index + 1,
+              created_at: `2026-12-0${day}T00:00:00Z`,
+            })),
+          );
+        return jsonResponse([]);
+      }),
+    );
+    renderChannels();
+    await waitFor(() => {
+      const rows = document.querySelectorAll(".channels-directory tbody tr");
+      expect(rows[0]).toHaveTextContent("New site");
+      expect(rows[1]).toHaveTextContent("Middle site");
+      expect(rows[2]).toHaveTextContent("Old site");
+    });
   });
 
   // The log chain's key hop links to /channels?keys=<channel>, and that channel

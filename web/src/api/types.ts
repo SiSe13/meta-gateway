@@ -1567,6 +1567,8 @@ export interface ProbeResult {
   checked_at: string;
 }
 export interface AccountProbeResult {
+  api_key_quota?: boolean;
+  unlimited_quota?: boolean;
   channel_id: number;
   credential_id: number;
   username: string;
@@ -1586,6 +1588,9 @@ interface ModelPrice {
   quota_per_1m?: number;
 }
 export interface FinanceItem {
+  api_key_quota?: boolean;
+  unlimited_quota?: boolean;
+  api_key_used_known?: boolean;
   channel_id: number;
   account_id?: number;
   site_id?: number;

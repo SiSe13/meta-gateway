@@ -190,8 +190,14 @@ type ModelChanges struct {
 
 // A wildcard without a constant rewrite serves many models. Replacing that
 // entire binding for one removed model would redirect unrelated traffic.
-func changeMembers(q sqlExecutor) ([]ModelChangeMember, error) {
-	rows, err := q.Query(`SELECT m.id,m.route_id,r.model_pattern,m.channel_id,m.group_name,m.mapping_json,r.mapping_json FROM route_members m JOIN routes r ON r.id=m.route_id ORDER BY m.id`)
+func changeMembers(q sqlExecutor, channelID int64) ([]ModelChangeMember, error) {
+	query := `SELECT m.id,m.route_id,r.model_pattern,m.channel_id,m.group_name,m.mapping_json,r.mapping_json FROM route_members m JOIN routes r ON r.id=m.route_id`
+	var args []any
+	if channelID != 0 {
+		query += ` WHERE m.channel_id=?`
+		args = append(args, channelID)
+	}
+	rows, err := q.Query(query+` ORDER BY m.id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -255,7 +261,7 @@ func listModelChanges(q sqlExecutor) (ModelChanges, error) {
 	if err != nil {
 		return out, err
 	}
-	members, err := changeMembers(q)
+	members, err := changeMembers(q, 0)
 	if err != nil {
 		return out, err
 	}
@@ -318,7 +324,7 @@ type channelModelKey struct {
 // lookup. A block is the strongest removal evidence available: the upstream
 // itself rejected the model at request time, not just at list time.
 func runtimeBlocks(q sqlExecutor) (map[channelModelKey]string, error) {
-	rows, err := q.Query(`SELECT channel_id, model, created_at FROM channel_model_blocks`)
+	rows, err := q.Query(`SELECT channel_id, model, created_at FROM channel_model_blocks WHERE reason != ?`, discoveryMissingReason)
 	if err != nil {
 		return nil, err
 	}
@@ -370,7 +376,7 @@ func (s *DB) ResolveAdoptedModelChanges() (int64, error) {
 	if len(pending) == 0 {
 		return 0, nil
 	}
-	members, err := changeMembers(tx)
+	members, err := changeMembers(tx, 0)
 	if err != nil {
 		return 0, err
 	}
@@ -460,7 +466,7 @@ func (s *DB) AutoIgnoreHarmlessModelChanges(maxAgeDays int) (int64, error) {
 	if len(pending) == 0 {
 		return 0, nil
 	}
-	members, err := changeMembers(tx)
+	members, err := changeMembers(tx, 0)
 	if err != nil {
 		return 0, err
 	}
@@ -659,7 +665,7 @@ func previewModelChanges(q sqlExecutor, req ModelChangeRequest) (ModelChangePrev
 	if found != len(selected) {
 		return out, ErrModelChangeConflict
 	}
-	all, err := changeMembers(q)
+	all, err := changeMembers(q, 0)
 	if err != nil {
 		return out, err
 	}

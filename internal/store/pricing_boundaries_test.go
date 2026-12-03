@@ -130,6 +130,51 @@ func TestBillingRuleConcurrentCAS(t *testing.T) {
 	}
 }
 
+// 报价名称随账号更名更新，删除或异常元数据不暴露凭据和编号。
+func TestPriceQuotesResolveAccountNames(t *testing.T) {
+	db, err := store.OpenTest(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	site, err := db.Site.Create(&domain.Site{Name: "报价站点", BaseURL: "https://quote.example", Status: domain.StatusEnabled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	account, err := db.Credential.Create(&domain.Credential{SiteID: site, Kind: "access_token", Status: domain.StatusEnabled, MetaJSON: `{"name":"主账号","username":"operator","secret":"must-not-return"}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.SavePriceQuote(domain.PriceQuoteSnapshot{ScopeKey: "account:names", Model: "names", Purpose: "upstream", Source: "site_account", Unit: domain.QuoteUnit{Kind: "iso", Code: "USD"}, SiteID: site, AccountID: account})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ meta, name string }{
+		{`{"name":"主账号","username":"operator"}`, "主账号"},
+		{`{"name":"已更名"}`, "已更名"},
+		{`{"username":"operator"}`, "operator"},
+		{`invalid`, ""},
+	} {
+		if _, err := db.Exec("UPDATE credentials SET meta_json=? WHERE id=?", tc.meta, account); err != nil {
+			t.Fatal(err)
+		}
+		quotes, err := db.PriceQuotes("names")
+		if err != nil || len(quotes) != 1 {
+			t.Fatalf("quotes=%+v err=%v", quotes, err)
+		}
+		if quotes[0].AccountName != tc.name || quotes[0].SiteName != "报价站点" || quotes[0].AccountID != account {
+			t.Fatalf("quote=%+v", quotes[0])
+		}
+	}
+	if _, err := db.Exec("DELETE FROM credentials WHERE id=?", account); err != nil {
+		t.Fatal(err)
+	}
+	quotes, err := db.PriceQuotes("names")
+	if err != nil || len(quotes) != 1 || quotes[0].AccountName != "" {
+		t.Fatalf("deleted account quotes=%+v err=%v", quotes, err)
+	}
+}
+
 func TestQuoteCopyRejectsAnotherAccountAtTheSameSite(t *testing.T) {
 	db, err := store.OpenTest(t.TempDir())
 	if err != nil {

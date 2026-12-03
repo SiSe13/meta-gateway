@@ -15,7 +15,7 @@ import {
   type PriceQuote,
 } from "./pricingTypes";
 
-type CopyTarget = { scope: string; key: string; revision: number };
+type CopyTarget = { scope: string; key: string; revision: number; name?: string };
 
 /** A quote is read-only evidence until a versioned copy is explicitly submitted. */
 export function QuoteActions({
@@ -124,7 +124,7 @@ export function QuoteActions({
           <strong>{publisher}</strong>
           {quote.account_id ? (
             <span className="quote-entry-account">
-              {t("billing.account", { id: quote.account_id })}
+              {t("billing.account", { name: quote.account_name || t("common.unnamedAccount") })}
             </span>
           ) : null}
           <span className="quote-entry-kind">
@@ -269,7 +269,9 @@ export function QuoteActions({
           <p>{t("billing.copyHint")}</p>
           <p className="field-hint">
             {t("billing.scope", {
-              scope: copyTarget.scope === "member" ? `#${copyTarget.key}` : copyTarget.key,
+              scope:
+                copyTarget.name ||
+                (copyTarget.scope === "member" ? t("common.unnamedChannel") : copyTarget.key),
               revision: copyTarget.revision,
             })}
           </p>

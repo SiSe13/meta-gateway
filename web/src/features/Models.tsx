@@ -9,7 +9,6 @@ import {
   Plus,
   SlidersHorizontal,
   Sparkles,
-  X,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FocusEvent } from "react";
@@ -25,7 +24,7 @@ import type {
 } from "../api/types";
 import { ActionMenu } from "../components/ActionMenu";
 import { TelemetryStrip } from "../components/TelemetryStrip";
-import { Button, ConfirmDialog, Dialog, Empty, IconButton, Page, Panel } from "../components/ui";
+import { Button, ConfirmDialog, Dialog, Empty, Page, Panel } from "../components/ui";
 import { useAdminMutation } from "../hooks/useAdminMutation";
 import { useToast } from "../toast";
 import { useClientPagination } from "../hooks/useClientPagination";
@@ -47,22 +46,6 @@ import { MemberDialog } from "./models/MemberDialog";
 import { ModelToolDialogs, useModelTools } from "./models/ModelTools";
 import { ModelChangesPanel } from "./models/ModelChangesPanel";
 import { RouteDetailPanel } from "./models/RouteDetailPanel";
-
-function readMissingDismissed() {
-  try {
-    return sessionStorage.getItem("models.missingDismissed") === "1";
-  } catch {
-    return false;
-  }
-}
-
-function storeMissingDismissed() {
-  try {
-    sessionStorage.setItem("models.missingDismissed", "1");
-  } catch {
-    // Storage may be disabled; dismiss for this render only.
-  }
-}
 
 // Tab-scoped persistence for the models workspace, namespaced and shared: see
 // lib/tabState.ts. The wrappers keep every call site in this file unchanged.
@@ -138,7 +121,7 @@ function ModelsWorkspace({
   const navigate = useNavigate();
   const [params, setSearchParams] = useSearchParams();
 
-  // Everything this page reads (the eight queries and the three derived lookups)
+  // Everything this page reads (the queries and derived lookups)
   // is owned by models/useModelsBoard — including the refetch intervals, which are
   // a policy rather than an accident of where the query happened to be written.
   const board = useModelsBoard({ service });
@@ -147,7 +130,6 @@ function ModelsWorkspace({
     channels,
     sticky,
     runtimeSettings,
-    missing,
     virtualModels,
     metaByModel,
     pluginPageOf,
@@ -220,7 +202,6 @@ function ModelsWorkspace({
     copyDefault?: boolean;
   } | null>(null);
   const [removeGroup, setRemoveGroup] = useState<string | null>(null);
-  const [missingDismissed, setMissingDismissed] = useState(readMissingDismissed);
   const [contextMenu, setContextMenu] = useState<{
     routeId: number;
     top: number;
@@ -760,6 +741,13 @@ function ModelsWorkspace({
             onSelect: () => setUnifyHistoryOpen(true),
           },
           {
+            key: "uncovered-models",
+            label: t("modelsPage.uncovered.title"),
+            description: t("modelsPage.uncovered.menuHint"),
+            icon: <Info size={14} />,
+            onSelect: () => tools.setUncoveredOpen(true),
+          },
+          {
             key: "upstream-changes",
             label: t("modelChanges.title"),
             description: t("modelsPage.tools.changesHint"),
@@ -869,7 +857,7 @@ function ModelsWorkspace({
                       <td className="mono">{entry.key}</td>
                       <td>
                         {(channels.data ?? []).find((channel) => channel.id === entry.channel_id)
-                          ?.name ?? `#${entry.channel_id}`}
+                          ?.name || t("common.unnamedChannel")}
                       </td>
                       <td className="muted">{new Date(entry.expires_at).toLocaleString()}</td>
                     </tr>
@@ -881,38 +869,6 @@ function ModelsWorkspace({
             <Empty>{t("sticky.empty")}</Empty>
           )}
         </Panel>
-      ) : null}
-
-      {missing.data?.items?.length && !missingDismissed ? (
-        <div className="missing-models-banner">
-          <Info size={13} />
-          <span>
-            {t("modelsPage.missingModels", {
-              count: missing.data.items.length,
-            })}
-          </span>
-          <Button
-            variant="quiet"
-            className="missing-models-focus"
-            onClick={() => {
-              const first = missing.data!.items[0];
-              if (first) setQuery(first.model);
-            }}
-          >
-            {t("modelsPage.missingModelsFocus")}
-          </Button>
-          <IconButton
-            label={t("common.dismiss")}
-            className="missing-models-close"
-            title={t("common.dismiss")}
-            onClick={() => {
-              storeMissingDismissed();
-              setMissingDismissed(true);
-            }}
-          >
-            <X size={12} />
-          </IconButton>
-        </div>
       ) : null}
 
       {/* The upstream-change summary sits above the workspace: it is a notice
@@ -1060,6 +1016,7 @@ function ModelsWorkspace({
 
       <ModelToolDialogs
         tools={tools}
+        channels={channels.data ?? []}
         autoMatchRoute={autoMatchRoute}
         setAutoMatchRoute={setAutoMatchRoute}
         selectedRoute={selectedRoute}
@@ -1130,7 +1087,11 @@ function ModelsWorkspace({
       {removeMember ? (
         <ConfirmDialog
           title={t("routing.deleteMember")}
-          message={t("routing.deleteMemberMsg", { id: removeMember.id })}
+          message={t("routing.deleteMemberMsg", {
+            name:
+              channels.data?.find((channel) => channel.id === removeMember.channel_id)?.name ||
+              t("common.unnamedChannel"),
+          })}
           pending={delMember.isPending}
           error={delMember.error}
           onClose={() => setRemoveMember(null)}

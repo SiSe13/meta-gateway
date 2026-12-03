@@ -240,7 +240,7 @@ describe("scheduled check-in panel", () => {
     ]);
     expect(await screen.findByRole("cell", { name: "示例站点" })).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: "手动" })).toBeInTheDocument();
-    expect(screen.getByRole("cell", { name: "3.5" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "3.50" })).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "凭证 ID" })).not.toBeInTheDocument();
     expect(screen.queryByRole("cell", { name: "9" })).not.toBeInTheDocument();
     expect(screen.queryByText(/#7|example\.com|凭证 #9/)).not.toBeInTheDocument();
@@ -269,9 +269,15 @@ describe("scheduled check-in panel", () => {
       { ...base, id: 3 },
       { ...base, id: 4, site_id: 8, reward_kind: "quota", reward: "2500000" },
       { ...base, id: 5, site_id: 9, reward_kind: "quota" },
+      { ...base, id: 6, reward_kind: "quota", reward: "4315812" },
+      { ...base, id: 7, site_id: 8, reward_kind: "quota", reward: "732673" },
+      { ...base, id: 8, reward_kind: "reward", reward: "积分券" },
     ]);
     expect(await screen.findByText("5 余额")).toBeInTheDocument();
     expect(screen.getAllByText("2500000")).toHaveLength(2);
     expect(screen.getAllByText("约 5 余额")).toHaveLength(2);
+    expect(screen.getByText("8.63 余额")).toBeVisible();
+    expect(screen.getByText("约 1.47 余额")).toBeVisible();
+    expect(screen.getByText("积分券")).toBeVisible();
   });
 });

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Plus, ShieldCheck } from "lucide-react";
 import { Button as HeroButton, Input as HeroInput } from "@heroui/react";
 import { api } from "../../api/client";
-import type { PromptGuardRule } from "../../api/types";
+import type { Channel, PromptGuardRule } from "../../api/types";
 import { useAdminMutation } from "../../hooks/useAdminMutation";
 import { useI18n } from "../../i18n";
 import { useSession } from "../../session";
@@ -27,6 +27,10 @@ function PromptGuardPanel() {
   const query = useQuery({
     queryKey: ["prompt-guards"],
     queryFn: ({ signal }) => service.promptGuards(signal),
+  });
+  const channels = useQuery({
+    queryKey: ["channels"],
+    queryFn: ({ signal }) => service.channels(signal),
   });
   const [draft, setDraft] = useState<Partial<PromptGuardRule> | null>(null);
   // Irreversible, and it was firing straight from the click while every other
@@ -92,7 +96,18 @@ function PromptGuardPanel() {
               <span className="error-rule-name">{rule.name}</span>
               <code className="error-rule-cond">{rule.pattern}</code>
               {rule.action === "exclude" ? (
-                <code className="error-rule-cond">{rule.exclude_channels}</code>
+                <span className="error-rule-cond">
+                  {(rule.exclude_channels || "")
+                    .split(",")
+                    .map((id) => id.trim())
+                    .filter(Boolean)
+                    .map(
+                      (id) =>
+                        channels.data?.find((channel) => String(channel.id) === id)?.name ||
+                        t("common.unnamedChannel"),
+                    )
+                    .join("、")}
+                </span>
               ) : null}
               {!rule.enabled ? (
                 <span className="error-rule-off">{t("common.disabled")}</span>
@@ -118,6 +133,9 @@ function PromptGuardPanel() {
       )}
       {draft ? (
         <PromptGuardEditor
+          channels={channels.data ?? []}
+          channelsPending={channels.isPending}
+          channelsError={channels.error}
           value={draft}
           pending={save.isPending}
           error={save.error instanceof Error ? save.error : null}
@@ -148,12 +166,18 @@ function PromptGuardPanel() {
 }
 
 function PromptGuardEditor({
+  channels,
+  channelsPending,
+  channelsError,
   value,
   pending,
   error,
   onClose,
   onSave,
 }: {
+  channels: Channel[];
+  channelsPending: boolean;
+  channelsError: Error | null;
   value: Partial<PromptGuardRule>;
   pending: boolean;
   error?: Error | null;
@@ -163,6 +187,20 @@ function PromptGuardEditor({
   const { t } = useI18n();
   const [form, setForm] = useState<Partial<PromptGuardRule>>(value);
   const patch = (p: Partial<PromptGuardRule>) => setForm((current) => ({ ...current, ...p }));
+  const selectedChannels = (form.exclude_channels || "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+  // 保留历史配置中的失效关联，只有操作员取消选择后才移除。
+  const channelOptions = [
+    ...channels.map((channel) => ({
+      id: String(channel.id),
+      name: channel.name || t("common.unnamedChannel"),
+    })),
+    ...selectedChannels
+      .filter((id) => !channels.some((channel) => String(channel.id) === id))
+      .map((id) => ({ id, name: t("common.unnamedChannel") })),
+  ];
   return (
     <RuleEditorDialog
       title={form.id ? t("ops.guard.edit") : t("ops.guard.add")}
@@ -206,14 +244,34 @@ function PromptGuardEditor({
         </Field>
       ) : null}
       {form.action === "exclude" ? (
-        <Field label={t("ops.guard.excludeChannels")}>
-          <HeroInput
-            value={form.exclude_channels ?? ""}
-            placeholder="5, 12"
-            onChange={(e) => patch({ exclude_channels: e.target.value })}
-            disabled={pending}
-          />
-        </Field>
+        <div className="field" role="group" aria-label={t("ops.guard.excludeChannels")}>
+          <span className="field-label">{t("ops.guard.excludeChannels")}</span>
+          {channelsPending ? (
+            <Loading />
+          ) : channelsError ? (
+            <ErrorState error={channelsError} />
+          ) : null}
+          <div className="check-list">
+            {channelOptions.map((channel) => (
+              <label className="check" key={channel.id}>
+                <CheckboxControl
+                  aria-label={channel.name}
+                  checked={selectedChannels.includes(channel.id)}
+                  disabled={pending || channelsPending || Boolean(channelsError)}
+                  onChange={(event) =>
+                    patch({
+                      exclude_channels: (event.target.checked
+                        ? [...selectedChannels, channel.id]
+                        : selectedChannels.filter((id) => id !== channel.id)
+                      ).join(","),
+                    })
+                  }
+                />
+                <span>{channel.name}</span>
+              </label>
+            ))}
+          </div>
+        </div>
       ) : null}
       <label className="check">
         <CheckboxControl

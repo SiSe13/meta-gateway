@@ -125,7 +125,7 @@ export function SiteNewsPanel() {
             return (
               <li key={item.id} className={`site-news-item${fresh ? " is-new" : ""}`}>
                 <div className="site-news-head">
-                  <span className="site-news-site">{item.site_name || `#${item.site_id}`}</span>
+                  <span className="site-news-site">{item.site_name || t("common.siteId")}</span>
                   {fresh ? (
                     <span className="site-news-badge">{t("dashboard.siteNews.new")}</span>
                   ) : null}

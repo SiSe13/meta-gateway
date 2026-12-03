@@ -67,7 +67,7 @@ func (h *DiscoveryHandler) previewModels(w http.ResponseWriter, r *http.Request)
 	defer cancel()
 	result, err := h.service.PreviewModels(ctx, req.BaseURL, req.TypeHint, req.Secret)
 	if err != nil {
-		writeDiscoveryError(w, err)
+		writeDiscoveryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -113,7 +113,7 @@ func (h *DiscoveryHandler) probeChannel(w http.ResponseWriter, r *http.Request) 
 	}
 	result, err := h.service.Probe(r.Context(), id)
 	if err != nil {
-		writeDiscoveryError(w, err)
+		writeDiscoveryError(w, r, err)
 		return
 	}
 	h.modelsCache.Invalidate()
@@ -127,7 +127,7 @@ func (h *DiscoveryHandler) refreshChannel(w http.ResponseWriter, r *http.Request
 	}
 	result, err := h.service.Refresh(r.Context(), id)
 	if err != nil {
-		writeDiscoveryError(w, err)
+		writeDiscoveryError(w, r, err)
 		return
 	}
 	h.modelsCache.Invalidate()
@@ -160,7 +160,7 @@ func (h *DiscoveryHandler) testChannelKeys(w http.ResponseWriter, r *http.Reques
 	defer cancel()
 	results, err := h.service.TestKeys(ctx, id, request.CredentialIDs)
 	if err != nil {
-		writeDiscoveryError(w, err)
+		writeDiscoveryError(w, r, err)
 		return
 	}
 	okCount := 0
@@ -180,7 +180,7 @@ func (h *DiscoveryHandler) testChannelKeys(w http.ResponseWriter, r *http.Reques
 func (h *DiscoveryHandler) refreshAll(w http.ResponseWriter, r *http.Request) {
 	result, err := h.service.RefreshAll(r.Context())
 	if err != nil {
-		writeDiscoveryError(w, err)
+		writeDiscoveryError(w, r, err)
 		return
 	}
 	h.modelsCache.Invalidate()
@@ -210,12 +210,13 @@ func (h *DiscoveryHandler) listModels(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, models)
 }
 
-func writeDiscoveryError(w http.ResponseWriter, err error) {
+func writeDiscoveryError(w http.ResponseWriter, r *http.Request, err error) {
 	var discoveryErr *discovery.Error
 	if !errors.As(err, &discoveryErr) {
 		writeError(w, http.StatusInternalServerError, "discovery failed")
 		return
 	}
+	setDiscoveryAuditFailure(r, discoveryErr.Category)
 	switch discoveryErr.Kind {
 	case discovery.ErrorNotFound:
 		writeError(w, http.StatusNotFound, discoveryErr.Category)

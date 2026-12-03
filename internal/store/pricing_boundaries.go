@@ -183,7 +183,7 @@ func (db *DB) PriceQuotes(model string) ([]domain.PriceQuoteSnapshot, error) {
 	// the numbers are the snapshot, the name is a label that may be corrected.
 	// `purpose=reference` rows have no site (the model catalog publishes them),
 	// so the join is a LEFT one and the name stays empty for those.
-	rows, err := db.Query("SELECT q.id,q.payload,COALESCE(s.name,'') FROM price_quotes q LEFT JOIN sites s ON s.id=q.site_id WHERE (?='' OR q.model=?) AND q.id=(SELECT MAX(p.id) FROM price_quotes p WHERE p.scope_key=q.scope_key) ORDER BY q.id DESC LIMIT 500", model, model)
+	rows, err := db.Query("SELECT q.id,q.payload,COALESCE(s.name,''),COALESCE(c.meta_json,'') FROM price_quotes q LEFT JOIN sites s ON s.id=q.site_id LEFT JOIN credentials c ON c.id=q.account_id AND c.site_id=q.site_id WHERE (?='' OR q.model=?) AND q.id=(SELECT MAX(p.id) FROM price_quotes p WHERE p.scope_key=q.scope_key) ORDER BY q.id DESC LIMIT 500", model, model)
 	if err != nil {
 		return nil, err
 	}
@@ -191,8 +191,8 @@ func (db *DB) PriceQuotes(model string) ([]domain.PriceQuoteSnapshot, error) {
 	out := []domain.PriceQuoteSnapshot{}
 	for rows.Next() {
 		var id int64
-		var raw, siteName string
-		if err = rows.Scan(&id, &raw, &siteName); err != nil {
+		var raw, siteName, accountMeta string
+		if err = rows.Scan(&id, &raw, &siteName, &accountMeta); err != nil {
 			return nil, err
 		}
 		var q domain.PriceQuoteSnapshot
@@ -201,6 +201,18 @@ func (db *DB) PriceQuotes(model string) ([]domain.PriceQuoteSnapshot, error) {
 		}
 		q.ID = id
 		q.SiteName = siteName
+		// 只投影展示字段，畸形或已删除的凭据不回退到账号编号。
+		var meta struct {
+			Name     string `json:"name"`
+			Username string `json:"username"`
+		}
+		q.AccountName = ""
+		if json.Unmarshal([]byte(accountMeta), &meta) == nil {
+			q.AccountName = strings.TrimSpace(meta.Name)
+			if q.AccountName == "" {
+				q.AccountName = strings.TrimSpace(meta.Username)
+			}
+		}
 		out = append(out, q)
 	}
 	return out, rows.Err()

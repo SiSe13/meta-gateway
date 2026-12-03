@@ -163,7 +163,7 @@ const zh = {
   allModels: "允许调用所有模型",
   modelList: "可调用模型",
   modelChannelCount: "{count} 个渠道",
-  maxKeys: "每人最多 Key 数",
+  maxKeys: "每人最多令牌数",
   rpm: "每人每分钟请求数",
   routing: "允许个人路由",
   candidates: "可用渠道",
@@ -418,7 +418,7 @@ const zh = {
   totalSpend: "总消耗额度",
   apiRequests: "API 请求",
   totalRequestCount: "总请求数",
-  creditHint: "额度由站长分配或兑换码充入；与每个 Key 自身的配额是两重限制，先到者生效。",
+  creditHint: "额度由站长分配或兑换码充入；与每个令牌自身的配额是两重限制，先到者生效。",
   creditRemaining: "剩余",
   creditUsed: "已用",
   creditTotal: "总额",
@@ -479,7 +479,7 @@ const zh = {
   overviewHint:
     "这里是多用户能力的开关。开启后，控制台会多出成员、权限与计价板块，成员统一从 /console 登录。",
   moduleMap:
-    "授权分组可叠加定义成员可调用的模型与渠道；Key 数、请求频率和个人功能由账户单独设置；额度决定能用多少；兑换码用于开户与充值。",
+    "授权分组可叠加定义成员可调用的模型与渠道；令牌数、请求频率和个人功能由账户单独设置；额度决定能用多少；兑换码用于开户与充值。",
   pricingIntro:
     "计价顺序：成员规则 → 模型默认规则，整层替换，再乘模型倍率。新规则区分继承、免费与未知缓存价；参考报价不会自动改价。",
   billingRatios: "计费倍率",
@@ -690,7 +690,7 @@ const en: Record<keyof typeof zh, string> = {
   allModels: "Allow every model",
   modelList: "Callable models",
   modelChannelCount: "{count} channels",
-  maxKeys: "Maximum keys per user",
+  maxKeys: "Maximum tokens per user",
   rpm: "Requests per minute per user",
   routing: "Allow personal routing",
   candidates: "Available channels",
@@ -1031,7 +1031,7 @@ const en: Record<keyof typeof zh, string> = {
   overviewHint:
     "The switch for multi-user mode. Once it is on, the console gains boards for members, access and pricing, and members sign in through the same /console page.",
   moduleMap:
-    "Authorization groups combine model and channel access; key limits, request rates and personal features are set per account. Credit controls how much they can use; codes open accounts and top them up.",
+    "Authorization groups combine model and channel access; token limits, request rates and personal features are set per account. Credit controls how much they can use; codes open accounts and top them up.",
   pricingIntro:
     "Member rules override model defaults as a whole, then apply the model multiplier. New rules distinguish inherit, free and unknown cache prices; reference quotes never change billing automatically.",
   billingRatios: "Billing multiplier",
@@ -1131,7 +1131,7 @@ export const teamError = (error: unknown, locale: string) => {
       "Invitation or recovery link is invalid or expired",
     ],
     csrf_failed: ["安全校验失败，请刷新页面后重试", "Security check failed. Reload and try again"],
-    key_limit: ["已达到该账户的 Key 数量上限", "Account key limit reached"],
+    key_limit: ["已达到该账户的令牌数量上限", "Token limit reached for this account"],
     invalid_members: ["存在未授权或无效的路由成员", "Unauthorized or invalid route members"],
     plan_in_use: [
       "方案正在使用或不存在，请先解除 Key 绑定",

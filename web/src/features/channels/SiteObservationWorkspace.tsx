@@ -154,7 +154,7 @@ export function SiteObservationWorkspace({
       const run = runs[0]!;
       const name =
         (observations.data?.sites ?? []).find((site) => site.site_id === run.site_id)?.site_name ??
-        `#${run.site_id}`;
+        t("common.siteId");
       if (run.status === "failed")
         return t("observation.collectSiteFailed", {
           name,

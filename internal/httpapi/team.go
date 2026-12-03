@@ -230,7 +230,8 @@ func teamJSON(w http.ResponseWriter, status int, value any) {
 
 const teamUserSelect = `SELECT u.id,u.username,u.name,u.role,u.status,u.policy_id,u.created_at,u.session_version,u.password_hash,
 	u.quota_total_tokens,u.quota_used_tokens,u.quota_total_cost,u.quota_used_cost,
-	(SELECT count(*) FROM downstream_keys k WHERE k.user_id=u.id AND k.team_deleted_at=''),
+	(SELECT count(*) FROM downstream_keys k WHERE k.team_deleted_at='' AND
+		(k.user_id=u.id OR (u.role='owner' AND COALESCE(k.user_id,0)=0))),
 	u.max_keys,u.rpm,u.allow_routing,u.allow_request_preferences,
 	u.max_concurrent,
 	COALESCE((SELECT json_group_array(policy_id) FROM (

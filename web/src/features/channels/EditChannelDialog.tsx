@@ -462,7 +462,7 @@ export function EditChannelDialog({
                     >
                       <div className="credential-key-main">
                         <strong>{label}</strong>
-                        <small>{`#${item.id}`}</small>
+                        <small>{formatGroupName(meta.group, t)}</small>
                       </div>
                       <span
                         className={`credential-key-summary-check${item.status === "enabled" ? " is-checked" : ""}`}

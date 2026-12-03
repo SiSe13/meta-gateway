@@ -373,7 +373,7 @@ export function ChannelKeysDialog({
                     <div className="credential-key-main">
                       <strong>{label}</strong>
                       <small>
-                        {`${groupLabel} · #${item.id}`}
+                        {groupLabel}
                         {!item.has_secret ? ` · ${t("channels.apiKeyNoSecret")}` : ""}
                         {item.model_count != null && item.model_count >= 0
                           ? ` · ${t("channels.apiKeyModelCount", {

@@ -436,6 +436,48 @@ func userByID(t *testing.T, e *teamTestEnv, id int64) *TeamUser {
 	return nil
 }
 
+func TestOwnerKeyCountIncludesUnassignedGatewayKeys(t *testing.T) {
+	e := newTeamTestEnv(t)
+	e.enable()
+	member := e.member("key-count-member", "member")
+	var ownerID int64
+	if err := e.db.QueryRow(`SELECT id FROM team_users WHERE role='owner'`).Scan(&ownerID); err != nil {
+		t.Fatal(err)
+	}
+
+	raw := e.admin("POST", "/admin/downstream-keys", map[string]any{"name": "operator-token"}, http.StatusCreated)
+	var created struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &created); err != nil {
+		t.Fatal(err)
+	}
+
+	owner := userByID(t, e, ownerID)
+	if owner == nil || owner.KeyCount != 1 {
+		t.Fatalf("owner key count = %v, want 1 for the unassigned gateway token", owner)
+	}
+	listedMember := userByID(t, e, member.userID)
+	if listedMember == nil || listedMember.KeyCount != 0 {
+		t.Fatalf("member key count = %v, want 0", listedMember)
+	}
+
+	var userID int64
+	if err := e.db.QueryRow(`SELECT COALESCE(user_id,0) FROM downstream_keys WHERE id=?`, created.ID).Scan(&userID); err != nil {
+		t.Fatal(err)
+	}
+	if userID != 0 {
+		t.Fatalf("unassigned gateway token user_id = %d, want it to remain unassigned", userID)
+	}
+
+	member.request("POST", "/me/keys", teamKeyInput{Name: "member-token"}, http.StatusCreated)
+	owner = userByID(t, e, ownerID)
+	listedMember = userByID(t, e, member.userID)
+	if owner == nil || owner.KeyCount != 1 || listedMember == nil || listedMember.KeyCount != 1 {
+		t.Fatalf("key counts after member key creation: owner=%v member=%v, want 1 each", owner, listedMember)
+	}
+}
+
 // 用户列表应显示成功登录时间与该账户最近一条模型用量记录的时间。
 func TestTeamUserListIncludesLoginAndModelCallTimes(t *testing.T) {
 	e := newTeamTestEnv(t)

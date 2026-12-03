@@ -19,8 +19,9 @@ function mount(
   children: ReactNode,
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   initialEntries = ["/"],
+  locale = "en",
 ) {
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("meta-gateway.locale", locale);
   localStorage.setItem("meta-gateway.admin-token", "test-token");
   render(
     <QueryClientProvider client={client}>
@@ -162,6 +163,31 @@ it("keeps the error rule draft until a named rule is saved and read back", async
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(await screen.findByText("Limit response")).toBeInTheDocument();
   expect(rules).toMatchObject([{ name: "Limit response", keyword: "rate limit" }]);
+});
+
+it("shows the same Chinese failover action in the rule list and editor", async () => {
+  const server = runtimeServer(() => payload());
+  const rule: ErrorPassRule = {
+    id: 1,
+    name: "服务器挂了",
+    status_code: 503,
+    keyword: "Service temporarily unavailable",
+    model_glob: "",
+    channel_id: 0,
+    action: "failover",
+    rewrite_to: 0,
+    enabled: true,
+  };
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input) === "/admin/error-rules"
+      ? Response.json({ items: [rule] })
+      : server.fetcher(input, init),
+  );
+  mount(<RuntimeSettingsPanel />, undefined, ["/settings?tab=runtime&section=errorRules"], "zh-CN");
+  expect(await screen.findByText("匹配后故障转移")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "编辑规则" }));
+  expect(dialog.getByText("匹配后故障转移")).toBeVisible();
 });
 
 // The shell sidebar owns settings navigation; a section query restores the

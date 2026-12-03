@@ -481,9 +481,7 @@ function PluginRow({
       <div className="plugin-row-body">
         <div className="plugin-row-title">
           <strong>{row.name}</strong>
-          <small className="mono">
-            {row.id} · {row.version}
-          </small>
+          <small className="mono">{row.version}</small>
         </div>
         <p>{description}</p>
       </div>
@@ -841,10 +839,7 @@ function MarketCard({
         )}
         <div className="flex-spacer">
           <strong>{plugin.name}</strong>
-          <small className="mono">
-            {plugin.id}
-            {plugin.version ? ` · v${plugin.version}` : ""}
-          </small>
+          {plugin.version ? <small className="mono">v{plugin.version}</small> : null}
         </div>
         {installed ? <StatusBadge value={installed.enabled ? "enabled" : "disabled"} /> : null}
       </div>
@@ -911,9 +906,7 @@ function ModuleCard({
         </div>
         <div className="flex-spacer">
           <strong>{row.name}</strong>
-          <small className="mono">
-            {row.id} · {row.version}
-          </small>
+          <small className="mono">{row.version}</small>
         </div>
         <StatusBadge value={badge} />
       </div>

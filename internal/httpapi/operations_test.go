@@ -1,12 +1,41 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	chimw "github.com/go-chi/chi/v5/middleware"
+	"github.com/lan/meta-gateway/internal/discovery"
 )
+
+func TestDiscoveryAuditNamesChannelAndRedactsUnknownErrors(t *testing.T) {
+	route := "/admin/discovery/channels/{id}/refresh"
+	if action := auditAction(http.MethodPost, route, 422); action != "admin.discovery.refresh" {
+		t.Fatalf("action=%q", action)
+	}
+	if kind := auditResourceKind(route); kind != "channel" {
+		t.Fatalf("resource kind=%q", kind)
+	}
+	for _, category := range []string{"channel_disabled", "site_unavailable", "credential_unavailable", "unsupported_adapter", "invalid_base_url", "secret-sensitive-value"} {
+		detail := &auditFailure{}
+		r := httptest.NewRequest(http.MethodPost, "/admin/discovery/channels/19/refresh", nil)
+		r = r.WithContext(context.WithValue(r.Context(), auditFailureKey{}, detail))
+		w := httptest.NewRecorder()
+		writeDiscoveryError(w, r, &discovery.Error{Kind: discovery.ErrorUnavailable, Category: category})
+		if w.Code != 422 {
+			t.Fatalf("status=%d", w.Code)
+		}
+		if category == "secret-sensitive-value" {
+			if detail.category != "" {
+				t.Fatal("unrecognized category leaked into audit")
+			}
+		} else if detail.category != category {
+			t.Fatalf("category=%q, want %q", detail.category, category)
+		}
+	}
+}
 
 // 测试内部请求 ID 不受客户端重复值影响。
 func TestInternalRequestIDIgnoresClientValue(t *testing.T) {

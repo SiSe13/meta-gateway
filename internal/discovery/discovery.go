@@ -368,13 +368,14 @@ func (s *Service) Refresh(ctx context.Context, channelID int64) (*RefreshResult,
 		return nil, err
 	}
 	reconciled, err := s.db.DiscoveredModel.Reconcile(ctx, store.ReconcileInput{
-		ChannelID:        probe.ChannelID,
-		Models:           probe.Models,
-		CredentialModels: probe.CredentialModels,
-		PartialDiscovery: probe.KeysAttempted > 1 && probe.KeysListed < probe.KeysAttempted,
-		Source:           probe.Adapter,
-		LatencyMs:        probe.LatencyMs,
-		CheckedAt:        probe.CheckedAt,
+		ChannelID:          probe.ChannelID,
+		Models:             probe.Models,
+		CredentialModels:   probe.CredentialModels,
+		PartialDiscovery:   probe.KeysAttempted > 1 && probe.KeysListed < probe.KeysAttempted,
+		PruneMissingModels: true,
+		Source:             probe.Adapter,
+		LatencyMs:          probe.LatencyMs,
+		CheckedAt:          probe.CheckedAt,
 	})
 	if err != nil {
 		return nil, internalError("persistence_failure")
@@ -393,6 +394,7 @@ func (s *Service) Refresh(ctx context.Context, channelID int64) (*RefreshResult,
 		LatencyMs: probe.LatencyMs, CheckedAt: probe.CheckedAt,
 		CreatedRoutes: reconciled.CreatedRoutes, CreatedMembers: reconciled.CreatedMembers,
 		DeletedMembers: reconciled.DeletedMembers,
+		DeletedRoutes:  reconciled.DeletedRoutes,
 	}, nil
 }
 

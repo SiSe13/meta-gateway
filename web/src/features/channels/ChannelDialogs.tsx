@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import type { Channel, ChannelOverview, Credential, RefreshResult, Site } from "../../api/types";
+import type { Channel, ChannelOverview, Credential, Site } from "../../api/types";
 import { ConfirmDialog, Dialog } from "../../components/ui";
 import { AddChannelDialog } from "./AddChannelDialog";
 import { CreateKeyDialog } from "./CreateKeyDialog";
@@ -315,20 +315,8 @@ function ChannelAuxDialogs({
           <ChannelModelsPanel
             key={modelsChannel.id}
             channelId={modelsChannel.id}
-            dialogSync={{
-              pending: mutations.refresh.isPending,
-              run: () =>
-                mutations.refresh.mutate(modelsChannel.id, {
-                  onSuccess: (result: RefreshResult) =>
-                    toast.push({
-                      tone: "success",
-                      message: t("channels.refreshResult", {
-                        id: result.channel_id,
-                        models: (result.models ?? []).length,
-                      }),
-                    }),
-                }),
-            }}
+            channelName={modelsChannel.name}
+            inDialog
           />
         </Dialog>
       ) : null}

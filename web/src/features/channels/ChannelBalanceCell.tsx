@@ -42,7 +42,13 @@ export function ChannelBalanceCell({
       ? probe.data
       : undefined;
   const balance = live ? live.quota : snapshot?.balance_known ? snapshot.balance : undefined;
-  const used = live ? live.used_quota : (snapshot?.quota_used ?? 0);
+  const reading = live ?? snapshot;
+  const unlimited = reading?.unlimited_quota === true;
+  const used = live
+    ? live.used_quota
+    : snapshot?.api_key_quota && !snapshot.api_key_used_known
+      ? undefined
+      : (snapshot?.quota_used ?? 0);
   const formatAmount = (value: number) => {
     const amount =
       snapshot && snapshot.quota_per_unit > 0 ? value / snapshot.quota_per_unit : value;
@@ -58,7 +64,7 @@ export function ChannelBalanceCell({
     const result = await probe.refetch({ cancelRefetch: false });
     if (result.isError) {
       toast.pushError(result.error);
-    } else if (result.data?.quota == null) {
+    } else if (result.data?.quota == null && !result.data?.unlimited_quota) {
       toast.push({
         tone: "info",
         message: t("channels.balanceNotReported", { name: channel.name }),
@@ -73,7 +79,11 @@ export function ChannelBalanceCell({
   const value = (
     <span className="channel-finance-values">
       <strong className="channel-finance-amount">
-        {balance == null ? t("channels.balanceUnavailable") : formatAmount(balance)}
+        {unlimited
+          ? t("channels.keyQuotaUnlimited")
+          : balance == null
+            ? t("channels.balanceUnavailable")
+            : formatAmount(balance)}
         {canRefresh && (
           <RefreshCw
             size={12}
@@ -82,8 +92,9 @@ export function ChannelBalanceCell({
           />
         )}
       </strong>
-      {balance != null && (
+      {(balance != null || unlimited) && (
         <span className="channel-finance-used">
+          {reading?.api_key_quota && <>{t("channels.keyQuota")} · </>}
           <span>{t("channels.used")}</span> {used == null ? "—" : formatAmount(used)}
         </span>
       )}
@@ -91,7 +102,7 @@ export function ChannelBalanceCell({
   );
 
   if (!canRefresh) {
-    return balance != null ? (
+    return balance != null || unlimited ? (
       value
     ) : (
       <span className="channel-finance-unavailable">

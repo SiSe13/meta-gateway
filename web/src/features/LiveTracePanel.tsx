@@ -157,7 +157,7 @@ function LiveTraceRow({
   const target =
     frame.target_channel != null
       ? Number.isFinite(Number(frame.target_channel))
-        ? (channel ?? `#${frame.target_channel}`)
+        ? channel || t("common.unnamedChannel")
         : "—"
       : "—";
   const chain = frame.history ?? [];

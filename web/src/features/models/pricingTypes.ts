@@ -63,6 +63,7 @@ export type PriceQuote = {
    * come from the model catalog and have none.
    */
   site_name?: string;
+  account_name?: string;
   values: {
     mode: string;
     input_per_million?: number;

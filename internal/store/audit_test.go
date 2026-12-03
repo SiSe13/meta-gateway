@@ -31,7 +31,7 @@ func TestAuditEventListAndCleanup(t *testing.T) {
 }
 
 func TestAuditEventListResolvesActorAndResourceNames(t *testing.T) {
-	db, err := Open(t.TempDir())
+	db, err := OpenTest(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,6 +61,16 @@ func TestAuditEventListResolvesActorAndResourceNames(t *testing.T) {
 	}
 	if events[0].ActorName != "操作员甲" || events[0].ResourceName != "主力通道" {
 		t.Fatalf("resolved names actor=%q resource=%q", events[0].ActorName, events[0].ResourceName)
+	}
+	if _, err := db.Exec(`INSERT INTO downstream_keys(name, token_hash) VALUES ('调用令牌', 'audit-test-hash')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AuditEvent.Insert(&AuditEvent{ActorKind: "admin", Action: "admin.downstream_key.update", ResourceKind: "downstream_key", ResourceID: &resourceID, Outcome: "success", StatusCode: 200}); err != nil {
+		t.Fatal(err)
+	}
+	events, err = db.AuditEvent.List(1, 0)
+	if err != nil || len(events) != 1 || events[0].ResourceName != "调用令牌" {
+		t.Fatalf("token audit=%+v err=%v", events, err)
 	}
 }
 

@@ -20,7 +20,6 @@
 | `channels.<key>` | 渠道列表的某个维度（筛选 / 分组 / 搜索） |
 | `models.<key>` | 模型列表的某个维度 |
 | `models.changes` | 模型变更面板的筛选 |
-| `models.missingDismissed` | 「缺失模型」提示是否已手动关掉 |
 | `panel.<storageKey>` | 某个面板的展开 / 折叠状态 |
 
 `<key>` 让**同一个页面上的多个维度各自独立**——改筛选不会重置分组方式。

@@ -254,7 +254,9 @@ export function BillingRulePanel({
                 view.data?.rule?.source === "quote_copy" && view.data?.rule?.quote_id === quote.id
               }
               target={
-                !editorDirty && view.data ? { scope, key, revision: view.data.revision } : undefined
+                !editorDirty && view.data
+                  ? { scope, key, revision: view.data.revision, name: channelName || model }
+                  : undefined
               }
               current={view.data?.effective_rates}
               onManualEdit={() => {

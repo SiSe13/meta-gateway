@@ -37,6 +37,14 @@ const PINNED_CAUSE: Record<string, string> = {
   preferred_channel_unavailable: "err.pinnedUpstream.generic",
 };
 
+const DISCOVERY_CAUSE: Record<string, string> = {
+  channel_disabled: "error.channel_disabled",
+  site_unavailable: "error.site_unavailable",
+  unsupported_adapter: "error.unsupported_adapter",
+  credential_unavailable: "error.credential_unavailable",
+  invalid_base_url: "error.invalid_base_url",
+};
+
 export interface FormattedError {
   /** Short, decisive heading, e.g. "Connection failed". */
   title: string;
@@ -241,7 +249,8 @@ export function formatErrorObject(error: unknown, t: Translate): FormattedError 
   // the operator to four different places, so they get their own sentences
   // instead of one shared "unavailable".
   const pinnedCause = PINNED_CAUSE[raw.toLowerCase()];
-  const cause = pinnedCause ? t(pinnedCause) : t(`err.${clsKey(cls)}.cause`);
+  const specificCause = pinnedCause ?? DISCOVERY_CAUSE[lower];
+  const cause = specificCause ? t(specificCause) : t(`err.${clsKey(cls)}.cause`);
   const fix = t(`err.${clsKey(cls)}.fix`);
   // When nothing matched, the raw backend phrase is usually the most
   // informative thing we have — surface it instead of a second generic line.
@@ -252,7 +261,7 @@ export function formatErrorObject(error: unknown, t: Translate): FormattedError 
     fix,
     raw,
     class: cls,
-    status: classified.status,
+    status: classified.status ?? (error instanceof ApiError ? error.status : undefined),
   };
 }
 

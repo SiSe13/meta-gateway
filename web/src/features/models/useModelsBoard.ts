@@ -3,13 +3,14 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import type { api } from "../../api/client";
 import type { FinanceItem, ModelMetadata, RouteOverview } from "../../api/types";
 import { useModules } from "../../hooks/useModules";
+import { useI18n } from "../../i18n";
 
 /** Whatever the client's own method returns — the queries must not restate it. */
 type Service = ReturnType<typeof api>;
 type Resolved<T> = T extends Promise<infer U> ? U : never;
 
 /**
- * Everything the models workspace reads: the eight queries it is built from, and
+ * Everything the models workspace reads: the queries it is built from, and
  * the three derived lookups the rest of the page treats as facts.
  *
  * Kept apart from the page for the same reason the boards' other state owners
@@ -19,7 +20,7 @@ type Resolved<T> = T extends Promise<infer U> ? U : never;
  *
  *  - route overviews and the sticky pins poll at 15s, because a route entering or
  *    leaving a cooldown is live information;
- *  - metadata, missing models and plugin hooks poll at 60s;
+ *  - metadata and plugin hooks poll at 60s;
  *  - finance is cached for two minutes (the backend caches it upstream);
  *  - `sticky` and `runtimeSettings` deliberately do not retry: they are optional
  *    context, and a failing retry loop would put two red toasts on a page whose
@@ -31,7 +32,6 @@ export type ModelsBoard = {
   sticky: UseQueryResult<Resolved<ReturnType<Service["sticky"]>>>;
   runtimeSettings: UseQueryResult<Resolved<ReturnType<Service["runtimeSettings"]>>>;
   finance: UseQueryResult<Resolved<ReturnType<Service["finance"]>>>;
-  missing: UseQueryResult<Resolved<ReturnType<Service["missingModels"]>>>;
   metadata: UseQueryResult<Resolved<ReturnType<Service["modelMetadata"]>>>;
   pluginHooks: UseQueryResult<Resolved<ReturnType<Service["pluginHooks"]>>>;
   /** Models a plugin answers for, as list rows (no route, no members). */
@@ -45,6 +45,7 @@ export type ModelsBoard = {
 };
 
 export function useModelsBoard({ service }: { service: ReturnType<typeof api> }): ModelsBoard {
+  const { t } = useI18n();
   const modules = useModules();
   const overviews = useQuery({
     queryKey: ["route-overviews"],
@@ -73,12 +74,6 @@ export function useModelsBoard({ service }: { service: ReturnType<typeof api> })
     queryFn: ({ signal }) => service.finance(signal),
     retry: false,
     refetchInterval: 120_000,
-  });
-  // Models exposed by channels but not covered by any enabled route.
-  const missing = useQuery({
-    queryKey: ["missing-models"],
-    queryFn: ({ signal }) => service.missingModels(signal),
-    refetchInterval: 60_000,
   });
   // Model metadata library (capability annotations shown as badges).
   const metadata = useQuery({
@@ -110,12 +105,12 @@ export function useModelsBoard({ service }: { service: ReturnType<typeof api> })
         out.push({
           model: pattern,
           pluginId: hook.plugin_id,
-          pluginName: hook.plugin_name || hook.plugin_id,
+          pluginName: hook.plugin_name || t("common.unnamedPlugin"),
         });
       }
     }
     return out.sort((a, b) => a.model.localeCompare(b.model));
-  }, [pluginHooks.data]);
+  }, [pluginHooks.data, t]);
 
   const metaByModel = useMemo(() => {
     const map = new Map<string, ModelMetadata>();
@@ -145,7 +140,6 @@ export function useModelsBoard({ service }: { service: ReturnType<typeof api> })
     sticky,
     runtimeSettings,
     finance,
-    missing,
     metadata,
     pluginHooks,
     virtualModels,

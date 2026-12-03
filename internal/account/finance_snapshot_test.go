@@ -180,7 +180,7 @@ func TestFinanceSnapshotUsesNewAPIKeyWithoutAccountCredential(t *testing.T) {
 		t.Fatal(err)
 	}
 	item := financeItemByChannel(items, channelID)
-	if item == nil || !item.BalanceKnown || item.Balance != 28750000 ||
+	if item == nil || !item.APIKeyQuota || !item.APIKeyUsedKnown || !item.BalanceKnown || item.Balance != 28750000 ||
 		item.QuotaUsed != 125000 || item.QuotaPerUnit != 500000 ||
 		atomic.LoadInt32(&usageHits) != 1 {
 		t.Fatalf("finance item=%+v usage hits=%d", item, usageHits)
@@ -190,7 +190,7 @@ func TestFinanceSnapshotUsesNewAPIKeyWithoutAccountCredential(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if probe.Quota == nil || *probe.Quota != 28750000 || probe.UsedQuota == nil ||
+	if !probe.APIKeyQuota || probe.Quota == nil || *probe.Quota != 28750000 || probe.UsedQuota == nil ||
 		*probe.UsedQuota != 125000 || probe.CredentialID != credentialID {
 		t.Fatalf("API-key account probe=%+v", probe)
 	}

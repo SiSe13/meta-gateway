@@ -320,7 +320,7 @@ export function ImportMembersDialog({
               <ul className="team-import-failures">
                 {outcome.failed.map((item) => (
                   <li key={`${item.line}-${item.input}`}>
-                    <span className="mono">#{item.line}</span> {item.input || "—"}
+                    <span className="mono">{item.line}</span> {item.input || "—"}
                     <small>{t(IMPORT_REASON[item.reason] ?? "importReason.save_failed")}</small>
                   </li>
                 ))}

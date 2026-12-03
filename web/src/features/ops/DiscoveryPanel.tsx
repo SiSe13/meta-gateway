@@ -125,8 +125,7 @@ export function DiscoveryPanel() {
           <StatusBadge value="success" />
           <span>
             {t("ops.refreshChannelResult", {
-              name:
-                channelNameByID.get(refreshOne.data.channel_id) ?? `#${refreshOne.data.channel_id}`,
+              name: channelNameByID.get(refreshOne.data.channel_id) || t("common.unnamedChannel"),
               models: (refreshOne.data.models ?? []).length,
               routes: refreshOne.data.created_routes,
             })}
@@ -138,7 +137,7 @@ export function DiscoveryPanel() {
           <span>
             {t("ops.refreshFailures", {
               channels: Array.from(failedChannelIds)
-                .map((id) => channelNameByID.get(id) ?? `#${id}`)
+                .map((id) => channelNameByID.get(id) || t("common.unnamedChannel"))
                 .join(", "),
             })}
           </span>
@@ -169,7 +168,7 @@ export function DiscoveryPanel() {
                 <td>
                   <strong>{m.model_name}</strong>
                 </td>
-                <td>{channelNameByID.get(m.channel_id) ?? `#${m.channel_id}`}</td>
+                <td>{channelNameByID.get(m.channel_id) || t("common.unnamedChannel")}</td>
                 <td>{m.source}</td>
                 <td>
                   <StatusBadge value={m.available} />

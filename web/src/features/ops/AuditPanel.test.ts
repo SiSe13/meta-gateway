@@ -16,6 +16,9 @@ describe("system log outcome status", () => {
 
 describe("system log action labels", () => {
   it("explains common model discovery and admin actions", () => {
+    expect(auditActionLabel("admin.discovery.refresh", (key) => translate("zh-CN", key))).toBe(
+      "同步渠道模型",
+    );
     expect(auditActionLabel("admin.discovery.create", (key) => translate("zh-CN", key))).toBe(
       "创建模型发现任务",
     );
@@ -43,19 +46,19 @@ describe("system log actor and resource labels", () => {
   it("shows the resolved operator and channel names with their IDs", () => {
     expect(
       auditActorLabel({ actor_kind: "user", actor_id: 7, actor_name: "张三" } as never, t),
-    ).toBe("张三 (#7)");
+    ).toBe("张三");
     expect(
       auditResourceLabel(
         { resource_kind: "channel", resource_id: 12, resource_name: "主力通道" } as never,
         t,
       ),
-    ).toBe("主力通道 (#12)");
+    ).toBe("主力通道");
   });
 
   it("keeps the localized ID fallback for deleted or unnamed records", () => {
-    expect(auditActorLabel({ actor_kind: "user", actor_id: 7 } as never, t)).toBe("团队成员 #7");
+    expect(auditActorLabel({ actor_kind: "user", actor_id: 7 } as never, t)).toBe("团队成员");
     expect(auditResourceLabel({ resource_kind: "channel", resource_id: 12 } as never, t)).toBe(
-      "通道 #12",
+      "通道",
     );
   });
 });

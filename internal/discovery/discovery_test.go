@@ -42,6 +42,23 @@ func TestRefreshSuccessAndFailurePreservesState(t *testing.T) {
 	if len(models) != 2 || channel.ModelsCSV != "model-a,model-b" {
 		t.Fatalf("failed refresh changed state: models=%+v channel=%+v", models, channel)
 	}
+	body = `{"data":[{"id":"model-a"}]}`
+	for _, snapshot := range []string{body, `{"data":[]}`} {
+		body = snapshot
+		for i := 0; i <= store.ModelChangeConfirmSynces; i++ {
+			result, err = service.Refresh(t.Context(), channelID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := 0
+			if i == store.ModelChangeConfirmSynces {
+				want = 1
+			}
+			if result.DeletedMembers != want || result.DeletedRoutes != want {
+				t.Fatalf("snapshot %s sync %d: %+v", snapshot, i, result)
+			}
+		}
+	}
 }
 
 func TestProbeChecksConnectivityWithoutChangingDiscoveryState(t *testing.T) {

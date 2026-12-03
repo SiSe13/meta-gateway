@@ -41,7 +41,7 @@ export function HookSection({ hooks }: { hooks: PluginHookStatus[] }) {
           <div className="hook-row" key={`${hook.plugin_id}:${hook.point}:${hook.path}`}>
             <div className="hook-row-head">
               <span className={`hook-point is-${hook.point}`}>{pointLabel(hook.point)}</span>
-              <span className="hook-plugin">{hook.plugin_name || hook.plugin_id}</span>
+              <span className="hook-plugin">{hook.plugin_name || t("common.unnamedPlugin")}</span>
               {hook.tripped ? <span className="hook-tripped">{t("store.hookTripped")}</span> : null}
             </div>
             <div className="hook-row-meta">

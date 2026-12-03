@@ -37,11 +37,11 @@ const removed = {
   status: "pending",
   detected_at: "2026-08-20T00:00:00Z",
   candidates: ["new-model"],
-  members: [member, { ...member, member_id: 12 }],
+  members: [member, { ...member, member_id: 12, group_name: "vip" }],
 };
 const response = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-function setup(options: { applyError?: boolean; empty?: boolean } = {}) {
+function setup(options: { applyError?: boolean; empty?: boolean; confirmedIds?: number[] } = {}) {
   const calls: { path: string; body: Record<string, unknown> }[] = [];
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
@@ -91,12 +91,19 @@ function setup(options: { applyError?: boolean; empty?: boolean } = {}) {
         items: options.empty
           ? []
           : [
-              removed,
+              {
+                ...removed,
+                confirmed: options.confirmedIds?.includes(1),
+                members: options.confirmedIds?.includes(1)
+                  ? [...removed.members, { ...member, member_id: 13, deletable: false }]
+                  : removed.members,
+              },
               {
                 ...removed,
                 id: 2,
                 channel_id: 2,
                 channel_name: "Channel B",
+                confirmed: options.confirmedIds?.includes(2),
                 members: [{ ...member, member_id: 21, channel_id: 2 }],
               },
             ],
@@ -164,7 +171,7 @@ describe("upstream model maintenance", () => {
   it("requires preview before apply and sends only selected members with its server token", async () => {
     const { calls } = setup();
     await openReplacement();
-    fireEvent.click(screen.getByLabelText(/Member #12/));
+    fireEvent.click(screen.getByLabelText(/vip/));
     expect(calls).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Preview replacement" }));
     await screen.findByRole("button", { name: "Apply (1 members)" });
@@ -248,6 +255,52 @@ describe("upstream model maintenance", () => {
     ]);
     expect(calls[0]?.body).toEqual({ change_ids: [1], member_ids: [11, 12] });
     expect(calls[1]?.body).toEqual({ ...calls[0]!.body, preview_token: "discard-preview" });
+  });
+  it.each(["single", "bulk"])("deletes confirmed bindings with one %s action", async (mode) => {
+    const { calls } = setup({ confirmedIds: [1, 2] });
+    fireEvent.click(await screen.findByRole("button", { name: "View changes" }));
+    if (mode === "bulk") {
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: "Select all pending changes in view (2)" }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Delete selected bindings (2)" }));
+    } else {
+      fireEvent.click(screen.getAllByRole("button", { name: "Delete binding" })[0]!);
+    }
+    const request =
+      mode === "bulk"
+        ? { change_ids: [1, 2], member_ids: [11, 12, 21] }
+        : { change_ids: [1], member_ids: [11, 12] };
+    await screen.findByRole("status");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(calls).toEqual([
+      { path: "/admin/models/changes/discard-preview", body: request },
+      {
+        path: "/admin/models/changes/discard-apply",
+        body: { ...request, preview_token: "discard-preview" },
+      },
+    ]);
+  });
+  it("selects only filtered pending changes and keeps preview for mixed confidence", async () => {
+    const { calls } = setup({ confirmedIds: [1] });
+    fireEvent.click(await screen.findByRole("button", { name: "View changes" }));
+    const search = screen.getByLabelText("Search model or channel");
+    fireEvent.change(search, { target: { value: "Channel B" } });
+    const filtered = screen.getByRole("checkbox", {
+      name: "Select all pending changes in view (1)",
+    });
+    fireEvent.click(filtered);
+    expect(screen.getByLabelText("Select change old-model / Channel B")).toBeChecked();
+    fireEvent.click(filtered);
+    expect(screen.getByLabelText("Select change old-model / Channel B")).not.toBeChecked();
+    fireEvent.change(search, { target: { value: "" } });
+    const all = screen.getByRole("checkbox", { name: "Select all pending changes in view (2)" });
+    fireEvent.click(screen.getByLabelText("Select change old-model / Channel A"));
+    expect(all).toBePartiallyChecked();
+    fireEvent.click(all);
+    fireEvent.click(screen.getByRole("button", { name: "Delete selected bindings (2)" }));
+    expect(await screen.findByRole("button", { name: "Preview deletion" })).toBeEnabled();
+    expect(calls).toHaveLength(0);
   });
   it("refuses to delete a wildcard binding that serves other models too", async () => {
     // A pattern is a matcher, not a model: deleting its member would take

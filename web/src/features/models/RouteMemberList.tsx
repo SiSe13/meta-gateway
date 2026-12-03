@@ -237,7 +237,7 @@ export function RouteMemberList(props: RouteMemberListProps) {
                   ) : null}
                 </strong>
                 <small>
-                  #{rowIndex + 1}
+                  {rowIndex + 1}
                   {" · "}
                   <span title={t("routing.priorityHint")}>
                     {t("routing.priorityLabel")}: {entry.priority}
