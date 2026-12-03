@@ -226,24 +226,55 @@
   border-top: 0;
 }
 .model-card .model-price-grid {
-  gap: 14px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
   margin: 0;
 }
 .model-card .model-price-grid > div {
+  min-width: 0;
   padding: 0;
   background: transparent;
 }
 .model-card .model-price-grid dt {
   color: var(--muted);
   font-size: var(--text-xs);
-  letter-spacing: 0.02em;
+  white-space: nowrap;
 }
 .model-card .model-price-grid dd {
   margin: 3px 0 0;
-  font-size: 17px;
+  color: var(--ink);
+  font-size: 12px;
   font-weight: 650;
-  letter-spacing: -0.02em;
+  line-height: 1.4;
   font-variant-numeric: tabular-nums;
+}
+.model-card .model-price-unit {
+  margin-left: 3px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 450;
+}
+.model-card .model-price-heading { margin-bottom: 5px; }
+.model-card .model-price-mode {
+  display: inline-flex;
+  align-items: center;
+  min-height: 19px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+  color: var(--warning);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.model-card .model-price-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
 }
 .model-card .model-price-summary .field-hint {
   margin: 8px 0 0;

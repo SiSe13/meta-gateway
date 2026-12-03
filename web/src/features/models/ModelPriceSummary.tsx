@@ -113,28 +113,51 @@ export function ModelPriceSummary({
         <p className="field-hint">{t("modelsPage.noConfiguredPrice")}</p>
       ) : (
         <>
-          <dl className="model-price-grid">
-            {[
-              ["pricing.input", data.input_per_1k, 1000],
-              ["pricing.output", data.output_per_1k, 1000],
-              ...(data.per_request.max > 0 ? [["pricing.perCall", data.per_request, 1]] : []),
-            ].map(([key, value, scale]) => (
-              <div key={String(key)}>
-                <dt>{t(String(key))}</dt>
-                <dd>{range(value as Range, Number(scale))}</dd>
-              </div>
-            ))}
-          </dl>
-          {data.ratio !== 1 ? (
-            <p className="field-hint">{t("modelsPage.cardPriceNote", { ratio: data.ratio })}</p>
-          ) : null}
-          {data.status === "partially_priced" ? (
-            // Some candidates are unpriced, so a low end of zero reflects an
-            // unpriced member rather than a promise that the model is free.
-            <p className="field-hint">{t("pricing.referenceHint")}</p>
-          ) : null}
           {data.tiered || data.scheduled ? (
-            <p className="field-hint">{t("modelsPage.cardVariablePrice")}</p>
+            <div className="model-price-heading" title={t("modelsPage.cardVariablePrice")}>
+              <span className="model-price-mode">{t("modelsPage.priceDynamic")}</span>
+            </div>
+          ) : null}
+          <dl className="model-price-grid model-price-grid-card">
+            {[
+              ["modelsPage.price.input", data.input_per_1k],
+              ["modelsPage.price.output", data.output_per_1k],
+              ["modelsPage.price.cacheRead", data.cache_per_1k],
+            ].map(([key, value], index) => {
+              const known = index < 2 || data.cache_known === true;
+              return (
+                <div key={String(key)}>
+                  <dt>{t(String(key))}</dt>
+                  <dd>
+                    {known ? (
+                      <>
+                        <span className="model-price-amount">{range(value as Range, 1000)}</span>
+                        <small className="model-price-unit">{t("modelsPage.price.unit")}</small>
+                      </>
+                    ) : (
+                      "—"
+                    )}
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+          {data.per_request.max > 0 || data.ratio !== 1 || data.status === "partially_priced" ? (
+            <div className="model-price-notes">
+              {data.per_request.max > 0 ? (
+                <span>
+                  {t("modelsPage.price.perCall")}: {range(data.per_request)}
+                </span>
+              ) : null}
+              {data.ratio !== 1 ? (
+                <span>{t("modelsPage.cardPriceNote", { ratio: data.ratio })}</span>
+              ) : null}
+              {data.status === "partially_priced" ? (
+                // Some candidates are unpriced, so a low end of zero reflects an
+                // unpriced member rather than a promise that the model is free.
+                <span>{t("pricing.referenceHint")}</span>
+              ) : null}
+            </div>
           ) : null}
         </>
       )}

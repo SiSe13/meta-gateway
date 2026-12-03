@@ -674,6 +674,12 @@ export const en: Dict = {
   "modelsPage.cardPriceNote": "Includes model ratio ×{ratio} · billed by the selected route member",
   "modelsPage.cardVariablePrice": "Tiered or scheduled pricing: current first-tier rates shown.",
   "modelsPage.noConfiguredPrice": "Unpriced",
+  "modelsPage.priceDynamic": "Variable pricing",
+  "modelsPage.price.input": "Input",
+  "modelsPage.price.output": "Output",
+  "modelsPage.price.cacheRead": "Cache read",
+  "modelsPage.price.perCall": "Per call",
+  "modelsPage.price.unit": " / 1M",
   "modelsPage.cardDescription":
     "Browse model capabilities and unit prices. Select a model to connect or manage.",
   "modelsPage.suppliers.title": "Suppliers",
@@ -795,8 +801,6 @@ export const en: Dict = {
   "updates.dialogTitle": "Software update",
   "updates.deploymentDetails": "Deployment details",
   "updates.fullChangelog": "Full Changelog ↗",
-  "updates.checkNow": "Check for updates",
-  "updates.checking": "Checking…",
   "updates.previousFailure":
     "The previous update did not finish. Check IMAGE_TAG in the deployment directory, the container status and updater logs.",
   "updates.state.disabled": "Update checks are disabled.",

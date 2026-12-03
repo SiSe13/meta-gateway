@@ -63,7 +63,7 @@ function stubFetch(
   );
 }
 
-it("keeps model cards non-clickable and clears catalogue filters", async () => {
+it("shows probe state without a ready badge and clears catalogue filters", async () => {
   localStorage.setItem("meta-gateway.locale", "en");
   const requests: string[] = [];
   stubFetch(requests, ["gpt-test"], {}, [
@@ -175,6 +175,44 @@ it("asks the price batch for the current page only when the page turns", async (
     "model-23",
     "model-24",
   ]);
+});
+
+it("hides the health row until there are probe samples", async () => {
+  localStorage.setItem("meta-gateway.locale", "en");
+  const requests: string[] = [];
+  stubFetch(requests, ["gpt-unprobed"], {}, [
+    {
+      model: "gpt-unprobed",
+      upstreams: 1,
+      probed: 0,
+      healthy: 0,
+      samples: 0,
+      ok_samples: 0,
+      availability: 0,
+      avg_latency_ms: 0,
+      last_probed_at: "",
+    },
+  ]);
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { container } = render(
+    <QueryClientProvider client={qc}>
+      <I18nProvider>
+        <ModelsWorkspace
+          userID={1}
+          locale="en"
+          canRoute={false}
+          plans={[]}
+          planId={0}
+          onPlanChange={vi.fn()}
+          onCreatePlan={vi.fn()}
+        />
+      </I18nProvider>
+    </QueryClientProvider>,
+  );
+
+  expect((await screen.findAllByText("gpt-unprobed")).length).toBeGreaterThan(0);
+  expect(container.querySelector(".model-card-status")).toBeNull();
+  expect(container.querySelector(".model-card-health")).toBeNull();
 });
 
 it("filters the catalogue by normalized model supplier", async () => {

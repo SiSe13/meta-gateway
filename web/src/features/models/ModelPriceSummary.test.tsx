@@ -16,10 +16,11 @@ const quote: ModelPriceQuote = {
   ratio: 2,
   input_per_1k: { min: 0.001, max: 0.002 },
   output_per_1k: { min: 0.003, max: 0.003 },
-  cache_per_1k: { min: 0, max: 0 },
+  cache_per_1k: { min: 0.0002, max: 0.0002 },
   per_request: { min: 0.02, max: 0.02 },
   tiered: true,
   scheduled: true,
+  cache_known: true,
 };
 beforeEach(() => {
   localStorage.setItem("meta-gateway.locale", "en");
@@ -37,12 +38,16 @@ it("renders the same scoped reference without sending credentials to admin endpo
       </I18nProvider>
     </QueryClientProvider>,
   );
-  expect(await screen.findByText("$1.00 – $2.00")).toBeInTheDocument();
-  expect(screen.getByText("$3.00")).toBeInTheDocument();
+  expect((await screen.findByText("Input")).parentElement).toHaveTextContent("$1.00 – $2.00 / 1M");
+  expect(screen.getByText("Output").parentElement).toHaveTextContent("$3.00 / 1M");
+  expect(screen.getByText("Cache read").parentElement).toHaveTextContent("$0.2 / 1M");
   expect(calls.mock.calls[0]?.[0]).toContain("/me/model-pricing?");
   expect(screen.queryByRole("spinbutton")).toBeNull();
   expect(screen.queryByRole("button", { name: "Update reference" })).toBeNull();
-  expect(screen.getByText(/first-tier rates/)).toBeInTheDocument();
+  expect(screen.getByText("Variable pricing").parentElement).toHaveAttribute(
+    "title",
+    "Tiered or scheduled pricing: current first-tier rates shown.",
+  );
   expect(calls.mock.calls[0]?.[0]).toContain("input_tokens=0");
 });
 it("does not turn missing or malformed pricing into a free quote", async () => {
@@ -99,10 +104,35 @@ it("renders a page batch without fetching the model on its own", async () => {
       </I18nProvider>
     </QueryClientProvider>,
   );
-  expect(await screen.findByText("$1.00 – $2.00")).toBeInTheDocument();
-  expect(screen.getByText("$3.00")).toBeInTheDocument();
+  expect((await screen.findByText("Input")).parentElement).toHaveTextContent("$1.00 – $2.00 / 1M");
+  expect(screen.getByText("Output").parentElement).toHaveTextContent("$3.00 / 1M");
+  expect(screen.getByText("Cache read").parentElement).toHaveTextContent("$0.2 / 1M");
   // The batch owns the request: the per-model transport is never touched.
   expect(calls).not.toHaveBeenCalled();
+});
+
+it("does not present the input fallback as a configured cache-read rate", async () => {
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <I18nProvider>
+        <ModelPriceSummary
+          model="gpt-test"
+          scope="member"
+          request={vi.fn() as TeamRequest}
+          batch={{
+            data: { ...quote, cache_known: false },
+            pending: false,
+            retry: vi.fn(),
+          }}
+        />
+      </I18nProvider>
+    </QueryClientProvider>,
+  );
+  const cacheCell = screen.getByText("Cache read").parentElement;
+  expect(cacheCell).toHaveTextContent("—");
+  expect(cacheCell).not.toHaveTextContent("$1.00");
 });
 
 it("shows an unpriced model as unavailable, never as free", async () => {
