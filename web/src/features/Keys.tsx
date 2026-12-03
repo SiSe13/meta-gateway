@@ -972,11 +972,21 @@ export function KeysView({
                   t("keys.secretCol"),
                   ...(caps.quotas || caps.pricing ? [t("keys.usageCol")] : []),
                   ...(caps.modelRange ? [t("keys.modelRangeCol")] : []),
-                  ...(caps.concurrency ? [t("keys.currentConcurrentCol")] : []),
-                  t("common.status"),
+                  ...(caps.concurrency
+                    ? [
+                        <span className="key-centered-heading" key="current-concurrent">
+                          {t("keys.currentConcurrentCol")}
+                        </span>,
+                      ]
+                    : []),
+                  <span className="key-centered-heading" key="status">
+                    {t("common.status")}
+                  </span>,
                   ...(caps.advanced ? [t("keys.expiresAt")] : []),
                   t("common.created"),
-                  t("common.actions"),
+                  <span className="key-centered-heading" key="actions">
+                    {t("common.actions")}
+                  </span>,
                 ]}
               >
                 {pageRows.map((k) => {
@@ -1076,7 +1086,7 @@ export function KeysView({
                             (keyActivity.data ? 0 : (k.current_concurrent ?? 0))}
                         </td>
                       ) : null}
-                      <td>
+                      <td className="key-status-cell">
                         {caps.edit ? (
                           <EnabledSwitch
                             on={k.enabled}

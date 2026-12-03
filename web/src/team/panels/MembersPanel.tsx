@@ -251,10 +251,10 @@ export function MembersPanel() {
                       </span>
                     </span>
                   </td>
-                  <td>
+                  <td className="team-user-role-cell">
                     <span className={`badge badge-role-${u.role}`}>{t(u.role)}</span>
                   </td>
-                  <td>
+                  <td className="team-user-policies-cell">
                     <span className="team-user-policies">
                       {groups.length ? (
                         groups.map((policy) => (
@@ -267,13 +267,13 @@ export function MembersPanel() {
                       )}
                     </span>
                   </td>
-                  <td>
+                  <td className="team-user-status-cell">
                     <StatusBadge value={u.status} />
                   </td>
                   <td>
                     <QuotaCell user={u} owner={owner} onEdit={() => setQuotaFor(u)} />
                   </td>
-                  <td>
+                  <td className="team-concurrency-limit-cell">
                     <span className="team-concurrency-limit">{u.max_concurrent}</span>
                   </td>
                   <td>
@@ -293,7 +293,7 @@ export function MembersPanel() {
                       {!u.last_login_at && !u.last_model_call_at ? <time>—</time> : null}
                     </span>
                   </td>
-                  <td>{u.key_count}</td>
+                  <td className="team-key-count-cell">{u.key_count}</td>
                   <td className="row-actions team-member-actions">
                     <div className="team-member-action-group">
                       <Button

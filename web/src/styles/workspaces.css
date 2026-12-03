@@ -1580,6 +1580,16 @@
 }
 .key-usage-cell span { color: var(--muted-strong); font-size: 12px; }
 .key-usage-cell strong { display: inline-block; min-width: 76px; color: var(--muted); font-weight: 500; }
+.key-current-concurrent {
+  color: var(--info);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.keys-page .table-wrap thead th:has(.key-centered-heading),
+.keys-page .key-current-concurrent,
+.keys-page .key-status-cell {
+  text-align: center;
+}
 .key-model-range-summary { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .key-model-range-summary .button { min-height: 28px; padding: 3px 8px; }
 .dialog.key-model-range-dialog { width: min(760px, calc(100vw - 32px)); max-width: min(760px, calc(100vw - 32px)); min-height: min(520px, calc(100dvh - 40px)); max-height: calc(100dvh - 32px); }

@@ -1168,7 +1168,7 @@ td.actions.key-row-actions {
   min-width: 148px;
   width: 148px;
   white-space: nowrap;
-  text-align: right;
+  text-align: center;
 }
 td.key-row-actions > * {
   vertical-align: middle;

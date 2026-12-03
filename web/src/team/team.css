@@ -1490,12 +1490,21 @@
 .team-user-roster .table-wrap th {
   padding: 12px 14px;
 }
+.team-user-roster .team-user-policies-cell,
+.team-user-roster .team-user-role-cell,
+.team-user-roster .team-user-status-cell,
+.team-user-roster .team-concurrency-limit-cell,
+.team-user-roster .team-key-count-cell {
+  text-align: center;
+}
 .team-user-policies {
   display: flex;
   align-items: center;
+  justify-content: center;
   flex-wrap: wrap;
   gap: 6px;
   max-width: 250px;
+  margin-inline: auto;
 }
 .team-concurrency-limit {
   font-variant-numeric: tabular-nums;
@@ -1655,6 +1664,8 @@
   width: 310px;
   min-width: 310px;
   max-width: 310px;
+  /* 取消通用操作列的单侧缩进，让按钮组和表头共用中心线。 */
+  padding-right: 14px !important;
   text-align: center;
   vertical-align: middle;
 }
