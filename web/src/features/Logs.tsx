@@ -1,4 +1,4 @@
-import { MessagesSquare, SlidersHorizontal, Timer, Download } from "lucide-react";
+import { MessagesSquare, Timer, Download, RotateCcw } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Input as HeroInput, Switch as HeroSwitch } from "@heroui/react";
 import { Fragment, useMemo, useEffect, useState, type ReactNode } from "react";
@@ -685,9 +685,6 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
   const limitParam = Number(params.get("limit"));
   const limit = (LOG_LIMITS as readonly number[]).includes(limitParam) ? limitParam : LOG_LIMITS[0];
   const [slowOnly, setSlowOnly] = useState(false);
-  const [showExactFilters, setShowExactFilters] = useState(
-    Boolean(modelParam || upstreamIdParam || keyIdParam),
-  );
   const [expandedRequest, setExpandedRequest] = useState<string | null>(null);
   useEffect(() => setModelDraft(modelParam), [modelParam]);
   useEffect(() => setUpstreamIdDraft(upstreamIdParam), [upstreamIdParam]);
@@ -1025,7 +1022,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
       <div className="logs-split">
         <Panel className="ops-list-panel">
           <form
-            className={`filter-bar log-filter-bar${showExactFilters ? " is-expanded" : ""}`}
+            className="filter-bar log-filter-bar"
             onSubmit={(event) => {
               event.preventDefault();
               setFilter({
@@ -1035,76 +1032,37 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
               });
             }}
           >
-            {caps.upstream ? (
-              <div className="log-filter-select log-filter-limit">
-                <SearchableSelect
-                  ariaLabel={t("logsPage.loadLimit")}
-                  options={limitOptions}
-                  value={String(limit)}
-                  onChange={(value) => setFilter({ limit: value })}
-                />
-              </div>
-            ) : null}
-            {caps.upstream ? (
-              <div className="log-filter-select log-filter-channel">
-                <SearchableSelect
-                  ariaLabel={t("ops.filterChannel")}
-                  options={channelOptions}
-                  value={String(channelId ?? 0)}
-                  onChange={(value) => setFilter({ channel_id: Number(value) > 0 ? value : null })}
-                />
-              </div>
-            ) : null}
-            <HeroInput
-              className="log-search-input"
-              type="text"
-              aria-label={t("logsPage.search")}
-              value={queryDraft}
-              placeholder={t("logsPage.search")}
-              onChange={(event) => setQueryDraft(event.target.value)}
-            />
-            <Button
-              variant="secondary"
-              icon={<SlidersHorizontal size={14} />}
-              aria-expanded={showExactFilters}
-              aria-controls="proxy-log-exact-filters"
-              onClick={() => setShowExactFilters((value) => !value)}
-            >
-              {t("logsPage.moreFilters")}
-            </Button>
-            <Button variant="secondary" type="submit">
-              {t("common.apply")}
-            </Button>
-            {hasFilters && (
-              <Button variant="quiet" onClick={clearFilters}>
-                {t("common.clearFilters")}
-              </Button>
-            )}
-            <div className="log-quick-filters">
-              <div className="log-filter-switches">
-                <HeroSwitch
-                  className="log-filter-toggle"
-                  isSelected={failedOnly}
-                  aria-label={t("logsPage.failedOnly")}
-                  onChange={(selected) => setFilter({ status: selected ? "failed" : null })}
-                >
-                  <HeroSwitch.Content>{t("logsPage.failedOnly")}</HeroSwitch.Content>
-                </HeroSwitch>
-                <HeroSwitch
-                  className="log-filter-toggle"
-                  isSelected={slowOnly}
-                  aria-label={t("logsPage.slowOnly")}
-                  onChange={setSlowOnly}
-                >
-                  <HeroSwitch.Content>{t("logsPage.slowOnly")}</HeroSwitch.Content>
-                </HeroSwitch>
-              </div>
-            </div>
-            <div
-              className="log-exact-filters"
-              id="proxy-log-exact-filters"
-              hidden={!showExactFilters}
-            >
+            <div className="log-filter-main">
+              {caps.upstream ? (
+                <div className="log-filter-select log-filter-limit">
+                  <SearchableSelect
+                    ariaLabel={t("logsPage.loadLimit")}
+                    options={limitOptions}
+                    value={String(limit)}
+                    onChange={(value) => setFilter({ limit: value })}
+                  />
+                </div>
+              ) : null}
+              {caps.upstream ? (
+                <div className="log-filter-select log-filter-channel">
+                  <SearchableSelect
+                    ariaLabel={t("ops.filterChannel")}
+                    options={channelOptions}
+                    value={String(channelId ?? 0)}
+                    onChange={(value) =>
+                      setFilter({ channel_id: Number(value) > 0 ? value : null })
+                    }
+                  />
+                </div>
+              ) : null}
+              <HeroInput
+                className="log-search-input"
+                type="text"
+                aria-label={t("logsPage.search")}
+                value={queryDraft}
+                placeholder={t("logsPage.search")}
+                onChange={(event) => setQueryDraft(event.target.value)}
+              />
               <HeroInput
                 className="log-exact-input"
                 value={modelDraft}
@@ -1131,16 +1089,49 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                   }
                 />
               </div>
+              <Button className="log-apply-action" variant="primary" type="submit">
+                {t("common.apply")}
+              </Button>
+              {hasFilters && (
+                <Button
+                  className="log-clear-action"
+                  variant="secondary"
+                  icon={<RotateCcw size={14} />}
+                  onClick={clearFilters}
+                >
+                  {t("common.clearFilters")}
+                </Button>
+              )}
+              <div className="log-quick-filters">
+                <div className="log-filter-switches">
+                  <HeroSwitch
+                    className="log-filter-toggle is-failure-filter"
+                    isSelected={failedOnly}
+                    aria-label={t("logsPage.failedOnly")}
+                    onChange={(selected) => setFilter({ status: selected ? "failed" : null })}
+                  >
+                    <HeroSwitch.Content>{t("logsPage.failedOnly")}</HeroSwitch.Content>
+                  </HeroSwitch>
+                  <HeroSwitch
+                    className="log-filter-toggle is-slow-filter"
+                    isSelected={slowOnly}
+                    aria-label={t("logsPage.slowOnly")}
+                    onChange={setSlowOnly}
+                  >
+                    <HeroSwitch.Content>{t("logsPage.slowOnly")}</HeroSwitch.Content>
+                  </HeroSwitch>
+                </div>
+              </div>
+              <Button
+                className="log-export-action"
+                variant="secondary"
+                icon={<Download size={15} />}
+                disabled={visibleRows.length === 0}
+                onClick={exportCSV}
+              >
+                {t("logsPage.export")}
+              </Button>
             </div>
-            <Button
-              className="log-export-action"
-              variant="secondary"
-              icon={<Download size={15} />}
-              disabled={visibleRows.length === 0}
-              onClick={exportCSV}
-            >
-              {t("logsPage.export")}
-            </Button>
           </form>
 
           <EntityState

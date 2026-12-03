@@ -64,11 +64,10 @@ export function UpdateDialog({
   const { watch, apply, failure, stalled, availability } = useOneClickUpdate();
   const [applyError, setApplyError] = useState<unknown>(null);
   const [pending, setPending] = useState(false);
-  const [checking, setChecking] = useState(false);
   const [backup, setBackup] = useState<string | undefined>(undefined);
 
   // Open the dialog with a forced server refresh so a newly published release
-  // cannot stay hidden behind the hourly server cache or the top-bar query.
+  // cannot stay hidden behind the server cache or the top-bar query.
   const fresh = useQuery({
     queryKey: ["update-check"],
     queryFn: () => service!.refreshUpdateCheck(),
@@ -77,7 +76,6 @@ export function UpdateDialog({
     refetchOnMount: "always",
   });
   const status = fresh.data ?? update;
-  const checkingUpdate = checking || fresh.isFetching;
   const notes = (status.notes ?? "").trim();
   // What the executor can actually install. A tag-following executor (the
   // compose updater, or the watchtower companion) installs whatever the
@@ -151,22 +149,6 @@ export function UpdateDialog({
             </a>
           ) : null}
           <div className="update-dialog-action-group">
-            <Button
-              variant="secondary"
-              icon={<RefreshCw size={14} className={checkingUpdate ? "is-spinning" : undefined} />}
-              loading={checkingUpdate}
-              disabled={checkingUpdate || !service || !status.enabled}
-              onClick={async () => {
-                setChecking(true);
-                try {
-                  await fresh.refetch();
-                } finally {
-                  setChecking(false);
-                }
-              }}
-            >
-              {t(checkingUpdate ? "updates.checking" : "updates.checkNow")}
-            </Button>
             {fresh.isError || status.error ? (
               <span role="alert" className="muted">
                 {t("updates.state.checkFailed")}

@@ -96,18 +96,16 @@ it("forces a fresh release check when opened and offers the newly published vers
   expect(
     fetcher.mock.calls.some(([path]) => String(path).includes("/admin/update-check/refresh")),
   ).toBe(true);
+  expect(screen.queryByRole("button", { name: /Check for updates|Checking/ })).toBeNull();
 });
 
-it("adds a manual update check button and disables it when update checks are off", async () => {
+it("keeps manual checking out of the dialog when update checks are off", async () => {
   const fetcher = stubFetch({ enabled: false });
   vi.stubGlobal("fetch", fetcher);
   mount(<UpdateDialog update={{ ...noUpdate, enabled: false }} onClose={() => {}} />, "zh-CN");
 
-  const check = await screen.findByRole("button", { name: "检测更新" });
-  expect(check).toBeDisabled();
-  expect(check.closest(".update-dialog-action-group")).toBe(
-    screen.getByRole("button", { name: "无可安装版本" }).closest(".update-dialog-action-group"),
-  );
+  expect(await screen.findByRole("button", { name: "无可安装版本" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: /检测更新|检测中/ })).toBeNull();
 });
 
 function mount(children: ReactNode, locale = "en") {

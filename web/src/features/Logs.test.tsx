@@ -136,8 +136,10 @@ describe("proxy log filters", () => {
       screen.getByRole("textbox", { name: "Search model, error, path, request ID" }),
       { target: { value: " quota " } },
     );
-    fireEvent.click(screen.getByRole("button", { name: "Exact filters" }));
-    expect(document.querySelector(".log-filter-bar")).toHaveClass("is-expanded");
+    expect(screen.queryByRole("button", { name: "Exact filters" })).not.toBeInTheDocument();
+    const filterBar = document.querySelector(".log-filter-main");
+    expect(filterBar).toContainElement(screen.getByRole("textbox", { name: "Model" }));
+    expect(filterBar).toContainElement(screen.getByRole("button", { name: "Export CSV" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Model" }), {
       target: { value: " gpt-image-2 " },
     });
@@ -188,7 +190,6 @@ describe("proxy log filters", () => {
   it("filters the list by client token and clears it again", async () => {
     const { requests } = renderLogs();
     await screen.findByText("fast-model");
-    fireEvent.click(screen.getByRole("button", { name: "Exact filters" }));
     fireEvent.click(screen.getByRole("button", { name: "Token" }));
     fireEvent.click(screen.getByRole("option", { name: "cli-token" }));
     await waitFor(() => expect(requests.at(-1)!.get("downstream_key_id")).toBe("9"));
@@ -197,7 +198,7 @@ describe("proxy log filters", () => {
     expect(screen.getByRole("button", { name: "Token" })).toHaveTextContent("All tokens");
   });
 
-  it("opens the exact filters when the URL already carries a token filter", async () => {
+  it("shows the token filter when the URL already carries a token filter", async () => {
     renderLogs("/logs?downstream_key_id=9");
     await screen.findByText("fast-model");
     expect(screen.getByRole("button", { name: "Token" })).toHaveTextContent("cli-token");

@@ -847,7 +847,7 @@ function AuthenticatedShell({ onUnauthorized }: { onUnauthorized: () => void }) 
     // Releasing the gateway's image is an operator's decision.
     enabled: role === null || role === "owner",
     staleTime: 10 * 60_000,
-    refetchInterval: 30 * 60_000,
+    refetchInterval: 5 * 60_000,
   });
 
   useEffect(() => {
