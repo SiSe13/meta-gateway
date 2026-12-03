@@ -594,38 +594,39 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
         : direction === "backup_import"
           ? webdavBackupImportResult
           : webdavUploadResult;
-    if (fresh) return fresh;
     const status = webdavStatus.data;
-    if (!status) return null;
-    if (direction === "backup_import") return status.last_backup_import ?? null;
-    return direction === "download" ? (status.last_download ?? null) : (status.last_upload ?? null);
+    const saved =
+      direction === "backup_import"
+        ? status?.last_backup_import
+        : direction === "download"
+          ? status?.last_download
+          : status?.last_upload;
+    if (!fresh) return saved ?? null;
+    return saved && Date.parse(saved.fetched_at) > Date.parse(fresh.fetched_at) ? saved : fresh;
   };
 
-  const webdavResultBlock = (direction: "download" | "upload" | "backup_import") => {
-    const result = webdavResultFor(direction);
+  // 每个连接只展示最近一次结果，完整诊断信息按需在悬浮提示里查看。
+  const webdavResultTip = (directions: Array<"download" | "upload" | "backup_import">) => {
+    const result = directions
+      .map(webdavResultFor)
+      .filter((item) => item !== null)
+      .sort((a, b) => Date.parse(b.fetched_at) - Date.parse(a.fetched_at))[0];
     if (!result) return null;
     const resultStatus =
       result.status === "success" || result.status === "skipped" ? result.status : "failed";
+    const details = [
+      t(`status.${resultStatus}`),
+      formatWebDAVResultMessage(result, t),
+      result.encrypted ? t("exchange.webdavEncrypted") : null,
+      result.latency_ms != null ? `${result.latency_ms} ${t("exchange.webdavMilliseconds")}` : null,
+      result.target_url ? `${t("exchange.webdavResolvedTarget")}\n${result.target_url}` : null,
+    ]
+      .filter((line) => line !== null)
+      .join("\n");
     return (
-      <div className="exchange-preview">
-        <div className="exchange-preview-head">
-          <strong>{t("exchange.webdavLastResult")}</strong>
-          <StatusBadge value={resultStatus} />
-        </div>
-        <p className="exchange-panel-note">
-          {formatWebDAVResultMessage(result, t)}
-          {result.encrypted ? ` · ${t("exchange.webdavEncrypted")}` : ""}
-          {result.latency_ms != null
-            ? ` · ${result.latency_ms} ${t("exchange.webdavMilliseconds")}`
-            : ""}
-        </p>
-        {result.target_url ? (
-          <div className="webdav-resolved-target">
-            <span>{t("exchange.webdavResolvedTarget")}</span>
-            <code>{result.target_url}</code>
-          </div>
-        ) : null}
-      </div>
+      <InfoTip label={details} className="webdav-last-result">
+        {t("exchange.webdavLastResult")}
+      </InfoTip>
     );
   };
 
@@ -815,6 +816,7 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
             ) : (
               <span className="exchange-empty">{t("exchange.webdavCardNotConfigured")}</span>
             )}
+            {webdavResultTip(["upload", "backup_import"])}
           </div>
           <div className="webdav-action-group webdav-settings-actions">
             <Button
@@ -843,8 +845,6 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
           </div>
         </div>
       </div>
-      {webdavResultBlock("upload")}
-      {webdavResultBlock("backup_import")}
 
       {confirmReplaceSync ? (
         <Dialog
@@ -987,6 +987,7 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
             ) : (
               <span className="exchange-empty">{t("exchange.webdavCardNotConfigured")}</span>
             )}
+            {webdavResultTip(["download"])}
           </div>
           <div className="webdav-action-group webdav-settings-actions">
             <Button
@@ -1015,7 +1016,6 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
           </div>
         </div>
       </div>
-      {webdavResultBlock("download")}
 
       {((webdavSave.isError && webdavSave.variables?.scope === "aah") ||
         (webdavTest.isError && webdavTest.variables?.direction === "download") ||
@@ -1094,7 +1094,7 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
             <label className="check" key={c.id}>
               <CheckboxControl
                 checked={exportAll || selected.includes(c.id)}
-                aria-label={`${c.name} #${c.id}`}
+                aria-label={c.name}
                 onChange={(e) =>
                   setSelected(
                     e.target.checked ? [...selected, c.id] : selected.filter((id) => id !== c.id),
@@ -1104,8 +1104,7 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
               <span className="exchange-channel-label">
                 <strong>{c.name}</strong>
                 <small>
-                  #{c.id}
-                  {c.group_name ? ` · ${formatGroupName(c.group_name, t)}` : ""}
+                  {formatGroupName(c.group_name, t)}
                   {c.status !== "enabled" ? ` · ${c.status}` : ""}
                 </small>
               </span>
@@ -1372,7 +1371,7 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
               <ul>
                 {(importResult.skipped ?? []).slice(0, 8).map((row) => (
                   <li key={`skip-${row.index}-${row.reason}`}>
-                    <span>{row.name || `#${row.index + 1}`}</span>
+                    <span>{row.name || t("common.unnamedEntry")}</span>
                     <small className="mono">
                       {t(`exchange.skipReason.${skipReasonKey(row.reason)}`)}
                     </small>
@@ -1412,7 +1411,9 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
                   {shownKeys.map((item) => (
                     <li key={`ks-${item.channel_id}-${item.status}`}>
                       <span>
-                        {t("exchange.issueKeySync")} #{item.channel_id}
+                        {t("exchange.issueKeySync")} ·{" "}
+                        {channels.data?.find((channel) => channel.id === item.channel_id)?.name ||
+                          t("common.unnamedChannel")}
                       </span>
                       <StatusBadge value={item.status} />
                       {item.category ? <small className="mono">{item.category}</small> : null}
@@ -1421,7 +1422,9 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
                   {shownDisc.map((item) => (
                     <li key={`d-${item.channel_id}-${item.status}`}>
                       <span>
-                        {t("exchange.issueDiscovery")} #{item.channel_id}
+                        {t("exchange.issueDiscovery")} ·{" "}
+                        {channels.data?.find((channel) => channel.id === item.channel_id)?.name ||
+                          t("common.unnamedChannel")}
                       </span>
                       <StatusBadge value={item.status} />
                       {item.category ? <small className="mono">{item.category}</small> : null}

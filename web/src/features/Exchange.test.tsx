@@ -245,7 +245,12 @@ describe("exchange task workspace", () => {
     );
     fireEvent.click(await within(webdavPanel()).findByRole("button", { name: "Test connection" }));
 
-    expect(await screen.findByText(targetURL)).toBeVisible();
+    const result = await within(webdavPanel()).findByText("Last result");
+    expect(screen.queryByText(targetURL)).not.toBeInTheDocument();
+    fireEvent.mouseEnter(result);
+    expect(screen.getByRole("tooltip")).toHaveTextContent(targetURL);
+    fireEvent.mouseLeave(result);
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   });
 
   it("localizes the previous WebDAV result, status and latency", async () => {
@@ -273,9 +278,110 @@ describe("exchange task workspace", () => {
     );
     mount();
 
-    expect(await screen.findByText("云端备份已增量导入。 · 加密备份 · 12 毫秒")).toBeVisible();
-    expect(screen.getByText("成功")).toBeVisible();
+    const result = await screen.findByText("上次结果");
+    expect(screen.queryByText("成功")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    fireEvent.focus(result);
+    const tooltip = screen.getByRole("tooltip");
+    expect(tooltip).toHaveTextContent("成功");
+    expect(tooltip).toHaveTextContent("云端备份已增量导入。");
+    expect(tooltip).toHaveTextContent("加密备份");
+    expect(tooltip).toHaveTextContent("12 毫秒");
+    expect(result).toHaveAttribute("aria-describedby", tooltip.id);
+    fireEvent.blur(result);
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   });
+
+  it("hides last-result entries when neither connection has a result", async () => {
+    mount();
+    await waitFor(() =>
+      expect(downloadUrlField()).toHaveValue("https://cloud-stored.example/dav/"),
+    );
+    expect(screen.queryByText("Last result")).not.toBeInTheDocument();
+  });
+
+  it("refreshes the hovered result when a newer scheduled backup arrives", async () => {
+    const { client } = mount();
+    await waitFor(() =>
+      expect(downloadUrlField()).toHaveValue("https://cloud-stored.example/dav/"),
+    );
+    fireEvent.click(within(webdavPanel()).getByRole("button", { name: "Test connection" }));
+    const result = await within(webdavPanel()).findByText("Last result");
+    fireEvent.mouseEnter(result);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Success");
+
+    act(() => {
+      client.setQueryData<WebDAVStatus>(["webdav-status"], {
+        ...webdavStatus(),
+        last_upload: {
+          status: "failed",
+          source: "scheduled",
+          fetched_at: "2026-12-03T00:00:00Z",
+          target_url: "https://cloud.example/latest.json",
+        },
+      });
+    });
+    await waitFor(() => expect(screen.getByRole("tooltip")).toHaveTextContent("Failed"));
+    expect(screen.getByRole("tooltip")).toHaveTextContent("https://cloud.example/latest.json");
+  });
+
+  it.each(["upload", "backup_import"] as const)(
+    "shows only the latest cloud result beside the configured badge when %s is newer",
+    async (latest) => {
+      settingsReply = () => settings({ upload_configured: true, download_configured: true });
+      const original = fetch;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+          new URL(String(input), "http://localhost").pathname === "/admin/webdav/status"
+            ? Promise.resolve(
+                json({
+                  ...webdavStatus(),
+                  last_upload: {
+                    status: "success",
+                    source: "manual",
+                    fetched_at:
+                      latest === "upload" ? "2026-12-03T02:00:00Z" : "2026-12-03T01:00:00Z",
+                    target_url: "https://cloud.example/upload.json",
+                  },
+                  last_backup_import: {
+                    status: "failed",
+                    source: "manual",
+                    fetched_at:
+                      latest === "backup_import" ? "2026-12-03T02:00:00Z" : "2026-12-03T01:00:00Z",
+                    target_url: "https://cloud.example/import.json",
+                  },
+                  last_download: {
+                    status: "skipped",
+                    source: "manual",
+                    fetched_at: "2026-12-03T03:00:00Z",
+                    target_url: "https://aah.example/download.json",
+                  },
+                }),
+              )
+            : original(input, init),
+        ),
+      );
+      mount();
+
+      const result = await within(webdavPanel()).findByText("Last result");
+      expect(within(webdavPanel()).getAllByText("Last result")).toHaveLength(1);
+      await waitFor(() => expect(result.previousElementSibling).toHaveTextContent("Ready to sync"));
+      fireEvent.mouseEnter(result);
+      expect(screen.getByRole("tooltip")).toHaveTextContent(
+        latest === "upload"
+          ? "https://cloud.example/upload.json"
+          : "https://cloud.example/import.json",
+      );
+      expect(screen.getByRole("tooltip")).toHaveTextContent(
+        latest === "upload" ? "Success" : "Failed",
+      );
+      fireEvent.mouseLeave(result);
+      fireEvent.mouseEnter(within(aahImportPanel()).getByText("Last result"));
+      expect(screen.getByRole("tooltip")).toHaveTextContent("https://aah.example/download.json");
+      expect(screen.getByRole("tooltip")).toHaveTextContent("Skipped");
+    },
+  );
 
   it("imports the cloud backup using its own WebDAV connection", async () => {
     mount();
@@ -366,8 +472,8 @@ describe("exchange task workspace", () => {
 
   it("marks every channel selected in all mode and sends explicit ids for secret export", async () => {
     mount();
-    expect(await screen.findByRole("checkbox", { name: "Alpha site #1" })).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "Beta site #2" })).toBeChecked();
+    expect(await screen.findByRole("checkbox", { name: "Alpha site" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Beta site" })).toBeChecked();
 
     fireEvent.click(screen.getByRole("button", { name: "Export with secrets" }));
     fireEvent.click(await screen.findByRole("button", { name: "Download sensitive export" }));

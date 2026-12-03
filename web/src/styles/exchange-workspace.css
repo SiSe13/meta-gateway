@@ -20,6 +20,20 @@
 .exchange-task-content[hidden] {
   display: none;
 }
+.info-tip.webdav-last-result {
+  width: auto;
+  height: 28px;
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 12px;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.info-tip.webdav-last-result:hover,
+.info-tip.webdav-last-result:focus-visible {
+  transform: none;
+}
 .exchange-task-import {
   max-width: 720px;
 }

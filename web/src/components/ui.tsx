@@ -589,7 +589,15 @@ type InfoTipPosition = {
   placement: InfoTipPlacement;
 };
 
-export function InfoTip({ label }: { label: string }) {
+export function InfoTip({
+  label,
+  children,
+  className = "",
+}: {
+  label: string;
+  children?: ReactNode;
+  className?: string;
+}) {
   const triggerRef = useRef<HTMLSpanElement | null>(null);
   const bubbleRef = useRef<HTMLSpanElement | null>(null);
   const tooltipId = useId();
@@ -663,7 +671,7 @@ export function InfoTip({ label }: { label: string }) {
       window.removeEventListener("resize", reposition);
       window.removeEventListener("scroll", reposition, true);
     };
-  }, [open, placeBubble]);
+  }, [open, placeBubble, label]);
 
   useEffect(() => {
     const bubble = bubbleRef.current;
@@ -699,17 +707,17 @@ export function InfoTip({ label }: { label: string }) {
     <>
       <span
         ref={triggerRef}
-        className="info-tip"
+        className={`info-tip ${className}`.trim()}
         tabIndex={0}
-        role="img"
-        aria-label={label}
+        role={children ? undefined : "img"}
+        aria-label={children ? undefined : label}
         aria-describedby={open ? tooltipId : undefined}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
       >
-        <Info size={13} aria-hidden="true" />
+        {children ?? <Info size={13} aria-hidden="true" />}
       </span>
       {bubble}
     </>
