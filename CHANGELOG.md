@@ -4,6 +4,19 @@ All notable changes to Meta Gateway are documented here. Versions follow
 [SemVer](https://semver.org/); each entry lands together with its git tag and
 Docker image (`sise13/meta-gateway:<version>`).
 
+## [v1.2.6] - 2026-12-03
+
+### Improved
+
+- 软件更新弹框移除重复的“检测更新”按钮，打开时自动检查；后台检测间隔缩短为 15 分钟，控制台每 5 分钟刷新版本状态。
+- 模型卡片价格按输入、输出与缓存读取分列展示，统一使用较小、浅色的 `1M` 单位；未配置缓存读取价格时不再显示输入价格作为缓存报价。
+- 个人模型页不显示“就绪”徽标，仅在有探测样本时展示可用率状态。
+- 请求记录直接展示查询条件，调整搜索框宽度、操作按钮配色与导出位置，并适配窄屏换行布局。
+
+### Tests
+
+- 补充更新检测周期、更新弹框、个人模型状态、模型单价和请求记录筛选的回归覆盖。
+
 ## [v1.2.5] - 2026-12-03
 
 ### Fixed
