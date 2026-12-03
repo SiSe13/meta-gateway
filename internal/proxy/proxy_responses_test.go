@@ -391,8 +391,8 @@ func TestResponsesInputRejectionRetriesTranslatedChat(t *testing.T) {
 	}
 }
 
-// Responses 传输超时或取消时，仅未写出且未绑定会话的请求可继续换渠道。
-func TestResponsesTransportFailureFailoverRequiresUnwrittenRequest(t *testing.T) {
+// Responses 写出后的超时允许自包含推理换渠道，取消和有副作用的请求仍保留保护。
+func TestResponsesTransportFailureFailover(t *testing.T) {
 	const success = `{"object":"response","status":"completed","output":[]}`
 	for _, tc := range []struct {
 		name                string
@@ -407,8 +407,14 @@ func TestResponsesTransportFailureFailoverRequiresUnwrittenRequest(t *testing.T)
 		{name: "tool response timed out before write", body: `{"model":"model","input":"hi","tools":[{"type":"function","name":"lookup"}]}`, err: context.DeadlineExceeded, wantFailover: true},
 		{name: "plain response canceled after write", body: `{"model":"model","input":"hi"}`, err: context.Canceled, writtenWithoutReply: true},
 		{name: "tool response canceled after write", body: `{"model":"model","input":"hi","tools":[{"type":"function","name":"lookup"}]}`, err: context.Canceled, writtenWithoutReply: true},
-		{name: "plain response timed out after write", body: `{"model":"model","input":"hi"}`, err: context.DeadlineExceeded, writtenWithoutReply: true},
-		{name: "tool response timed out after write", body: `{"model":"model","input":"hi","tools":[{"type":"function","name":"lookup"}]}`, err: context.DeadlineExceeded, writtenWithoutReply: true},
+		{name: "plain response timed out after write", body: `{"model":"model","input":"hi"}`, err: context.DeadlineExceeded, writtenWithoutReply: true, wantFailover: true},
+		{name: "tool response timed out after write", body: `{"model":"model","input":"hi","tools":[{"type":"function","name":"lookup"}]}`, err: context.DeadlineExceeded, writtenWithoutReply: true, wantFailover: true},
+		{name: "server tool response timed out after write", body: `{"model":"model","input":"hi","tools":[{"type":"mcp"}]}`, err: context.DeadlineExceeded, writtenWithoutReply: true},
+		{name: "read only search timed out after write", body: `{"model":"model","input":"hi","tools":[{"type":"web_search"}]}`, err: context.DeadlineExceeded, writtenWithoutReply: true, wantFailover: true},
+		{name: "client tool history timed out after write", body: `{"model":"model","input":[{"type":"function_call","name":"lookup","call_id":"call_1","arguments":"{}"},{"type":"function_call_output","call_id":"call_1","output":"ok"}]}`, err: context.DeadlineExceeded, writtenWithoutReply: true, wantFailover: true},
+		{name: "custom tool timed out after write", body: `{"model":"model","input":"hi","tools":[{"type":"custom","name":"patch"}],"tool_choice":{"type":"custom","name":"patch"}}`, err: context.DeadlineExceeded, writtenWithoutReply: true, wantFailover: true},
+		{name: "loaded client tool timed out after write", body: `{"model":"model","input":[{"type":"tool_search_output","tools":[{"type":"namespace","name":"local","tools":[{"type":"function","name":"lookup"}]}]}],"tools":[{"type":"tool_search","execution":"client"}]}`, err: context.DeadlineExceeded, writtenWithoutReply: true, wantFailover: true},
+		{name: "account response timed out after write", body: `{"model":"model","input":"hi","previous_response_id":"resp_1"}`, err: context.DeadlineExceeded, writtenWithoutReply: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			upstream := &queuedRelay{results: []*relay.Result{

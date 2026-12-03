@@ -533,6 +533,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 		// is not on the image whitelist would otherwise cool the member down and
 		// move on).
 		stopWalk := false
+		responsesTimeoutFailover := false
 		errorRulePassthrough := false
 		errorRuleName := ""
 
@@ -638,6 +639,8 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 						sendCtx = relay.WithSingleSend(sendCtx)
 					}
 					sent := s.upstreamFor(req.OpenAIPath).ForwardWithHeaders(sendCtx, req.Method, targetURL, headers, body)
+					responsesTimeoutFailover = responsesTimeoutMayFailover(req.OpenAIPath, req.Body, sent) &&
+						responsesTimeoutMayFailover(path, body, sent)
 					replayDecisions = append(replayDecisions, newReplayDecision(sendRisk, sent, false))
 					return sent
 				}
@@ -906,6 +909,14 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 					normalizedRelayPath(req.OpenAIPath) == "responses" && !retrySafe {
 					canTryNextChannel = attemptRisk != accountRequest && !result.WrittenWithoutReply
 				}
+				// 自包含的推理在响应头超时后直接换渠道，避免在同站点反复等待。
+				responsesTimeoutFailover = responsesTimeoutFailover && ctx.Err() == nil &&
+					!attemptDeadlineFired && attemptRisk != accountRequest
+				if responsesTimeoutFailover {
+					category = "transport"
+					retryable = true
+					canTryNextChannel = true
+				}
 				localAdapterFailure := isLocalFailure(result.Err)
 				// 401 refresh-retry: an expired session/access-token credential is
 				// re-established through the check-in machinery exactly once per
@@ -960,6 +971,9 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 					result != nil && result.Err == nil &&
 					(result.StatusCode == http.StatusNotFound || result.StatusCode == http.StatusMethodNotAllowed)
 				replayStopReason := attemptRisk.stopReason(result, responsesInputMismatch || responsesEndpointRejected)
+				if responsesTimeoutFailover {
+					replayStopReason = ""
+				}
 				if attemptRisk == toolRequest && result != nil && result.Err == nil &&
 					result.StatusCode == http.StatusServiceUnavailable && configuredToolServiceUnavailable {
 					replayStopReason = ""
@@ -982,9 +996,9 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 					audit.ErrorClass = category
 					imageSameKeyAllowed := !imageMutation(req) || !imagesReplayOnReject || imagesReplayUncertain ||
 						(imagesReplayAmbiguous && result.Err == nil && result.StatusCode >= 500)
-					audit.AllowSameKeyRetry = replayStopReason == "" && imageSameKeyAllowed && retryable && keyAttempt < keyRetries &&
+					audit.AllowSameKeyRetry = !responsesTimeoutFailover && replayStopReason == "" && imageSameKeyAllowed && retryable && keyAttempt < keyRetries &&
 						ctx.Err() == nil && !attemptDeadlineFired
-					audit.AllowKeyRotation = replayStopReason == "" && keyIndex+1 < len(apiKeys) &&
+					audit.AllowKeyRotation = !responsesTimeoutFailover && replayStopReason == "" && keyIndex+1 < len(apiKeys) &&
 						(retryable || toolKeyFailover)
 					audit.AllowCrossChannelFailover = replayStopReason == "" && canTryNextChannel &&
 						ctx.Err() == nil && !pinnedUpstream(req) && attempt < maxAttempts &&
@@ -1018,7 +1032,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 						audit.ReasonCode = "error_rule_passthrough"
 					}
 				}
-				if errorRulePassthrough {
+				if errorRulePassthrough || responsesTimeoutFailover {
 					break
 				}
 				// The channel consecutive-failure counter is incremented exactly once
@@ -1070,11 +1084,11 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 			if refreshed && result.Err == nil && result.StatusCode >= 200 && result.StatusCode < 300 {
 				category = "refresh_retry"
 			}
-			if keyIndex == len(apiKeys)-1 || stopWalk || errorRulePassthrough || (result.Err == nil && !retryable) ||
+			if keyIndex == len(apiKeys)-1 || stopWalk || errorRulePassthrough || responsesTimeoutFailover || (result.Err == nil && !retryable) ||
 				(attemptRisk == toolRequest && (retryable || toolKeyFailover) && keyIndex+1 < len(apiKeys)) {
 				s.recordAttempt(req, candidate, attempt+1, result, category, keyFingerprint(apiKey.Secret), apiKey.CredentialID)
 			}
-			if stopWalk || errorRulePassthrough || (!retryable && !toolKeyFailover) {
+			if stopWalk || errorRulePassthrough || responsesTimeoutFailover || (!retryable && !toolKeyFailover) {
 				break
 			}
 			if errors.Is(result.Err, context.Canceled) || errors.Is(result.Err, context.DeadlineExceeded) || ctx.Err() != nil {

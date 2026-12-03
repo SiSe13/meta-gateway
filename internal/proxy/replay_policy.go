@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"strings"
 
@@ -126,6 +127,103 @@ func replayRiskForRequest(req Request) replayRisk {
 
 // 缺失字段及 JSON null 都不携带状态。
 func nonNull(raw json.RawMessage) bool { return len(raw) != 0 && string(raw) != "null" }
+
+type responsesReplayTool struct {
+	Type      string                `json:"type"`
+	Execution string                `json:"execution"`
+	Tools     []responsesReplayTool `json:"tools"`
+}
+
+// 客户端函数与只读网页/工具搜索不执行外部写入；名称空间和动态加载也必须逐项检查。
+func responsesToolsMayReplay(tools []responsesReplayTool) bool {
+	for len(tools) > 0 {
+		tool := tools[0]
+		tools = tools[1:]
+		switch tool.Type {
+		case "function", "custom", "web_search", "web_search_preview", "web_search_preview_2025_03_11":
+		case "namespace", "allowed_tools":
+			tools = append(tools, tool.Tools...)
+		case "tool_search":
+			if tool.Execution != "" && tool.Execution != "server" && tool.Execution != "client" {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// 响应头超时可迁移自包含的 Responses 推理；客户端尚未拿到内容，不会重复执行函数。
+// 有副作用的服务端工具、未知输入和账号引用仍保留保护，不能凭超时推断它们未执行。
+func responsesTimeoutMayFailover(path string, body []byte, result *relay.Result) bool {
+	var timeout net.Error
+	if normalizedRelayPath(path) != "responses" || result == nil || result.StatusCode != 0 ||
+		!errors.As(result.Err, &timeout) || !timeout.Timeout() || isLocalFailure(result.Err) ||
+		requestReplayRisk(path, body) == accountRequest {
+		return false
+	}
+	var doc struct {
+		Tools      []responsesReplayTool `json:"tools"`
+		Input      json.RawMessage       `json:"input"`
+		ToolChoice json.RawMessage       `json:"tool_choice"`
+	}
+	if json.Unmarshal(body, &doc) != nil {
+		return false
+	}
+	if nonNull(doc.ToolChoice) {
+		var mode string
+		if json.Unmarshal(doc.ToolChoice, &mode) == nil {
+			if mode != "auto" && mode != "none" && mode != "required" {
+				return false
+			}
+		} else {
+			var choice responsesReplayTool
+			if json.Unmarshal(doc.ToolChoice, &choice) != nil {
+				return false
+			}
+			doc.Tools = append(doc.Tools, choice)
+		}
+	}
+	if len(doc.Input) == 0 || doc.Input[0] == '"' || bytes.Equal(doc.Input, []byte("null")) {
+		return responsesToolsMayReplay(doc.Tools)
+	}
+	var items []struct {
+		Type    string                `json:"type"`
+		Content json.RawMessage       `json:"content"`
+		Tools   []responsesReplayTool `json:"tools"`
+	}
+	if json.Unmarshal(doc.Input, &items) != nil {
+		return false
+	}
+	for _, item := range items {
+		switch item.Type {
+		case "", "message":
+			if len(item.Content) == 0 || item.Content[0] == '"' {
+				continue
+			}
+			var parts []struct {
+				Type string `json:"type"`
+			}
+			if json.Unmarshal(item.Content, &parts) != nil {
+				return false
+			}
+			for _, part := range parts {
+				switch part.Type {
+				case "input_text", "output_text", "input_image", "input_file", "refusal":
+				default:
+					return false
+				}
+			}
+		case "function_call", "function_call_output", "custom_tool_call", "custom_tool_call_output", "reasoning", "web_search_call", "tool_search_call":
+		case "tool_search_output", "additional_tools":
+			doc.Tools = append(doc.Tools, item.Tools...)
+		default:
+			return false
+		}
+	}
+	return responsesToolsMayReplay(doc.Tools)
+}
 
 // 返回禁止再次发送的原因；许可仅表示安全门放行，预算和错误规则仍须另行满足。
 func (risk replayRisk) stopReason(result *relay.Result, inputMismatch bool) string {
