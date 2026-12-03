@@ -17,6 +17,12 @@ func TestRepoTracksCurrentFork(t *testing.T) {
 	}
 }
 
+func TestDefaultInterval(t *testing.T) {
+	if got := New(func() bool { return true }).Interval(); got != 15*time.Minute {
+		t.Fatalf("update check interval = %s, want 15m", got)
+	}
+}
+
 func TestIsNewer(t *testing.T) {
 	cases := []struct {
 		tag     string

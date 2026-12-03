@@ -25,7 +25,7 @@ const (
 	// defaultTimeout bounds a single GitHub API call.
 	defaultTimeout = 5 * time.Second
 	// DefaultInterval is both the background cadence and the cache TTL.
-	DefaultInterval = time.Hour
+	DefaultInterval = 15 * time.Minute
 )
 
 // Status is the cached outcome of the most recent comparison.
