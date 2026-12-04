@@ -160,9 +160,8 @@
 .model-health-badge.is-unknown {
   color: var(--muted);
 }
-/* Upstream state. The dot carries the tone (so the rule is legible without
-   colour), the figure carries the number, and the source line says which
-   question was answered: the gateway's probes, not this account's calls. */
+/* Upstream state: show the availability bars and aggregate percentage without
+   a text label so the signal stays compact inside the model card. */
 .model-card-health {
   display: flex;
   align-items: center;
