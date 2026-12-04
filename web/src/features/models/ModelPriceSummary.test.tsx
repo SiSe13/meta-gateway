@@ -41,6 +41,7 @@ it("renders the same scoped reference without sending credentials to admin endpo
   expect((await screen.findByText("Input")).parentElement).toHaveTextContent("$1.00 – $2.00 / 1M");
   expect(screen.getByText("Output").parentElement).toHaveTextContent("$3.00 / 1M");
   expect(screen.getByText("Cache read").parentElement).toHaveTextContent("$0.2 / 1M");
+  expect(screen.queryByText(/Includes model ratio/)).not.toBeInTheDocument();
   expect(calls.mock.calls[0]?.[0]).toContain("/me/model-pricing?");
   expect(screen.queryByRole("spinbutton")).toBeNull();
   expect(screen.queryByRole("button", { name: "Update reference" })).toBeNull();

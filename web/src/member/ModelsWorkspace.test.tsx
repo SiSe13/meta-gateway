@@ -107,12 +107,13 @@ it("shows the platform probe rate, then clears catalogue filters", async () => {
   expect(container.querySelector(".model-card .model-facts")).toBeInTheDocument();
   expect(container.querySelector(".model-card-usage")).toHaveTextContent("0 requests");
   expect(container.querySelector(".model-card-health")).toHaveTextContent("80.0%");
-  expect(container.querySelector(".model-card-health-label")).toHaveTextContent(
-    "Active probe success rate",
+  expect(container.querySelector(".model-card-health-label")).toBeNull();
+  expect(container.querySelector(".model-card-health")?.firstElementChild).toHaveClass(
+    "availability-bars",
   );
   expect(container.querySelector(".model-card-health .availability-bars")).toHaveAttribute(
     "title",
-    "Active probes passed: 8/10",
+    "Success rate: 80.0%",
   );
   expect(container.querySelectorAll(".model-card-health .availability-bar")).toHaveLength(24);
   expect(container.querySelector(".model-card-status")).toBeNull();
@@ -225,13 +226,11 @@ it("shows an empty probe rate when the model has no probe samples", async () => 
 
   expect((await screen.findAllByText("gpt-unprobed")).length).toBeGreaterThan(0);
   expect(container.querySelector(".model-card-status")).toBeNull();
-  expect(container.querySelector(".model-card-health-label")).toHaveTextContent(
-    "24h request success rate",
-  );
+  expect(container.querySelector(".model-card-health-label")).toBeNull();
   expect(container.querySelector(".model-health-figure")).toHaveTextContent("80.0%");
   expect(container.querySelector(".model-card-health .availability-bars")).toHaveAttribute(
     "title",
-    "Model requests in the last 24 hours succeeded: 4/5",
+    "Success rate: 80.0%",
   );
 });
 
@@ -272,11 +271,13 @@ it("shows a dash when neither probes nor platform requests have results", async 
   );
 
   expect((await screen.findAllByText("gpt-no-results")).length).toBeGreaterThan(0);
-  expect(container.querySelector(".model-card-health-label")).toHaveTextContent(
-    "24h request success rate",
-  );
+  expect(container.querySelector(".model-card-health-label")).toBeNull();
   expect(container.querySelector(".model-health-figure")).toHaveTextContent("—");
   expect(container.querySelectorAll(".model-card-health .availability-bar")).toHaveLength(0);
+  expect(container.querySelector(".model-card-health .availability-bars")).toHaveAttribute(
+    "title",
+    "No success rate data",
+  );
 });
 
 it("filters the catalogue by normalized model supplier", async () => {

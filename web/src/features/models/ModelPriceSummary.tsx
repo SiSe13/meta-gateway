@@ -142,15 +142,12 @@ export function ModelPriceSummary({
               );
             })}
           </dl>
-          {data.per_request.max > 0 || data.ratio !== 1 || data.status === "partially_priced" ? (
+          {data.per_request.max > 0 || data.status === "partially_priced" ? (
             <div className="model-price-notes">
               {data.per_request.max > 0 ? (
                 <span>
                   {t("modelsPage.price.perCall")}: {range(data.per_request)}
                 </span>
-              ) : null}
-              {data.ratio !== 1 ? (
-                <span>{t("modelsPage.cardPriceNote", { ratio: data.ratio })}</span>
               ) : null}
               {data.status === "partially_priced" ? (
                 // Some candidates are unpriced, so a low end of zero reflects an

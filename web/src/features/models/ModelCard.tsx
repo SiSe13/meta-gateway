@@ -112,11 +112,9 @@ export function ModelCard({
   useCurrency();
   const healthSamples =
     health && health.samples > 0 ? health.samples : (health?.platformSamples ?? 0);
-  const healthOKSamples =
-    health && health.samples > 0 ? health.okSamples : (health?.platformOKSamples ?? 0);
   const healthAvailability =
     health && health.samples > 0 ? health.availability : (health?.platformSuccessRate ?? 0);
-  const healthSource = health && health.samples > 0 ? "probe" : "requests";
+  const healthPercent = `${(Math.floor(Math.max(0, Math.min(1, healthAvailability)) * 1000) / 10).toFixed(1)}%`;
   const healthTone =
     !health || healthSamples === 0
       ? "unknown"
@@ -187,24 +185,12 @@ export function ModelCard({
       {health ? (
         // 有主动探测样本时优先显示探测结果，否则回退到平台请求成功率。
         <div className={`model-card-health is-${healthTone}`}>
-          <span className="model-card-health-label">
-            {t(
-              healthSource === "probe"
-                ? "modelsPage.health.probeRate"
-                : "modelsPage.health.requestRate",
-            )}
-          </span>
           <span
             className={`availability-bars${healthSamples === 0 ? " is-empty" : ""}`}
             aria-hidden="true"
             title={
               healthSamples > 0
-                ? t(
-                    healthSource === "probe"
-                      ? "modelsPage.health.probeAggregate"
-                      : "modelsPage.health.requestAggregate",
-                    { ok: healthOKSamples, total: healthSamples },
-                  )
+                ? t("modelsPage.health.rateHint", { percent: healthPercent })
                 : t("modelsPage.health.noResults")
             }
           >
@@ -218,9 +204,7 @@ export function ModelCard({
               : null}
           </span>
           <strong className={`model-health-figure is-${healthTone}`}>
-            {healthSamples > 0
-              ? `${(Math.floor(Math.max(0, Math.min(1, healthAvailability)) * 1000) / 10).toFixed(1)}%`
-              : "—"}
+            {healthSamples > 0 ? healthPercent : "—"}
           </strong>
         </div>
       ) : null}
