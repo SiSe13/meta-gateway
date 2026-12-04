@@ -4,6 +4,17 @@ All notable changes to Meta Gateway are documented here. Versions follow
 [SemVer](https://semver.org/); each entry lands together with its git tag and
 Docker image (`sise13/meta-gateway:<version>`).
 
+## [v1.2.7] - 2026-12-04
+
+### Improved
+
+- 个人模型卡片显示平台探测成功率；暂无探测记录时显示占位状态。
+- 手机窄屏保留有新版本时的更新提示，并限制提示宽度以适配顶部操作区。
+
+### Tests
+
+- 补充个人模型探测成功率及无探测记录展示的回归覆盖。
+
 ## [v1.2.6] - 2026-12-03
 
 ### Improved

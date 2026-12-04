@@ -63,7 +63,7 @@ function stubFetch(
   );
 }
 
-it("shows probe state without a ready badge and clears catalogue filters", async () => {
+it("shows the platform probe rate, then clears catalogue filters", async () => {
   localStorage.setItem("meta-gateway.locale", "en");
   const requests: string[] = [];
   stubFetch(requests, ["gpt-test"], {}, [
@@ -104,6 +104,7 @@ it("shows probe state without a ready badge and clears catalogue filters", async
   expect(container.querySelector(".model-card .model-facts")).toBeInTheDocument();
   expect(container.querySelector(".model-card-usage")).toHaveTextContent("0 requests");
   expect(container.querySelector(".model-card-health")).toHaveTextContent("80.0%");
+  expect(container.querySelector(".model-card-health-label")).toHaveTextContent("Success rate");
   expect(container.querySelectorAll(".model-card-health .availability-bar")).toHaveLength(24);
   expect(container.querySelector(".model-card-status")).toBeNull();
   expect(container.querySelector(".model-facts")).toHaveTextContent("32.0k");
@@ -177,7 +178,7 @@ it("asks the price batch for the current page only when the page turns", async (
   ]);
 });
 
-it("hides the health row until there are probe samples", async () => {
+it("shows an empty probe rate when the model has no probe samples", async () => {
   localStorage.setItem("meta-gateway.locale", "en");
   const requests: string[] = [];
   stubFetch(requests, ["gpt-unprobed"], {}, [
@@ -212,7 +213,9 @@ it("hides the health row until there are probe samples", async () => {
 
   expect((await screen.findAllByText("gpt-unprobed")).length).toBeGreaterThan(0);
   expect(container.querySelector(".model-card-status")).toBeNull();
-  expect(container.querySelector(".model-card-health")).toBeNull();
+  expect(container.querySelector(".model-card-health-label")).toHaveTextContent("Success rate");
+  expect(container.querySelector(".model-health-figure")).toHaveTextContent("—");
+  expect(container.querySelectorAll(".model-card-health .availability-bar")).toHaveLength(0);
 });
 
 it("filters the catalogue by normalized model supplier", async () => {

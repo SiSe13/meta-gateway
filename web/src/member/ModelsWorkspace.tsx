@@ -154,10 +154,7 @@ export function ModelsWorkspace({
     [stats.data],
   );
   const availabilityByModel = useMemo(
-    () =>
-      new Map(
-        (availability.data ?? []).filter((row) => row.samples > 0).map((row) => [row.model, row]),
-      ),
+    () => new Map((availability.data ?? []).map((row) => [row.model, row])),
     [availability.data],
   );
   const suppliers = useMemo(() => {

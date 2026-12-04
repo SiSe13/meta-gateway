@@ -3780,6 +3780,7 @@ export const zh: Dict = {
   "modelsPage.health.down": "异常",
   "modelsPage.health.aggregate": "近 24 小时探测，多渠道合计成功 {ok}/{total} 次",
   "modelsPage.health.unprobed": "未探测",
+  "modelsPage.health.probeRate": "成功率",
   "modelsPage.health.upstreams": "{up}/{total} 个上游正常",
   "modelsPage.health.upstreamCount": "{total} 个上游",
   "modelsPage.sortLabel": "排序",

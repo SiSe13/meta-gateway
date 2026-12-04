@@ -4079,6 +4079,7 @@ export const en: Dict = {
   "modelsPage.health.down": "Down",
   "modelsPage.health.aggregate": "24h probes combined across channels: {ok}/{total} succeeded",
   "modelsPage.health.unprobed": "Not probed",
+  "modelsPage.health.probeRate": "Success rate",
   "modelsPage.health.upstreams": "{up}/{total} upstreams up",
   "modelsPage.health.upstreamCount": "{total} upstream(s)",
   "modelsPage.sortLabel": "Sort",

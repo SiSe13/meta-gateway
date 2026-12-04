@@ -171,26 +171,35 @@ export function ModelCard({
         </div>
       ) : null}
 
-      {health && health.samples > 0 ? (
+      {health ? (
         // 竖线按多渠道汇总后的成功比例着色，只表达总体比例，不伪装成时间走势。
         <div className={`model-card-health is-${healthTone}`}>
+          <span className="model-card-health-label">{t("modelsPage.health.probeRate")}</span>
           <span
-            className="availability-bars"
+            className={`availability-bars${health.samples === 0 ? " is-empty" : ""}`}
             aria-hidden="true"
-            title={t("modelsPage.health.aggregate", {
-              ok: health.okSamples,
-              total: health.samples,
-            })}
+            title={
+              health.samples > 0
+                ? t("modelsPage.health.aggregate", {
+                    ok: health.okSamples,
+                    total: health.samples,
+                  })
+                : t("modelsPage.health.unprobed")
+            }
           >
-            {Array.from({ length: 24 }, (_, index) => (
-              <span
-                key={index}
-                className={`availability-bar ${index < Math.round(health.availability * 24) ? "is-ok" : "is-failed"}`}
-              />
-            ))}
+            {health.samples > 0
+              ? Array.from({ length: 24 }, (_, index) => (
+                  <span
+                    key={index}
+                    className={`availability-bar ${index < Math.round(health.availability * 24) ? "is-ok" : "is-failed"}`}
+                  />
+                ))
+              : null}
           </span>
           <strong className={`model-health-figure is-${healthTone}`}>
-            {(Math.floor(Math.max(0, Math.min(1, health.availability)) * 1000) / 10).toFixed(1)}%
+            {health.samples > 0
+              ? `${(Math.floor(Math.max(0, Math.min(1, health.availability)) * 1000) / 10).toFixed(1)}%`
+              : "—"}
           </strong>
         </div>
       ) : null}

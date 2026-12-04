@@ -97,7 +97,18 @@
   .console-breadcrumb { margin-right: auto; gap: 6px; font-size: 12px; }
   .console-breadcrumb > span, .console-breadcrumb > svg { display: none; }
   .console-global-actions { gap: 3px; }
-  .console-update, .console-action-divider { display: none; }
+  .console-action-divider { display: none; }
+  .console-global-actions { min-width: 0; }
+  .console-update {
+    display: flex;
+    flex: 0 1 auto;
+    max-width: min(132px, 34vw);
+    min-width: 0;
+    overflow: hidden;
+    padding: 5px 7px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .console-content { padding: 23px 16px 12px; }
   .console-page-foot { padding: 12px 16px 12px; font-size: var(--text-xs); gap: 9px; }
   .console-nav-drawer .drawer { width: min(310px, calc(100vw - 24px)) !important; max-width: calc(100vw - 24px) !important; height: calc(100dvh - 24px); left: 12px !important; right: auto !important; top: 12px; border-radius: 20px; }
