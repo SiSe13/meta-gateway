@@ -87,13 +87,16 @@ type memberModelHealthView struct {
 	Upstreams int `json:"upstreams"`
 	Probed    int `json:"probed"`
 	Healthy   int `json:"healthy"`
-	// Samples is the probe history the ratio covers. Availability is meaningless
-	// when it is 0 — the console renders "不适用" instead of a fabricated 100%.
+	// Samples is active-probe history; Availability is undefined when it is 0.
 	Samples      int     `json:"samples"`
 	OKSamples    int     `json:"ok_samples"`
 	Availability float64 `json:"availability"`
-	AvgLatencyMS int     `json:"avg_latency_ms"`
-	LastProbedAt string  `json:"last_probed_at"`
+	// PlatformSamples counts real route requests in the same 24-hour window.
+	PlatformSamples     int     `json:"platform_samples"`
+	PlatformOKSamples   int     `json:"platform_ok_samples"`
+	PlatformSuccessRate float64 `json:"platform_success_rate"`
+	AvgLatencyMS        int     `json:"avg_latency_ms"`
+	LastProbedAt        string  `json:"last_probed_at"`
 }
 
 func (h *TeamHandler) myModelAvailability(w http.ResponseWriter, r *http.Request) {
@@ -108,7 +111,6 @@ func (h *TeamHandler) myModelAvailability(w http.ResponseWriter, r *http.Request
 		teamFail(w, 500, "health_unavailable")
 		return
 	}
-
 	type aggregate struct {
 		view         memberModelHealthView
 		okSamples    int
@@ -118,6 +120,7 @@ func (h *TeamHandler) myModelAvailability(w http.ResponseWriter, r *http.Request
 		stateCount   int
 	}
 	byModel := map[string]*aggregate{}
+	allowedRoutes := make(map[int64]map[string]bool)
 	for _, row := range rows {
 		// The policy decides what the member may reach; a model they cannot call
 		// is not their business, and its absence here is not a gap.
@@ -143,9 +146,37 @@ func (h *TeamHandler) myModelAvailability(w http.ResponseWriter, r *http.Request
 		}
 		entry.view.Samples += row.Samples
 		entry.okSamples += row.OKSamples
+		// A route may have several allowed members; collect it once per model.
+		if allowedRoutes[row.RouteID] == nil {
+			allowedRoutes[row.RouteID] = map[string]bool{}
+		}
+		allowedRoutes[row.RouteID][row.Model] = true
 		if row.Samples > 0 {
 			entry.probeLatency += row.AvgLatencyMS * float64(row.Samples)
 			entry.probeWeight += row.Samples
+		}
+	}
+	now := time.Now().UTC()
+	routeIDs := make([]int64, 0, len(allowedRoutes))
+	for routeID := range allowedRoutes {
+		routeIDs = append(routeIDs, routeID)
+	}
+	if len(routeIDs) > 0 {
+		platformRoutes, err := h.db.AvailabilityRoutes(since, now, routeIDs, "")
+		if err != nil {
+			teamFail(w, 500, "health_unavailable")
+			return
+		}
+		for routeID, models := range allowedRoutes {
+			series := platformRoutes[routeID]
+			if series == nil {
+				continue
+			}
+			for model := range models {
+				entry := byModel[model]
+				entry.view.PlatformSamples += series.Samples
+				entry.view.PlatformOKSamples += series.OK
+			}
 		}
 	}
 
@@ -155,6 +186,9 @@ func (h *TeamHandler) myModelAvailability(w http.ResponseWriter, r *http.Request
 		view.OKSamples = entry.okSamples
 		if view.Samples > 0 {
 			view.Availability = float64(entry.okSamples) / float64(view.Samples)
+		}
+		if view.PlatformSamples > 0 {
+			view.PlatformSuccessRate = float64(view.PlatformOKSamples) / float64(view.PlatformSamples)
 		}
 		// Prefer the probe window's own latency; fall back to the latest state's
 		// latency when no probe history was recorded for the window at all.

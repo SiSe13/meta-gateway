@@ -191,6 +191,7 @@ func (db *DB) addMemberModelBilling(userID int64, since, until *time.Time, acc m
 // member's health view can never include a pair they may not call.
 type MemberModelProbe struct {
 	GrantID      int64   `json:"grant_id"`
+	RouteID      int64   `json:"route_id"`
 	Model        string  `json:"model"`
 	ChannelID    int64   `json:"channel_id"`
 	HasState     bool    `json:"has_state"`
@@ -226,7 +227,7 @@ func (db *DB) MemberModelProbes(since *time.Time) ([]MemberModelProbe, error) {
 		cutoff = sqliteUTC(*since)
 	}
 	args = append(args, cutoff, cutoff)
-	rows, err := db.Query(`SELECT rm.id, r.model_pattern, rm.channel_id,
+	rows, err := db.Query(`SELECT rm.id, rm.route_id, r.model_pattern, rm.channel_id,
 		mh.ok, mh.latency_ms, COALESCE(mh.probed_at,''), COALESCE(mh.source,''),
 		COALESCE(newhist.samples,hist.samples,0), COALESCE(newhist.ok_samples,hist.ok_samples,0), COALESCE(newhist.avg_latency,hist.avg_latency)
 		FROM route_members rm
@@ -255,7 +256,7 @@ func (db *DB) MemberModelProbes(since *time.Time) ([]MemberModelProbe, error) {
 		var item MemberModelProbe
 		var ok, latency sql.NullInt64
 		var avgLatency sql.NullFloat64
-		if err := rows.Scan(&item.GrantID, &item.Model, &item.ChannelID, &ok, &latency,
+		if err := rows.Scan(&item.GrantID, &item.RouteID, &item.Model, &item.ChannelID, &ok, &latency,
 			&item.ProbedAt, &item.Source, &item.Samples, &item.OKSamples, &avgLatency); err != nil {
 			return nil, fmt.Errorf("member model probes scan: %w", err)
 		}

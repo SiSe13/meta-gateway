@@ -439,6 +439,9 @@ export function ModelsWorkspace({
                                     samples: health.samples,
                                     okSamples: health.ok_samples,
                                     availability: health.availability,
+                                    platformSamples: health.platform_samples,
+                                    platformOKSamples: health.platform_ok_samples,
+                                    platformSuccessRate: health.platform_success_rate,
                                     avgLatencyMs: health.avg_latency_ms,
                                   }
                                 : undefined

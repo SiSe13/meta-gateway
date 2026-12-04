@@ -170,6 +170,14 @@ func TestMemberModelAvailabilityFollowsThePolicyAndTheProbes(t *testing.T) {
 		(2, ?, 'model-off', 1, 100, datetime('now','-2 hours'))`, up, up, up, up, down, up); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := e.db.Exec(`INSERT INTO route_request_outcomes
+		(request_id,route_id,channel_id,model,outcome,status,created_at) VALUES
+		('request-1',? ,?, 'model-on','ok',200,datetime('now','-2 hours')),
+		('request-2',? ,?, 'model-on','ok',200,datetime('now','-1 hours')),
+		('request-3',? ,?, 'model-on','failed',502,datetime('now','-30 minutes'))`,
+		granted, up, granted, down, granted, up); err != nil {
+		t.Fatal(err)
+	}
 
 	var items []memberModelHealthView
 	raw := alice.request("GET", "/me/model-availability", nil, 200)
@@ -197,6 +205,9 @@ func TestMemberModelAvailabilityFollowsThePolicyAndTheProbes(t *testing.T) {
 	if got.LastProbedAt == "" {
 		t.Fatal("last probe time missing")
 	}
+	if got.PlatformSamples != 3 || got.PlatformOKSamples != 2 || got.PlatformSuccessRate < 0.666 || got.PlatformSuccessRate > 0.667 {
+		t.Fatalf("platform request history: %+v", got)
+	}
 	for _, secret := range []string{"up-a", "down-b", "retired-c", "\"channel", "base_url"} {
 		if strings.Contains(string(raw), secret) {
 			t.Fatalf("an upstream detail leaked: %s", secret)
@@ -212,6 +223,9 @@ func TestMemberModelAvailabilityFollowsThePolicyAndTheProbes(t *testing.T) {
 	}
 	if len(items) != 1 || items[0].Upstreams != 2 || items[0].Probed != 0 || items[0].Samples != 0 || items[0].Availability != 0 {
 		t.Fatalf("unprobed model: %+v", items)
+	}
+	if items[0].PlatformSamples != 3 || items[0].PlatformOKSamples != 2 {
+		t.Fatalf("unprobed model lost platform request results: %+v", items[0])
 	}
 
 	// A member on a policy that grants nothing sees nothing at all — being a

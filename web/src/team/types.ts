@@ -313,6 +313,9 @@ export interface MemberModelAvailability {
   upstreams: number;
   probed: number;
   healthy: number;
+  platform_samples: number;
+  platform_ok_samples: number;
+  platform_success_rate: number;
   samples: number;
   ok_samples: number;
   availability: number;

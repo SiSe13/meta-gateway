@@ -75,6 +75,9 @@ it("shows the platform probe rate, then clears catalogue filters", async () => {
       samples: 10,
       ok_samples: 8,
       availability: 0.8,
+      platform_samples: 3,
+      platform_ok_samples: 1,
+      platform_success_rate: 1 / 3,
       avg_latency_ms: 1200,
       last_probed_at: "2026-10-05T00:00:00Z",
     },
@@ -104,7 +107,13 @@ it("shows the platform probe rate, then clears catalogue filters", async () => {
   expect(container.querySelector(".model-card .model-facts")).toBeInTheDocument();
   expect(container.querySelector(".model-card-usage")).toHaveTextContent("0 requests");
   expect(container.querySelector(".model-card-health")).toHaveTextContent("80.0%");
-  expect(container.querySelector(".model-card-health-label")).toHaveTextContent("Success rate");
+  expect(container.querySelector(".model-card-health-label")).toHaveTextContent(
+    "Active probe success rate",
+  );
+  expect(container.querySelector(".model-card-health .availability-bars")).toHaveAttribute(
+    "title",
+    "Active probes passed: 8/10",
+  );
   expect(container.querySelectorAll(".model-card-health .availability-bar")).toHaveLength(24);
   expect(container.querySelector(".model-card-status")).toBeNull();
   expect(container.querySelector(".model-facts")).toHaveTextContent("32.0k");
@@ -190,6 +199,9 @@ it("shows an empty probe rate when the model has no probe samples", async () => 
       samples: 0,
       ok_samples: 0,
       availability: 0,
+      platform_samples: 5,
+      platform_ok_samples: 4,
+      platform_success_rate: 0.8,
       avg_latency_ms: 0,
       last_probed_at: "",
     },
@@ -213,7 +225,56 @@ it("shows an empty probe rate when the model has no probe samples", async () => 
 
   expect((await screen.findAllByText("gpt-unprobed")).length).toBeGreaterThan(0);
   expect(container.querySelector(".model-card-status")).toBeNull();
-  expect(container.querySelector(".model-card-health-label")).toHaveTextContent("Success rate");
+  expect(container.querySelector(".model-card-health-label")).toHaveTextContent(
+    "24h request success rate",
+  );
+  expect(container.querySelector(".model-health-figure")).toHaveTextContent("80.0%");
+  expect(container.querySelector(".model-card-health .availability-bars")).toHaveAttribute(
+    "title",
+    "Model requests in the last 24 hours succeeded: 4/5",
+  );
+});
+
+it("shows a dash when neither probes nor platform requests have results", async () => {
+  localStorage.setItem("meta-gateway.locale", "en");
+  const requests: string[] = [];
+  stubFetch(requests, ["gpt-no-results"], {}, [
+    {
+      model: "gpt-no-results",
+      upstreams: 1,
+      probed: 0,
+      healthy: 0,
+      samples: 0,
+      ok_samples: 0,
+      availability: 0,
+      platform_samples: 0,
+      platform_ok_samples: 0,
+      platform_success_rate: 0,
+      avg_latency_ms: 0,
+      last_probed_at: "",
+    },
+  ]);
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { container } = render(
+    <QueryClientProvider client={qc}>
+      <I18nProvider>
+        <ModelsWorkspace
+          userID={1}
+          locale="en"
+          canRoute={false}
+          plans={[]}
+          planId={0}
+          onPlanChange={vi.fn()}
+          onCreatePlan={vi.fn()}
+        />
+      </I18nProvider>
+    </QueryClientProvider>,
+  );
+
+  expect((await screen.findAllByText("gpt-no-results")).length).toBeGreaterThan(0);
+  expect(container.querySelector(".model-card-health-label")).toHaveTextContent(
+    "24h request success rate",
+  );
   expect(container.querySelector(".model-health-figure")).toHaveTextContent("—");
   expect(container.querySelectorAll(".model-card-health .availability-bar")).toHaveLength(0);
 });

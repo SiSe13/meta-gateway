@@ -46,12 +46,18 @@ export type ModelCardHealth = {
   healthy: number;
   /** How many of them have answered a probe at least once. */
   probed: number;
-  /** Probe samples behind the ratio; 0 means "never probed", not "all good". */
+  /** Active-probe samples; preferred when any exist. */
   samples: number;
-  /** Successful probe samples, summed across all channels for this model. */
+  /** Successful active probes. */
   okSamples: number;
   /** 0..1, meaningful only when samples > 0. */
   availability: number;
+  /** Platform request samples over the last 24 hours. */
+  platformSamples: number;
+  /** Successful platform requests over the last 24 hours. */
+  platformOKSamples: number;
+  /** 0..1, meaningful only when platformSamples > 0. */
+  platformSuccessRate: number;
   avgLatencyMs: number;
 };
 
@@ -104,12 +110,19 @@ export function ModelCard({
   // The price block subscribes to the currency; these two figures are money as
   // well, so the same subscription has to cover them.
   useCurrency();
+  const healthSamples =
+    health && health.samples > 0 ? health.samples : (health?.platformSamples ?? 0);
+  const healthOKSamples =
+    health && health.samples > 0 ? health.okSamples : (health?.platformOKSamples ?? 0);
+  const healthAvailability =
+    health && health.samples > 0 ? health.availability : (health?.platformSuccessRate ?? 0);
+  const healthSource = health && health.samples > 0 ? "probe" : "requests";
   const healthTone =
-    !health || health.samples === 0
+    !health || healthSamples === 0
       ? "unknown"
-      : health.availability >= 0.95
+      : healthAvailability >= 0.95
         ? "ok"
-        : health.availability >= 0.8
+        : healthAvailability >= 0.8
           ? "degraded"
           : "down";
   return (
@@ -172,33 +185,41 @@ export function ModelCard({
       ) : null}
 
       {health ? (
-        // 竖线按多渠道汇总后的成功比例着色，只表达总体比例，不伪装成时间走势。
+        // 有主动探测样本时优先显示探测结果，否则回退到平台请求成功率。
         <div className={`model-card-health is-${healthTone}`}>
-          <span className="model-card-health-label">{t("modelsPage.health.probeRate")}</span>
+          <span className="model-card-health-label">
+            {t(
+              healthSource === "probe"
+                ? "modelsPage.health.probeRate"
+                : "modelsPage.health.requestRate",
+            )}
+          </span>
           <span
-            className={`availability-bars${health.samples === 0 ? " is-empty" : ""}`}
+            className={`availability-bars${healthSamples === 0 ? " is-empty" : ""}`}
             aria-hidden="true"
             title={
-              health.samples > 0
-                ? t("modelsPage.health.aggregate", {
-                    ok: health.okSamples,
-                    total: health.samples,
-                  })
-                : t("modelsPage.health.unprobed")
+              healthSamples > 0
+                ? t(
+                    healthSource === "probe"
+                      ? "modelsPage.health.probeAggregate"
+                      : "modelsPage.health.requestAggregate",
+                    { ok: healthOKSamples, total: healthSamples },
+                  )
+                : t("modelsPage.health.noResults")
             }
           >
-            {health.samples > 0
+            {healthSamples > 0
               ? Array.from({ length: 24 }, (_, index) => (
                   <span
                     key={index}
-                    className={`availability-bar ${index < Math.round(health.availability * 24) ? "is-ok" : "is-failed"}`}
+                    className={`availability-bar ${index < Math.round(healthAvailability * 24) ? "is-ok" : "is-failed"}`}
                   />
                 ))
               : null}
           </span>
           <strong className={`model-health-figure is-${healthTone}`}>
-            {health.samples > 0
-              ? `${(Math.floor(Math.max(0, Math.min(1, health.availability)) * 1000) / 10).toFixed(1)}%`
+            {healthSamples > 0
+              ? `${(Math.floor(Math.max(0, Math.min(1, healthAvailability)) * 1000) / 10).toFixed(1)}%`
               : "—"}
           </strong>
         </div>
