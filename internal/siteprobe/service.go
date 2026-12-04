@@ -1285,7 +1285,10 @@ func (s *Service) CatalogPrices() (map[string]adapters.PriceQuote, error) {
 		if q.Purpose != "reference" {
 			continue
 		}
-		quote := adapters.PriceQuote{Model: q.Model, Mode: q.Values.Mode, Unit: q.Unit, Currency: q.Unit.Code, CurrencySymbol: defaultCurrencySymbol(q.Unit.Code), QuoteID: q.ID, Status: q.Status, Unparsed: q.Status == "unsupported", Tiers: q.Tiers, Windows: q.Windows, Timezone: q.Timezone}
+		quote := adapters.PriceQuote{Model: q.Model, Mode: q.Values.Mode, Unit: q.Unit, Currency: q.Unit.Code, CurrencySymbol: defaultCurrencySymbol(q.Unit.Code), QuoteID: q.ID, Status: q.Status, Unparsed: q.Status == "unsupported", Tiers: q.Tiers, Windows: q.Windows, Timezone: q.Timezone, ExpressionDisplay: q.ExpressionDisplay}
+		if len(quote.ExpressionDisplay) == 0 {
+			quote.ExpressionDisplay, _ = adapters.ParseBillingExpressionDisplay(q.Raw)
+		}
 		if q.Values.Input != nil {
 			quote.InputPerMillion = *q.Values.Input
 		}

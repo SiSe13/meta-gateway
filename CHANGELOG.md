@@ -4,6 +4,17 @@ All notable changes to Meta Gateway are documented here. Versions follow
 [SemVer](https://semver.org/); each entry lands together with its git tag and
 Docker image (`sise13/meta-gateway:<version>`).
 
+## [v1.2.10] - 2026-12-04
+
+### Improved
+
+- 优化收费设置弹窗的字段间距，避免单价提示挤压计费时区标题。
+- 收费单价换算清理浮点尾数；分档表达式按输入、输出及不同缓存写入时长展示明细，并说明无法直接套用的原因。
+
+### Tests
+
+- 覆盖收费单价精度、分档表达式解析及收费弹窗展示。
+
 ## [v1.2.9] - 2026-12-04
 
 ### Improved

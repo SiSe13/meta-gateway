@@ -48,6 +48,87 @@ func ParseBillingExpression(raw string) (BillingExpression, bool) {
 	return parseProductExpression(expr)
 }
 
+// parseCacheLifetimeDisplay reads a two-rung expression with distinct `cc`
+// and `cc12h` cache-write prices. Cache-creation usage is stored as one total,
+// so this breakdown is informative only and must not be billed directly.
+func parseCacheLifetimeDisplay(raw string) ([]BillingExpressionDisplayTier, bool) {
+	expr := strings.TrimSpace(raw)
+	question := indexTop(expr, '?')
+	if question < 0 {
+		return nil, false
+	}
+	condition := strings.TrimSpace(expr[:question])
+	rest := strings.TrimSpace(expr[question+1:])
+	colon := indexTop(rest, ':')
+	if colon < 0 {
+		return nil, false
+	}
+	variable, op, threshold, ok := parseLengthCondition(condition)
+	if !ok || variable != "len" {
+		return nil, false
+	}
+	narrowExpr, wideExpr := strings.TrimSpace(rest[:colon]), strings.TrimSpace(rest[colon+1:])
+	switch op {
+	case "<=":
+	case "<":
+		threshold--
+	case ">", ">=":
+		narrowExpr, wideExpr = wideExpr, narrowExpr
+		if op == ">=" {
+			threshold--
+		}
+	default:
+		return nil, false
+	}
+	if threshold <= 0 {
+		return nil, false
+	}
+	narrow, narrowOK := parseCacheLifetimeTier(narrowExpr)
+	wide, wideOK := parseCacheLifetimeTier(wideExpr)
+	if !narrowOK || !wideOK {
+		return nil, false
+	}
+	narrow.MaxPromptTokens = int64(threshold)
+	return []BillingExpressionDisplayTier{narrow, wide}, true
+}
+
+// ParseBillingExpressionDisplay exposes the read-only breakdown used by quote
+// cards, including quotes saved before this display was added.
+func ParseBillingExpressionDisplay(raw string) ([]BillingExpressionDisplayTier, bool) {
+	return parseCacheLifetimeDisplay(raw)
+}
+
+func parseCacheLifetimeTier(expr string) (BillingExpressionDisplayTier, bool) {
+	body, ok := singleTierBody(strings.TrimSpace(expr))
+	if !ok || strings.Contains(body, "(") {
+		return BillingExpressionDisplayTier{}, false
+	}
+	var tier BillingExpressionDisplayTier
+	found := false
+	for _, term := range strings.Split(body, "+") {
+		variable, value, ok := parseBillingTerm(term)
+		if !ok || math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
+			return BillingExpressionDisplayTier{}, false
+		}
+		switch variable {
+		case "p":
+			tier.Prompt += value
+		case "c":
+			tier.Completion += value
+		case "cr":
+			tier.CacheRead += value
+		case "cc":
+			tier.CacheWrite += value
+		case "cc12h":
+			tier.CacheWrite12h += value
+		default:
+			return BillingExpressionDisplayTier{}, false
+		}
+		found = true
+	}
+	return tier, found
+}
+
 // parseProductExpression reads `[tier(…)] * (window) * (window) …`, which is how
 // a site applies peak-hour multipliers to a single-tier base price.
 func parseProductExpression(expr string) (BillingExpression, bool) {

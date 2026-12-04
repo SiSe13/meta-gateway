@@ -202,3 +202,21 @@ func TestNormalizePriceCarriesWindowsAndLadder(t *testing.T) {
 		t.Fatalf("base amount = %v, want the short-prompt rung", tiered.InputPerMillion)
 	}
 }
+
+func TestNormalizePriceDisplaysCacheLifetimeTiersWithoutMakingThemBillable(t *testing.T) {
+	raw := `len <= 272000 ? tier("0_272k", p * 8 + cr * 0.4 + cc * 10 + cc12h * 20 + c * 40) : tier("272k_plus", p * 16 + cr * 0.8 + cc * 20 + cc12h * 40 + c * 60)`
+	quote, ok := NormalizePrice(ModelPrice{Model: "m", BillingExpr: raw}, 500000)
+	if !ok || !quote.Unparsed || quote.Status != "unsupported" {
+		t.Fatalf("quote should remain display-only: %+v ok=%v", quote, ok)
+	}
+	if len(quote.ExpressionDisplay) != 2 {
+		t.Fatalf("display tiers: %+v", quote.ExpressionDisplay)
+	}
+	short, long := quote.ExpressionDisplay[0], quote.ExpressionDisplay[1]
+	if short.MaxPromptTokens != 272000 || short.Prompt != 8 || short.Completion != 40 || short.CacheRead != .4 || short.CacheWrite != 10 || short.CacheWrite12h != 20 {
+		t.Fatalf("short tier: %+v", short)
+	}
+	if long.MaxPromptTokens != 0 || long.Prompt != 16 || long.Completion != 60 || long.CacheRead != .8 || long.CacheWrite != 20 || long.CacheWrite12h != 40 {
+		t.Fatalf("long tier: %+v", long)
+	}
+}

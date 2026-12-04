@@ -141,7 +141,19 @@ type PriceQuoteSnapshot struct {
 	// describe beyond the flat values: a ladder picked by prompt size, and time
 	// windows that scale whatever the ladder chose. A reader that ignores them
 	// shows a price the bill will sometimes exceed.
-	Tiers    []PriceTier   `json:"tiers,omitempty"`
-	Windows  []PriceWindow `json:"windows,omitempty"`
-	Timezone string        `json:"timezone,omitempty"`
+	Tiers             []PriceTier           `json:"tiers,omitempty"`
+	Windows           []PriceWindow         `json:"windows,omitempty"`
+	Timezone          string                `json:"timezone,omitempty"`
+	ExpressionDisplay []PriceExpressionTier `json:"expression_display,omitempty"`
+}
+
+// PriceExpressionTier is a display-only breakdown for published prices whose
+// cache-write lifetimes cannot be represented by the billing engine.
+type PriceExpressionTier struct {
+	MaxPromptTokens int64   `json:"max_prompt_tokens,omitempty"`
+	Prompt          float64 `json:"prompt"`
+	Completion      float64 `json:"completion"`
+	CacheRead       float64 `json:"cache_read"`
+	CacheWrite      float64 `json:"cache_write"`
+	CacheWrite12h   float64 `json:"cache_write_12h"`
 }

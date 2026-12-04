@@ -24,6 +24,11 @@ export const en: Dict = {
   "billing.reason.unsupported": "Unsupported billing expression",
   "billing.expressionManualHint":
     "This expression contains pricing terms that cannot be represented exactly. Review it and enter the rates manually.",
+  "billing.expressionCacheLifetimeHint":
+    "Prices are split by tier below. Short-lived and 12-hour cache writes have separate rates, while the gateway currently records only total cache-write tokens, so this price cannot be applied directly.",
+  "billing.expressionTierShort": "Input up to {tokens} tokens",
+  "billing.expressionTierLong": "Input above the previous tier",
+  "billing.cacheWrite12h": "12-hour cache write",
   "billing.reason.unknown_group": "Upstream group not resolved",
   "billing.reason.unknown_unit": "Unknown pricing unit",
   "billing.reason.stale_quote": "Quote expired",

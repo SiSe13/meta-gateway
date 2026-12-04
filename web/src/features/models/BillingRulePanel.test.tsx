@@ -105,6 +105,26 @@ it("converts display /1M to storage /1k and preserves explicit free output and u
   await screen.findByText("Saved. Future requests use the new rule.");
   expect(input).toHaveValue(3);
 });
+it("cleans floating point tails when loading small per-million prices into the editor", async () => {
+  const preciseView: BillingView = {
+    ...view,
+    effective_rates: { ...view.effective_rates, input_per_1k: 0.00003 },
+  };
+  const original = fetch;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string, init?: RequestInit) => {
+      if (!init?.method && path.startsWith("/admin/billing-rule")) {
+        return new Response(JSON.stringify({ ...preciseView, revision: 0 }), { status: 200 });
+      }
+      return original(path, init);
+    }),
+  );
+
+  render(wrap(<BillingRulePanel model="m" />));
+
+  expect(await screen.findByLabelText("Ordinary input (USD / 1M tokens)")).toHaveValue(0.03);
+});
 it("keeps invalid input unsaved and marks blank required values invalid", async () => {
   render(wrap(<BillingRulePanel model="m" />));
   const input = await screen.findByLabelText("Ordinary input (USD / 1M tokens)");
@@ -190,6 +210,43 @@ it("names accounts and member targets while submitting their original ids", asyn
   fireEvent.click(screen.getByRole("button", { name: "Confirm and use it" }));
   await waitFor(() => expect(calls).toHaveLength(1));
   expect(calls[0]!.path).toContain("scope=member&key=27");
+});
+
+it("shows cache-lifetime expression prices in readable tiers without offering a copy", () => {
+  render(
+    wrap(
+      <QuoteActions
+        quote={{
+          ...quote,
+          status: "unsupported",
+          raw: 'len <= 272000 ? tier("0_272k", p * 8 + cr * 0.4 + cc * 10 + cc12h * 20 + c * 40) : tier("272k_plus", p * 16 + cr * 0.8 + cc * 20 + cc12h * 40 + c * 60)',
+          expression_display: [
+            {
+              max_prompt_tokens: 272000,
+              prompt: 8,
+              completion: 40,
+              cache_read: 0.4,
+              cache_write: 10,
+              cache_write_12h: 20,
+            },
+            {
+              prompt: 16,
+              completion: 60,
+              cache_read: 0.8,
+              cache_write: 20,
+              cache_write_12h: 40,
+            },
+          ],
+        }}
+        target={{ scope: "model", key: "m", revision: 0 }}
+        onManualEdit={vi.fn()}
+      />,
+    ),
+  );
+
+  expect(screen.getByText("Input up to 272,000 tokens")).toBeInTheDocument();
+  expect(screen.getAllByText(/12-hour cache write:/)).toHaveLength(2);
+  expect(screen.queryByRole("button", { name: "Use as my price" })).not.toBeInTheDocument();
 });
 
 it("stores manual upstream observations without writing the gateway rule", async () => {

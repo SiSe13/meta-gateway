@@ -3,6 +3,7 @@ import { Button as HeroButton, Input as HeroInput } from "@heroui/react";
 import { InfoTip, Button } from "../../components/ui";
 import { useI18n } from "../../i18n";
 import type { PriceTier, PriceWindow } from "../../api/types";
+import { normalizePricePrecision } from "./pricingTypes";
 
 /**
  * Editors for the two pricing features that are not a single number: the
@@ -196,7 +197,11 @@ export function PriceTiersEditor({
               type="number"
               min={0}
               step="any"
-              value={Number.isFinite(tier.prompt) ? tier.prompt * displayScale : ""}
+              value={
+                Number.isFinite(tier.prompt)
+                  ? normalizePricePrecision(tier.prompt * displayScale)
+                  : ""
+              }
               disabled={disabled}
               onChange={(event) =>
                 patch(index, { prompt: pricingNumber(event.target.value) / displayScale })
@@ -209,7 +214,11 @@ export function PriceTiersEditor({
               type="number"
               min={0}
               step="any"
-              value={Number.isFinite(tier.completion) ? tier.completion * displayScale : ""}
+              value={
+                Number.isFinite(tier.completion)
+                  ? normalizePricePrecision(tier.completion * displayScale)
+                  : ""
+              }
               disabled={disabled}
               onChange={(event) =>
                 patch(index, { completion: pricingNumber(event.target.value) / displayScale })
@@ -222,7 +231,11 @@ export function PriceTiersEditor({
               type="number"
               min={0}
               step="any"
-              value={Number.isFinite(tier.cache) ? tier.cache * displayScale : ""}
+              value={
+                Number.isFinite(tier.cache)
+                  ? normalizePricePrecision(tier.cache * displayScale)
+                  : ""
+              }
               disabled={disabled}
               onChange={(event) =>
                 patch(index, { cache: pricingNumber(event.target.value) / displayScale })

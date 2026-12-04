@@ -8,6 +8,7 @@ import { useI18n } from "../../i18n";
 import { formatGroupName } from "../../lib/format";
 import {
   nativeAmount,
+  normalizePricePrecision,
   quotePublisher,
   tierCeilingLabel,
   windowLabel,
@@ -154,15 +155,53 @@ export function QuoteActions({
           : ""}
       </p>
       {!calculable ? (
-        <p role="status" className={`quote-entry-note${quote.raw ? " is-expression" : ""}`}>
+        <div role="status" className={`quote-entry-note${quote.raw ? " is-expression" : ""}`}>
           {groupUnresolved
             ? t("billing.quoteGroupUnknown")
             : t("billing.quoteUnavailable", {
                 status: t(`billing.reason.${expired ? "stale_quote" : quote.status}`),
               })}
-          {quote.raw ? <span>{t("billing.expressionManualHint")}</span> : null}
+          {quote.raw ? (
+            <span>
+              {t(
+                quote.expression_display?.length
+                  ? "billing.expressionCacheLifetimeHint"
+                  : "billing.expressionManualHint",
+              )}
+            </span>
+          ) : null}
+          {quote.expression_display?.length ? (
+            <ul className="quote-expression-tiers">
+              {quote.expression_display.map((tier, index) => (
+                <li key={index}>
+                  <strong>
+                    {tier.max_prompt_tokens
+                      ? t("billing.expressionTierShort", {
+                          tokens: tier.max_prompt_tokens.toLocaleString(),
+                        })
+                      : t("billing.expressionTierLong")}
+                  </strong>
+                  <span>
+                    {t("billing.input")}: {amount(tier.prompt)} /1M
+                  </span>
+                  <span>
+                    {t("billing.output")}: {amount(tier.completion)} /1M
+                  </span>
+                  <span>
+                    {t("billing.cacheRead")}: {amount(tier.cache_read)} /1M
+                  </span>
+                  <span>
+                    {t("billing.cacheWrite")}: {amount(tier.cache_write)} /1M
+                  </span>
+                  <span>
+                    {t("billing.cacheWrite12h")}: {amount(tier.cache_write_12h)} /1M
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {quote.raw ? <code>{quote.raw}</code> : null}
-        </p>
+        </div>
       ) : null}
       <dl className="quote-rate-list">
         {quoteFields
@@ -303,7 +342,9 @@ export function QuoteActions({
                       <th>{label(key)}</th>
                       <td>
                         {copyTarget.current
-                          ? copyTarget.current[field] * (field === "per_request" ? 1 : 1000)
+                          ? normalizePricePrecision(
+                              copyTarget.current[field] * (field === "per_request" ? 1 : 1000),
+                            )
                           : "—"}{" "}
                         USD
                       </td>

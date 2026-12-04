@@ -81,7 +81,21 @@ export type PriceQuote = {
   tiers?: PriceTier[];
   windows?: PriceWindow[];
   timezone?: string;
+  expression_display?: Array<{
+    max_prompt_tokens?: number;
+    prompt: number;
+    completion: number;
+    cache_read: number;
+    cache_write: number;
+    cache_write_12h: number;
+  }>;
 };
+
+/** 清理单位换算产生的浮点尾数，同时保留 15 位有效数字。 */
+export function normalizePricePrecision(value: number): number {
+  return Number.isFinite(value) ? Number(value.toPrecision(15)) : value;
+}
+
 export function nativeAmount(value: number | undefined, unit: QuoteUnit, creditLabel: string) {
   if (value === undefined || !Number.isFinite(value)) return "—";
   const amount = value.toLocaleString(undefined, { maximumSignificantDigits: 10 });

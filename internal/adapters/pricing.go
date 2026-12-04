@@ -58,7 +58,14 @@ type PriceQuote struct {
 	Tiers    []domain.PriceTier   `json:"tiers,omitempty"`
 	Windows  []domain.PriceWindow `json:"windows,omitempty"`
 	Timezone string               `json:"timezone,omitempty"`
+	// ExpressionDisplay is a read-only breakdown for cache-write lifetimes the
+	// billing engine cannot represent separately.
+	ExpressionDisplay []BillingExpressionDisplayTier `json:"expression_display,omitempty"`
 }
+
+// BillingExpressionDisplayTier carries visible rates that are not safe to
+// adopt as a billing rule because their cache-write lifetimes are distinct.
+type BillingExpressionDisplayTier = domain.PriceExpressionTier
 
 // BillingCoefs are the per-1M USD coefficients of a tiered billing expression.
 type BillingCoefs struct {
@@ -206,7 +213,9 @@ func NormalizePrice(item ModelPrice, quotaPerUnit int64) (PriceQuote, bool) {
 			quote.HasCacheWrite = parsed.Coefs.HasCacheWrite
 			return quote, true
 		}
+		quote.ExpressionDisplay, _ = parseCacheLifetimeDisplay(expr)
 		quote.Unparsed = true
+		quote.Status = "unsupported"
 		return quote, true
 	}
 

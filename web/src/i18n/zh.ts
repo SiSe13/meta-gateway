@@ -22,6 +22,11 @@ export const zh: Dict = {
   "billing.reason.partial": "报价不完整",
   "billing.reason.unsupported": "暂不支持此计费表达式",
   "billing.expressionManualHint": "表达式包含无法完整映射的计价项，请核对原文后手动填写价格。",
+  "billing.expressionCacheLifetimeHint":
+    "已拆出各档单价。短期和 12 小时缓存写入价分开计费，但网关目前只能记录缓存写入总量，因此不能直接套用。",
+  "billing.expressionTierShort": "输入不超过 {tokens} 个令牌",
+  "billing.expressionTierLong": "超过前一档的输入长度",
+  "billing.cacheWrite12h": "12 小时缓存写入",
   "billing.reason.unknown_group": "未确认上游分组",
   "billing.reason.unknown_unit": "计价单位未知",
   "billing.reason.stale_quote": "报价已过期",

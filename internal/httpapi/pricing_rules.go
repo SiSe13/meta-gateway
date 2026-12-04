@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lan/meta-gateway/internal/adapters"
 	"github.com/lan/meta-gateway/internal/domain"
 	"github.com/lan/meta-gateway/internal/store"
 )
@@ -159,6 +160,11 @@ func (h *AdminHandler) priceQuotes(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeStoreError(w, err)
 		return
+	}
+	for index := range quotes {
+		if len(quotes[index].ExpressionDisplay) == 0 {
+			quotes[index].ExpressionDisplay, _ = adapters.ParseBillingExpressionDisplay(quotes[index].Raw)
+		}
 	}
 	if raw := r.URL.Query().Get("site_id"); raw != "" {
 		id, err := strconv.ParseInt(raw, 10, 64)

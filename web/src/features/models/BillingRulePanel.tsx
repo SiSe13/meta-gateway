@@ -29,7 +29,7 @@ import { QuoteActions } from "./QuoteActions";
 import { quotePublisher } from "./pricingTypes";
 import type { CatalogStatus } from "../../api/types";
 import type { BillingRule, BillingView, PriceQuote } from "./pricingTypes";
-import { nativeAmount, tierCeilingLabel } from "./pricingTypes";
+import { nativeAmount, normalizePricePrecision, tierCeilingLabel } from "./pricingTypes";
 
 type Target = {
   model: string;
@@ -57,7 +57,12 @@ export function BillingRuleDialog({ onClose, ...target }: Target & { onClose: ()
     if (!busy && (await guard())) onClose();
   };
   return (
-    <Dialog title={t("billing.title", { name: target.model })} onClose={close} busy={busy}>
+    <Dialog
+      className="billing-rule-dialog"
+      title={t("billing.title", { name: target.model })}
+      onClose={close}
+      busy={busy}
+    >
       <BillingRulePanel
         {...target}
         onClose={close}
@@ -318,7 +323,11 @@ function BillingEditor({
       state: r?.state ?? (view.effective_state === "legacy" ? "explicit" : "inherit"),
       mode,
       rates: tokenFields.map((k) =>
-        r ? (r[k] === undefined ? "" : String(r[k]! * 1000)) : String(rates[k] * 1000),
+        r
+          ? r[k] === undefined
+            ? ""
+            : String(normalizePricePrecision(r[k]! * 1000))
+          : String(normalizePricePrecision(rates[k] * 1000)),
       ),
       fee: String(r?.per_request ?? rates.per_request),
       timezone:
@@ -399,7 +408,7 @@ function BillingEditor({
       if (draft.mode !== "request") {
         tokenFields.forEach((key, i) => {
           const n = amount(draft.rates[i]!);
-          if (n !== undefined) rule[key] = n / 1000;
+          if (n !== undefined) rule[key] = normalizePricePrecision(n / 1000);
         });
         rule.tiers = draft.tiers.filter((x) => !blankTier(x));
       }
