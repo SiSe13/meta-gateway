@@ -567,6 +567,7 @@ export interface LiveTraceRequest {
   started_at: string;
   duration_ms: number;
   round: number;
+  /** 当前轮实际选中的通道名称；尚未选中时省略。 */
   target_channel?: string;
   key_name?: string;
   error?: string;

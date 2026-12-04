@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { I18nProvider } from "../i18n";
 import { SessionProvider } from "../session";
+import { ToastProvider } from "../toast";
 import { Logs } from "./Logs";
 
 function LocationProbe() {
@@ -31,7 +32,12 @@ function renderLogs(initialEntry = "/logs", rows?: unknown[]) {
       const url = new URL(String(input), "http://localhost");
       paths.push(url.pathname);
       let body: unknown = [];
-      if (url.pathname === "/admin/proxy-logs") {
+      if (url.pathname === "/admin/relay/live") {
+        const events = (rows ?? []).map(
+          (row) => `event: request\ndata: ${JSON.stringify(row)}\n\n`,
+        );
+        return new Response(events.join(""), { headers: { "Content-Type": "text/event-stream" } });
+      } else if (url.pathname === "/admin/proxy-logs") {
         requests.push(url.searchParams);
         body = rows ?? [
           {
@@ -82,7 +88,9 @@ function renderLogs(initialEntry = "/logs", rows?: unknown[]) {
       <I18nProvider>
         <SessionProvider>
           <MemoryRouter initialEntries={[initialEntry]}>
-            <Logs />
+            <ToastProvider>
+              <Logs />
+            </ToastProvider>
             <LocationProbe />
           </MemoryRouter>
         </SessionProvider>
@@ -120,6 +128,23 @@ describe("proxy log filters", () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+  });
+
+  it("displays target channel names from live events without interpreting them as IDs", async () => {
+    const frame = {
+      model: "sample",
+      protocol: "openai",
+      started_at: new Date().toISOString(),
+      duration_ms: 20,
+      round: 1,
+      status: "success",
+    };
+    renderLogs("/logs?tab=live", [
+      { ...frame, request_id: "req-a", target_channel: "上海上游" },
+      { ...frame, request_id: "req-b", target_channel: "007" },
+    ]);
+    expect(await screen.findByRole("cell", { name: /上海上游/ })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: /007/ })).toBeInTheDocument();
   });
 
   it("applies search, model and upstream request ID together", async () => {

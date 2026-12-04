@@ -1,6 +1,6 @@
 import { Ban, Check, CircleDot, Pause, Play, Radio, WifiOff, X } from "lucide-react";
-import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
-import { ApiError, api } from "../api/client";
+import { useEffect, useReducer, useState, type ReactNode } from "react";
+import { ApiError } from "../api/client";
 import type { LiveTraceRequest, LiveTraceRound } from "../api/types";
 import { EmptyHero } from "../components/EmptyHero";
 import { DataTable, Panel, Button } from "../components/ui";
@@ -141,25 +141,16 @@ function displayDuration(
 
 function LiveTraceRow({
   frame,
-  channelNames,
   now,
   interrupting,
   onInterrupt,
 }: {
   frame: LiveTraceRequest;
-  channelNames: Map<number, string>;
   now: number;
   interrupting: boolean;
   onInterrupt: () => void;
 }) {
   const { t } = useI18n();
-  const channel = channelNames.get(Number(frame.target_channel));
-  const target =
-    frame.target_channel != null
-      ? Number.isFinite(Number(frame.target_channel))
-        ? channel || t("common.unnamedChannel")
-        : "—"
-      : "—";
   const chain = frame.history ?? [];
   return (
     <tr className={frame.status !== "running" ? "live-trace-settled" : undefined}>
@@ -188,7 +179,7 @@ function LiveTraceRow({
       </td>
       <td>
         <span className="live-trace-channel-cell">
-          <span>{target}</span>
+          <span>{frame.target_channel || "—"}</span>
           <small className="live-trace-proto">
             {frame.protocol || "openai"}
             {frame.stream ? ` · ${t("logsLive.streaming")}` : ""}
@@ -305,23 +296,6 @@ export function LiveTracePanel() {
   // One-second heartbeat so running rows tick without waiting for backend
   // frames (durations are recomputed from started_at on each render).
   const [, tick] = useReducer((n: number) => n + 1, 0);
-  const channelNames = useRef<Map<number, string>>(new Map());
-
-  // Channel name resolution: keep a lightweight map for nicer labels.
-  useEffect(() => {
-    if (!client) return;
-    let cancelled = false;
-    api(client)
-      .channels()
-      .then((channels) => {
-        if (cancelled) return;
-        channels.forEach((c) => channelNames.current.set(c.id, c.name));
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [client]);
 
   const runningCount = frames.filter((f) => f.status === "running").length;
   useEffect(() => {
@@ -539,7 +513,6 @@ export function LiveTracePanel() {
               <LiveTraceRow
                 key={frame.request_id}
                 frame={frame}
-                channelNames={channelNames.current}
                 now={Date.now()}
                 interrupting={interrupting.has(frame.request_id)}
                 onInterrupt={() => interrupt(frame.request_id)}
