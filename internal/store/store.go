@@ -40,7 +40,8 @@ type DB struct {
 	ModelRatio      *ModelRatioStore
 	Group           *GroupStore
 	// Display holds the site's money presentation (symbol + rate).
-	Display *DisplaySettingsStore
+	Display      *DisplaySettingsStore
+	LoginSupport *LoginSupportSettingsStore
 }
 
 // DefaultMaxOpenConns is the SQLite connection-pool ceiling used when no
@@ -134,6 +135,7 @@ func openWithMaxConns(dataDir string, maxOpenConns int, migrate bool) (*DB, erro
 	// after direct-SQL imports.
 	db.Exchange = &ExchangeStore{db: db}
 	db.Display = &DisplaySettingsStore{db: db}
+	db.LoginSupport = &LoginSupportSettingsStore{db: db}
 	initialized = true
 	return db, nil
 }

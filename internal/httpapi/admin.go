@@ -223,6 +223,9 @@ func (h *AdminHandler) Register(r chi.Router) {
 	// unit; these two values decide how they are printed.
 	r.Get("/display-settings", h.displaySettings)
 	r.Put("/display-settings", h.saveDisplaySettings)
+	// Public contact information shown on the sign-in page.
+	r.Get("/login-support", h.loginSupportSettings)
+	r.Put("/login-support", h.saveLoginSupportSettings)
 	r.Put("/groups/{name}", h.upsertGroup)
 	r.Delete("/groups/{name}", h.deleteGroup)
 

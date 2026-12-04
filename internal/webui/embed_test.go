@@ -51,6 +51,20 @@ func TestHandlerServesAssetsAndHead(t *testing.T) {
 	}
 }
 
+func TestHandlerServesLoginSupportQRCode(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/console/contact-wechat.jpg", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("QR image: code=%d", recorder.Code)
+	}
+	if got := recorder.Header().Get("Content-Type"); !strings.HasPrefix(got, "image/jpeg") {
+		t.Fatalf("QR image content type=%q, want image/jpeg", got)
+	}
+	if recorder.Body.Len() == 0 {
+		t.Fatal("QR image response is empty")
+	}
+}
+
 func TestHandlerDoesNotFallbackForMissingAssets(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/console/assets/missing.js", nil))

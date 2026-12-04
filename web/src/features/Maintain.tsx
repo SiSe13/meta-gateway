@@ -4,6 +4,7 @@ import { useI18n } from "../i18n";
 import { Page } from "../components/ui";
 import { RuntimeSettingsPanel } from "./ops";
 import { useSession } from "../session";
+import { LoginSupportSettingsPanel } from "./LoginSupportSettingsPanel";
 
 /**
  * System settings keep one page of runtime parameters. Their own rail supplies
@@ -27,6 +28,9 @@ export function Maintain() {
   if (requested === "operator" && role !== null && role !== "owner") {
     return <Navigate to="/settings?tab=runtime" replace />;
   }
+  if (requested === "login-support" && role !== null && role !== "owner") {
+    return <Navigate to="/settings?tab=runtime" replace />;
+  }
   if (requested === "mode") {
     return <Navigate to="/settings?tab=runtime" replace />;
   }
@@ -44,6 +48,7 @@ export function Maintain() {
   }
 
   const showOperatorAccount = requested === "operator" && (role === null || role === "owner");
+  const showLoginSupport = requested === "login-support" && (role === null || role === "owner");
   return (
     <Page
       title={showOperatorAccount ? t("operator.title") : t("maintain.title")}
@@ -53,10 +58,11 @@ export function Maintain() {
       <div className="ops-canvas">
         {/* Keep the runtime draft mounted while an avatar menu opens the hidden
             account page on this same route, so its local edits are not dropped. */}
-        <div hidden={showOperatorAccount}>
+        <div hidden={showOperatorAccount || showLoginSupport}>
           <RuntimeSettingsPanel />
         </div>
         {showOperatorAccount ? <OperatorClaimPanel /> : null}
+        {showLoginSupport ? <LoginSupportSettingsPanel /> : null}
       </div>
     </Page>
   );

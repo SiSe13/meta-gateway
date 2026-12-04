@@ -38,17 +38,11 @@
 .login-back { width: 100%; margin-top: 4px; padding: 6px; border: 0; background: transparent; color: var(--muted); font: 500 11.5px var(--font); cursor: pointer; }
 .login-back:hover:not(:disabled) { color: var(--ink); }
 .login-back:disabled { cursor: not-allowed; opacity: .6; }
-/* The upgrade entry: an upgrading deployment lands here directly instead of
-   digging through "more sign-in options". Hidden entirely once the gateway has
-   an owner account (the server answers that in /auth/options). */
-.login-upgrade { display: flex; align-items: center; gap: 6px; width: 100%; margin-top: 10px; padding: 7px 10px; border: 1px dashed var(--line-strong); border-radius: 10px; background: transparent; color: var(--muted-strong); font: 500 11.5px var(--font); cursor: pointer; }
-.login-upgrade:hover:not(:disabled) { color: var(--ink); border-color: var(--primary); background: var(--surface-subtle); }
-.login-upgrade:disabled { cursor: not-allowed; opacity: .6; }
-.login-upgrade svg:last-child { margin-left: auto; }
-.login-card-heading { margin-bottom: 28px; }
-.login-card-mark { display: inline-grid; place-items: center; width: 42px; height: 42px; border: 1px solid var(--line); border-radius: 13px; color: var(--primary); background: var(--surface); margin-bottom: 20px; }
+.login-card-heading { display: flex; align-items: center; gap: 14px; margin-bottom: 28px; }
+.login-card-mark { display: inline-grid; flex: none; place-items: center; width: 42px; height: 42px; border: 1px solid var(--line); border-radius: 13px; color: var(--primary); background: var(--surface); }
 .login-card-mark img { display: block; width: 25px; height: 25px; object-fit: contain; border-radius: 5px; }
-.login-card-heading h2 { font: 600 23px var(--font); letter-spacing: -.04em; margin: 0 0 10px; }
+.login-card-heading h2 { font: 600 23px var(--font); letter-spacing: -.04em; margin: 0; }
+.login-card-mark + h2 { transform: translateY(-0.24em); }
 .login-card-heading p { font: 11px/1.7 var(--font); color: var(--muted); margin: 0; }
 .login-card form { display: grid; gap: 20px; }
 .login-introduction > p { text-wrap: balance; }
@@ -60,6 +54,17 @@
 .login-submit .btn-content { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .login-private { display: flex; align-items: center; justify-content: center; gap: 6px; padding-top: 22px; margin: 22px 0 0; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--text-xs); }
 .login-footer { position: relative; padding: 22px 5vw; display: flex; align-items: center; justify-content: space-between; gap: 16px; color: var(--muted); font-size: var(--text-xs); }
+.login-support { position: fixed; right: 26px; bottom: 24px; z-index: 20; display: grid; justify-items: end; gap: 12px; }
+.login-support-trigger { display: grid; place-items: center; width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%; color: #fff; background: #1677ff; box-shadow: 0 5px 15px #1677ff45; cursor: pointer; transition: transform var(--dur-fast), box-shadow var(--dur-fast); }
+.login-support-trigger:hover { transform: translateY(-2px); box-shadow: 0 8px 20px #1677ff60; }
+.login-support-trigger:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.login-support-card { display: none; justify-items: center; gap: 10px; width: 248px; max-height: calc(100dvh - 100px); overflow: auto; padding: 16px; border: 1px solid var(--line); border-radius: 16px; color: var(--ink); background: var(--surface-glass); box-shadow: var(--shadow-lg); backdrop-filter: blur(20px); font-size: 12px; }
+.login-support[data-open="true"] .login-support-card { display: grid; }
+.login-support-card > strong { font-size: 14px; }
+.login-support-card > img { display: block; width: 100%; max-height: 260px; border-radius: 8px; object-fit: contain; background: #fff; }
+.login-support-card > span { overflow-wrap: anywhere; color: var(--muted-strong); }
+.login-support-card b { color: var(--ink); font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { .login-support { right: 16px; bottom: 16px; } .login-support-trigger { width: 52px; height: 52px; } .login-support-card { width: min(248px, calc(100vw - 32px)); } }
 @media (max-width: 760px) { .login-header { padding: 22px; } .login-stage { grid-template-columns: 1fr; padding: 25px 24px 40px; gap: 30px; max-width: 490px; } .login-introduction h1 { font-size: 35px; } .login-introduction > p { max-width: none; margin-top: 15px; font-size: 12px; } .login-edition { margin-bottom: 15px; } .login-sculpture { display: none; } .login-card { padding: 28px; } .login-tools { gap: 6px; } .login-tools select { width: 78px; } .login-brand strong { font-size: 15px; } .login-footer { font-size: var(--text-xs); padding: 20px 24px; } .login-card input[type=password], .login-card input[type=text] { font-size: 16px; } }
 @media (prefers-reduced-motion: reduce) { .login-tile { animation: none; } }
 @media (prefers-reduced-transparency: reduce) { .login-card, .login-tile { background: var(--surface); backdrop-filter: none; } }
@@ -149,6 +154,17 @@
   .login-provider-link:hover:not(:disabled) { transform: none; }
 }
 
+.login-support-settings { display: grid; gap: 16px; }
+.login-support-upload { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: var(--surface); cursor: pointer; }
+.login-support-upload:hover { border-color: var(--primary); color: var(--primary); }
+.login-support-upload input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
+.login-support-upload:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+.login-support-preview { display: flex; align-items: center; gap: 16px; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-subtle); }
+.login-support-preview > img, .login-support-preview-empty { display: grid; flex: none; place-items: center; width: 96px; height: 96px; border-radius: 8px; object-fit: contain; color: var(--muted); background: #fff; }
+.login-support-preview > div:nth-child(2) { flex: 1; min-width: 0; }
+.login-support-preview p { margin: 5px 0 0; color: var(--muted); font-size: 12px; }
+.login-support-preview > button { flex: none; }
+
 /* 登录首页统一标题、表单和第三方入口的视觉节奏。 */
 .login-atmosphere {
   background:
@@ -194,7 +210,7 @@
   margin-bottom: 18px;
   border-radius: 14px;
 }
-.login-card-heading h2 { margin-bottom: 8px; font-size: 25px; }
+.login-card-heading h2 { margin-bottom: 0; font-size: 25px; }
 .login-card-heading p { font-size: 12px; }
 .login-card form { gap: 17px; }
 .login-card .field-label { font-size: 12px; }

@@ -640,6 +640,26 @@ export const en: Dict = {
   "login.titleSecond": "manage every AI service.",
   "login.description":
     "Manage providers, models and request usage from one workspace, with every call in view.",
+  "login.support": "Contact support",
+  "login.supportQr": "Support QR code",
+  "login.wechat": "WeChat ID",
+  "loginSupport.category": "Login page support",
+  "loginSupport.title": "Login page support",
+  "loginSupport.hint":
+    "Set the WeChat ID and QR code shown from the support button on the sign-in page. Leave either field blank to hide it; leaving both blank hides the button.",
+  "loginSupport.wechatId": "Support WeChat ID",
+  "loginSupport.qrCode": "Support QR code",
+  "loginSupport.uploadQr": "Upload QR code image",
+  "loginSupport.noQr": "No QR code configured",
+  "loginSupport.noWechat": "No WeChat ID entered",
+  "loginSupport.previewHint":
+    "Visitors can view this information from the bottom-right of the sign-in page.",
+  "loginSupport.removeQr": "Remove QR code",
+  "loginSupport.save": "Save settings",
+  "loginSupport.saveError": "Could not save. Please try again.",
+  "loginSupport.imageTypeError": "Choose a JPG or PNG image.",
+  "loginSupport.imageSizeError": "The image must be 512 KB or smaller.",
+  "loginSupport.imageReadError": "Could not read this image. Please choose it again.",
   "login.welcome": "Sign in",
   "login.submit": "Sign in",
   "login.submitting": "Signing in…",
@@ -722,20 +742,9 @@ export const en: Dict = {
   "wizard.editionTitle": "Usage mode",
   "wizard.editionHint":
     "Personal mode is enabled by default. Switch to team mode when you need member accounts and quotas.",
-  "login.upgradeHelp": "Upgrading from an older version?",
-  "login.upgradeEntry": "Upgrading from an older version",
   "login.otherTitle": "Other sign-in options",
   "login.register": "Register",
   "login.viaProvider": "Continue with {provider}",
-  "login.upgradeCredentials":
-    'This gateway has no administrator account yet, so sign-in is still "deployment token as password". Sign in with the value of ADMIN_TOKEN and the console will ask you to set your own username and password; after that the token can no longer be used as a password.',
-  "login.upgradeCollision":
-    "If the name you want is already taken by a member, pick another one — the gateway never falls back to the deployment token to let a sign-in through.",
-  "login.upgradeTeam":
-    "This step only creates the administrator's own account and is independent of team mode; create members later under User management. All accounts sign in at /console.",
-  "operator.legacyHint":
-    "Unsure of your username after upgrading? Sign in here with the original deployment token (plus the code when two-factor is enabled). This entry exists only to finish the first setup, closes itself afterwards, and bypasses neither the token nor the second factor.",
-  "operator.legacyLogin": "Sign in with deployment token",
   "operator.claimTitle": "Set up the administrator account",
   "operator.title": "Change password",
   "operator.claimHint":

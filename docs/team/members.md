@@ -49,6 +49,7 @@
 
 | 接口 | 作用 |
 | :--- | :--- |
+| `GET /auth/login-support` | 登录页公开展示的客服微信号与二维码 |
 | `GET /auth/options` | 这个实例开启了哪些登录方式 |
 | `POST /auth/login` | 用户名 + 密码 |
 | `POST /auth/accept` | 用邀请码激活 |

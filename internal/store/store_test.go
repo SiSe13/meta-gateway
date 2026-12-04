@@ -190,7 +190,7 @@ func TestMigrationsAreTrackedAndIdempotent(t *testing.T) {
 	db := openTestDB(t)
 	// Keep this in step with the newest NNN_*.sql file: it is the tripwire that
 	// catches a migration that silently failed to apply (or applied twice).
-	const wantMigrations = 158
+	const wantMigrations = 159
 	var count int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil {
 		t.Fatal(err)
@@ -1864,5 +1864,27 @@ func TestRuntimeSettingsSiteProbeScheduleRoundTrip(t *testing.T) {
 	}
 	if got.SiteNewsIntervalSeconds != -1 {
 		t.Fatalf("unset notice-board cadence must read -1, got %d", got.SiteNewsIntervalSeconds)
+	}
+}
+
+func TestLoginSupportSettingsDefaultAndRoundTrip(t *testing.T) {
+	db := openTestDB(t)
+	got, err := db.LoginSupport.Get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.WeChatID != "sun_960203" || got.QRImage != "/console/contact-wechat.jpg" {
+		t.Fatalf("unexpected initial login support settings: %+v", got)
+	}
+	want := store.LoginSupportSettings{WeChatID: " support-id ", QRImage: "data:image/png;base64,abc"}
+	if err := db.LoginSupport.Save(want); err != nil {
+		t.Fatal(err)
+	}
+	got, err = db.LoginSupport.Get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.WeChatID != "support-id" || got.QRImage != want.QRImage {
+		t.Fatalf("login support settings round trip mismatch: %+v", got)
 	}
 }

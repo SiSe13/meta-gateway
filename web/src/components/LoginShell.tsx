@@ -1,4 +1,5 @@
-import type { ReactNode, Ref } from "react";
+import { useState, type ReactNode, type Ref } from "react";
+import { MessageCircleMore } from "lucide-react";
 import { BrandMark } from "./BrandMark";
 
 /**
@@ -26,6 +27,10 @@ export function LoginShell({
   rootRef,
   className,
   effects,
+  supportContact,
+  supportLabel,
+  supportQrLabel,
+  wechatLabel,
 }: {
   /** Top-right controls (language and theme). */
   tools?: ReactNode;
@@ -46,7 +51,12 @@ export function LoginShell({
   className?: string;
   /** Decoration painted above the atmosphere — the console's canvas. */
   effects?: ReactNode;
+  supportContact?: { wechat_id: string; qr_image: string } | null;
+  supportLabel?: string;
+  supportQrLabel?: string;
+  wechatLabel?: string;
 }) {
+  const [supportOpen, setSupportOpen] = useState(false);
   return (
     <div ref={rootRef} className={"login-page login-motion" + (className ? " " + className : "")}>
       <div className="login-atmosphere" aria-hidden="true" />
@@ -95,6 +105,53 @@ export function LoginShell({
         <span>{footerLeft}</span>
         {footerRight ? <span>{footerRight}</span> : null}
       </footer>
+      {supportContact && (supportContact.wechat_id || supportContact.qr_image) ? (
+        <div
+          className="login-support"
+          data-open={supportOpen}
+          onMouseEnter={() => {
+            if (window.matchMedia("(hover: hover)").matches) setSupportOpen(true);
+          }}
+          onMouseLeave={() => {
+            if (window.matchMedia("(hover: hover)").matches) setSupportOpen(false);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setSupportOpen(false);
+          }}
+        >
+          <section className="login-support-card" aria-label={supportLabel}>
+            <strong>{supportLabel}</strong>
+            {supportContact.qr_image ? (
+              <img src={supportContact.qr_image} alt={supportQrLabel} />
+            ) : null}
+            {supportContact.wechat_id ? (
+              <span>
+                {wechatLabel}: <b>{supportContact.wechat_id}</b>
+              </span>
+            ) : null}
+          </section>
+          <button
+            type="button"
+            className="login-support-trigger"
+            aria-label={supportLabel}
+            aria-expanded={supportOpen}
+            onClick={(event) => {
+              if (event.detail > 0 && window.matchMedia("(hover: hover)").matches) {
+                setSupportOpen(true);
+              } else {
+                setSupportOpen((open) => !open);
+              }
+            }}
+            onFocus={() => setSupportOpen(true)}
+            onBlur={(event) => {
+              if (!event.currentTarget.parentElement?.contains(event.relatedTarget as Node | null))
+                setSupportOpen(false);
+            }}
+          >
+            <MessageCircleMore size={23} aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

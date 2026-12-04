@@ -1,16 +1,7 @@
 import { TextInput, CheckboxControl } from "./components/ui";
 import { OperatorUpgradePrompt } from "./features/OperatorProfilePanel";
 import { DeploymentStepPrompt } from "./features/DeploymentStepPrompt";
-import {
-  ArrowRight,
-  ChevronRight,
-  Github,
-  HelpCircle,
-  Puzzle,
-  Ticket,
-  Moon,
-  Sun,
-} from "lucide-react";
+import { ArrowRight, ChevronRight, Github, Puzzle, Ticket, Moon, Sun } from "lucide-react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button as HeroButton } from "@heroui/react";
@@ -21,7 +12,7 @@ import type { Site } from "./api/types";
 import { LanguageSwitcher, useI18n } from "./i18n";
 import { useSession, type AccountSession } from "./session";
 import { useModules } from "./hooks/useModules";
-import { Button, ErrorState, Dialog, Field, IconButton, Loading } from "./components/ui";
+import { Button, ErrorState, Field, IconButton, Loading } from "./components/ui";
 import { BrandMark } from "./components/BrandMark";
 import { CommandPalette } from "./components/CommandPalette";
 import { ConsoleShell } from "./components/ConsoleShell";
@@ -230,20 +221,18 @@ function Connect({
   const [manualCode, setManualCode] = useState(false);
   const accepting = Boolean(inviteToken || recoveryToken || manualCode);
   const team = teamText(locale);
-  const [username, setUsername] = useState("admin");
+  const [username, setUsername] = useState("");
+  const [supportContact, setSupportContact] = useState<{
+    wechat_id: string;
+    qr_image: string;
+  } | null>(null);
   const [setupRequired, setSetupRequired] = useState(false);
   const [setupCode, setSetupCode] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [upgradeHelp, setUpgradeHelp] = useState(false);
   // The second layer of the sign-in card: registration, third-party sign-in and
-  // the upgrade guide. Collapsed by default so the form stays the only thing
-  // asking for attention.
+  // optional account flows. Collapsed by default so the form stays the only
+  // thing asking for attention.
   const [providers, setProviders] = useState<{ id: string; label: string }[]>([]);
-  // Whether this deployment still accepts the admin token as a password, i.e.
-  // no owner account has been claimed yet. Answered by the public /auth/options
-  // so the upgrade entry can sit on the sign-in card — the page where an
-  // upgrading operator actually is — instead of hiding inside "more options".
-  const [upgradeLogin, setUpgradeLogin] = useState(false);
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
   const [error, setError] = useState("");
@@ -300,7 +289,7 @@ function Connect({
         if (body) setSetupRequired(Boolean(body.required));
       })
       .catch(() => {
-        /* 旧版本升级或离线时仍可显示普通登录表单。 */
+        /* 离线时仍可显示普通登录表单。 */
       });
     void fetch("/auth/options", { credentials: "same-origin", signal: controller.signal })
       .then((response) => (response.ok ? response.json() : null))
@@ -322,16 +311,18 @@ function Connect({
       .catch(() => {
         /* personal mode, offline, or aborted: the form still works */
       });
-    // Whether the upgrade entry belongs on the card. Its own endpoint because
-    // /auth/options sits behind the team-mode gate and answers 404 on a personal
-    // gateway — which is exactly the deployment that is upgrading.
-    void fetch("/auth/upgrade", { credentials: "same-origin", signal: controller.signal })
+    void fetch("/auth/login-support", { credentials: "same-origin", signal: controller.signal })
       .then((response) => (response.ok ? response.json() : null))
-      .then((body: { upgrade_login?: boolean } | null) => {
-        if (body) setUpgradeLogin(Boolean(body.upgrade_login));
+      .then((body: { wechat_id?: string; qr_image?: string } | null) => {
+        if (!body) return;
+        const contact = {
+          wechat_id: body.wechat_id ?? "",
+          qr_image: body.qr_image ?? "",
+        };
+        if (contact.wechat_id || contact.qr_image) setSupportContact(contact);
       })
       .catch(() => {
-        /* no entry is the safe answer */
+        /* 客服配置不可用时不影响登录。 */
       });
     return () => controller.abort();
   }, []);
@@ -344,9 +335,9 @@ function Connect({
     }
   }, []);
 
-  async function submit(e: React.FormEvent, legacy = false) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if ((!legacy && !username.trim()) || !password) return;
+    if (!username.trim() || !password) return;
     setPending(true);
     setError("");
     try {
@@ -356,7 +347,8 @@ function Connect({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...(legacy ? { token: password } : { username: username.trim(), password }),
+          username: username.trim(),
+          password,
           totp_code: needTOTP ? totpCode.trim() : "",
         }),
       });
@@ -447,6 +439,10 @@ function Connect({
         </>
       }
       description={t("login.description")}
+      supportContact={supportContact}
+      supportLabel={t("login.support")}
+      supportQrLabel={t("login.supportQr")}
+      wechatLabel={t("login.wechat")}
       tools={
         <>
           <IconButton
@@ -673,57 +669,6 @@ function Connect({
           </>
         )}
       </div>
-      {/* 将旧版本升级提示放在登录卡片下方，避免与登录操作争抢注意力。 */}
-      {!accepting && upgradeLogin ? (
-        <HeroButton
-          type="button"
-          variant="ghost"
-          className="login-upgrade"
-          isDisabled={pending}
-          onPress={() => setUpgradeHelp(true)}
-        >
-          <HelpCircle size={14} />
-          <span>{t("login.upgradeEntry")}</span>
-          <ChevronRight size={13} />
-        </HeroButton>
-      ) : null}
-      {upgradeHelp ? (
-        <Dialog title={t("login.upgradeHelp")} onClose={() => setUpgradeHelp(false)}>
-          <p>{t("login.upgradeCredentials")}</p>
-          <p>{t("login.upgradeCollision")}</p>
-          <p>{t("login.upgradeTeam")}</p>
-          <p>{t("operator.legacyHint")}</p>
-          <form onSubmit={(event) => void submit(event, true)}>
-            <Field label={t("operator.confirmToken")}>
-              <TextInput
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                required
-                disabled={pending}
-              />
-            </Field>
-            {needTOTP ? (
-              <Field label={t("app.connect.totp")}>
-                <TextInput
-                  inputMode="numeric"
-                  pattern="[0-9]{6}"
-                  autoComplete="one-time-code"
-                  value={totpCode}
-                  onChange={(event) => setTotpCode(event.target.value)}
-                  required
-                  disabled={pending}
-                />
-              </Field>
-            ) : null}
-            {error ? <p role="alert">{error}</p> : null}
-            <Button type="submit" disabled={!password || pending}>
-              {t("operator.legacyLogin")}
-            </Button>
-          </form>
-        </Dialog>
-      ) : null}
     </LoginShell>
   );
 }
@@ -952,6 +897,21 @@ function AuthenticatedShell({ onUnauthorized }: { onUnauthorized: () => void }) 
         })),
       )
     : [];
+  const loginSupportSettingsNav =
+    role === null || role === "owner"
+      ? [
+          {
+            to: "/settings?tab=login-support",
+            label: t("loginSupport.title"),
+            icon: ChevronRight,
+            hideIcon: true,
+            group: "settings" as const,
+            active:
+              location.pathname === "/settings" &&
+              new URLSearchParams(location.search).get("tab") === "login-support",
+          },
+        ]
+      : [];
   const requestedRuntimeSection = new URLSearchParams(location.search).get("section");
   const selectedRuntimeSection = RUNTIME_GROUPS.some((group) =>
     group.sections.some((section) => section.key === requestedRuntimeSection),
@@ -965,7 +925,12 @@ function AuthenticatedShell({ onUnauthorized }: { onUnauthorized: () => void }) 
     item.active =
       location.pathname === "/settings" &&
       new URLSearchParams(item.to.split("?")[1] ?? "").get("section") === selectedRuntimeMenuKey;
-  const sidebarNav = [...registeredNav, ...runtimeSettingsNav, ...enabledPlugins];
+  const sidebarNav = [
+    ...registeredNav,
+    ...runtimeSettingsNav,
+    ...loginSupportSettingsNav,
+    ...enabledPlugins,
+  ];
   const paletteNav = [...sidebarNav.filter((item) => !modeHidesNav(item.to))];
 
   // 顶栏工作区和侧栏入口共用导航注册表，并按角色、运行模式和外观偏好过滤。
@@ -991,25 +956,40 @@ function AuthenticatedShell({ onUnauthorized }: { onUnauthorized: () => void }) 
       : [];
   const navSections =
     activeTopNavigation === "settings"
-      ? RUNTIME_GROUPS.map((group) => ({
-          label: t(group.label),
-          items: runtimeMenuEntries(group)
-            .map((entry) =>
-              availableNav.find(
-                (item) =>
-                  item.group === "settings" &&
-                  item.to.endsWith(`section=${encodeURIComponent(entry.key)}`),
-              ),
-            )
-            .filter((item): item is (typeof availableNav)[number] => Boolean(item))
-            .map((item) => ({
-              to: item.to,
-              label: item.label,
-              icon: item.icon,
-              active: item.active,
-              changed: "changed" in item ? item.changed : false,
-            })),
-        }))
+      ? [
+          ...RUNTIME_GROUPS.map((group) => ({
+            label: t(group.label),
+            items: runtimeMenuEntries(group)
+              .map((entry) =>
+                availableNav.find(
+                  (item) =>
+                    item.group === "settings" &&
+                    item.to.endsWith(`section=${encodeURIComponent(entry.key)}`),
+                ),
+              )
+              .filter((item): item is (typeof availableNav)[number] => Boolean(item))
+              .map((item) => ({
+                to: item.to,
+                label: item.label,
+                icon: item.icon,
+                active: item.active,
+                changed: "changed" in item ? item.changed : false,
+              })),
+          })),
+          ...(loginSupportSettingsNav.length
+            ? [
+                {
+                  label: t("loginSupport.category"),
+                  items: loginSupportSettingsNav.map(({ to, label, icon, active }) => ({
+                    to,
+                    label,
+                    icon,
+                    active,
+                  })),
+                },
+              ]
+            : []),
+        ]
       : [
           {
             label: t(activeGroup.labelKey),

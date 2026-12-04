@@ -284,6 +284,17 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 		tokenLoginBreakGlass: cfg.AdminTokenLogin,
 	}
 	sessionHandler.RegisterPublic(r)
+	r.Route("/auth", func(auth chi.Router) {
+		auth.Get("/login-support", func(w http.ResponseWriter, _ *http.Request) {
+			settings, err := db.LoginSupport.Get()
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "settings_unavailable")
+				return
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			writeJSON(w, http.StatusOK, settings)
+		})
+	})
 	verifyAdmin := func(token string) bool {
 		return auth.ValidateAdminToken(token, cfg.AdminTokenList(), sessionHandler.validOperatorToken)
 	}
