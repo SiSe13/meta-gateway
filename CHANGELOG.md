@@ -4,6 +4,18 @@ All notable changes to Meta Gateway are documented here. Versions follow
 [SemVer](https://semver.org/); each entry lands together with its git tag and
 Docker image (`sise13/meta-gateway:<version>`).
 
+## [v1.2.8] - 2026-12-04
+
+### Improved
+
+- 登录页不再预填 `admin`，移除“从旧版本升级”入口，并调整登录标题与图标的位置。
+- 登录页新增客服入口，支持悬停或点击查看微信号和二维码；站长可在「设置 → 登录页客服」修改或隐藏联系方式。
+
+### Fixed
+
+- 实时轨迹的「目标通道」直接显示当前轮实际选中的通道名称，切换通道后随之更新；纯数字名称也按原样显示。
+- 个人模型没有探测成功率时，回退显示近 24 小时的请求成功率。
+
 ## [v1.2.7] - 2026-12-04
 
 ### Improved
