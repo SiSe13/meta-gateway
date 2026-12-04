@@ -8976,6 +8976,21 @@ label.check input[type="checkbox"]:not(.switch) {
 .log-model-name {
   font-family: var(--mono);
 }
+.log-token-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  white-space: nowrap;
+}
+.log-token-summary > strong {
+  font-weight: 500;
+}
+.log-token-summary > strong > span {
+  color: var(--primary-active);
+}
+.log-token-summary > small {
+  color: var(--muted);
+}
 .logs-split th:nth-child(2) {
   min-width: 200px;
 }
@@ -9009,33 +9024,23 @@ label.check input[type="checkbox"]:not(.switch) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.log-latency-bar {
-  display: inline-block;
-  width: 44px;
-  height: 4px;
-  margin-right: 8px;
-  vertical-align: middle;
-  /* A scale, not a rule: without the fill below, all this track showed was a
-     grey dash in front of the number. */
-  background: var(--surface-hover);
-  overflow: hidden;
-  position: relative;
+.log-duration {
+  --duration-color: var(--success);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding-left: 8px;
+  border-left: 4px solid var(--duration-color);
+  border-radius: 2px;
 }
-.log-latency-bar > span {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  /* Absolutely positioned with no width, the empty span measured 0px wide —
-     scaleX() then scaled nothing, so the fill never painted and the bar
-     degraded to its empty grey track. */
-  width: 100%;
-  background: var(--primary-active);
-  transform-origin: left;
-  transition: transform var(--dur-hover) var(--ease-hover);
+.log-duration > strong {
+  color: var(--duration-color);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
-.log-latency-bar > span.is-warn { background: var(--warning); }
-.log-latency-bar > span.is-slow { background: var(--danger); }
+.log-duration.is-warn { --duration-color: var(--warning); }
+.log-duration.is-slow { --duration-color: var(--danger); }
 
 /* Expanded log row: the request chain (client token → ingress → route →
    channel → upstream) sits above the forensics, because "who called and where

@@ -30,6 +30,59 @@ func seedMemberRequest(t *testing.T, e *teamTestEnv, requestID string, userID, k
 	}
 }
 
+// 成员请求从最终尝试读取推理强度和首字节，按自身令牌隔离并兼容旧日志。
+func TestMemberRequestsIncludeFinalAttemptTimingAndEffort(t *testing.T) {
+	e := newTeamTestEnv(t)
+	e.enable()
+	alice := e.member("timing-alice", "member")
+	bob := e.member("timing-bob", "member")
+	aliceKey, _ := alice.key("alice-token")
+	bobKey, _ := bob.key("bob-token")
+	seedMemberRequest(t, e, "member-timing", alice.userID, aliceKey, "gpt-test", 200, 1500)
+	seedMemberRequest(t, e, "legacy-timing", alice.userID, aliceKey, "", 429, 0)
+	seedMemberRequest(t, e, "bob-timing", bob.userID, bobKey, "gpt-test", 200, 800)
+	for _, entry := range []struct {
+		keyID     int64
+		effort    string
+		firstByte int
+	}{
+		{aliceKey, "high", 250},
+		{bobKey, "low", 999},
+	} {
+		if _, err := e.db.Exec(`INSERT INTO proxy_logs(request_id,channel_id,downstream_key_id,model,status,stream,reasoning_effort,mapped_reasoning_effort,first_byte_ms) VALUES('member-timing',1,?,'gpt-test',200,1,?,'medium',?)`, entry.keyID, entry.effort, entry.firstByte); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var rows []struct {
+		RequestID             string `json:"request_id"`
+		KeyName               string `json:"key_name"`
+		ReasoningEffort       string `json:"reasoning_effort"`
+		MappedReasoningEffort string `json:"mapped_reasoning_effort"`
+		FirstByteMS           int64  `json:"first_byte_ms"`
+		Stream                bool   `json:"stream"`
+	}
+	if err := json.Unmarshal(alice.request("GET", "/me/requests", nil, 200), &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("请求记录数量=%d，期望 2", len(rows))
+	}
+	for _, row := range rows {
+		switch row.RequestID {
+		case "member-timing":
+			if row.ReasoningEffort != "high" || row.MappedReasoningEffort != "medium" || row.FirstByteMS != 250 || !row.Stream || row.KeyName != "alice-token" {
+				t.Fatalf("成员请求未带出自身最终尝试信息: %+v", row)
+			}
+		case "legacy-timing":
+			if row.ReasoningEffort != "" || row.FirstByteMS != 0 || row.Stream {
+				t.Fatalf("旧请求回填错误: %+v", row)
+			}
+		default:
+			t.Fatalf("请求记录跨账户泄漏: %+v", row)
+		}
+	}
+}
+
 func TestMemberModelStatsReadsOnlyTheAccountsOwnTraffic(t *testing.T) {
 	e := newTeamTestEnv(t)
 	e.enable()

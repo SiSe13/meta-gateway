@@ -32,7 +32,7 @@ it("keeps time filters and refresh without a phantom histogram or upstream filte
   );
   await waitFor(() => expect(logs).toHaveBeenCalledTimes(1));
   expect(screen.getByText("Time range")).toBeInTheDocument();
-  expect(screen.queryByText("Latency distribution")).not.toBeInTheDocument();
+  expect(screen.queryByText("Duration distribution")).not.toBeInTheDocument();
   expect(container.querySelector(".latency-panel .dashboard-empty")).toBeNull();
   expect(screen.queryByText("All channels")).not.toBeInTheDocument();
   expect(container.querySelector("input[aria-label='Upstream request ID']")).toBeNull();
@@ -72,7 +72,7 @@ it("retains the same histogram when an account-scoped source provides it", async
     </QueryClientProvider>,
   );
   expect(await screen.findByRole("img")).toBeInTheDocument();
-  expect(screen.getByText("Latency distribution")).toBeInTheDocument();
+  expect(screen.getByText("Duration distribution")).toBeInTheDocument();
   expect(histogram).toHaveBeenCalledTimes(1);
   expect(screen.queryByText("All channels")).toBeNull();
 });
@@ -124,4 +124,58 @@ it("exports the visible slow-only member rows without administrator columns", as
   expect(content).not.toContain("fast-id");
   const header = content.split("\n")[0];
   expect(header).not.toMatch(/channel|route|upstream/i);
+});
+
+// 成员与管理端共用明细展示，成员数据经账户接口提供。
+it("shows member effort, token names, split usage and first-byte seconds", async () => {
+  localStorage.setItem("meta-gateway.locale", "en");
+  const row: ProxyLog = {
+    id: 1,
+    request_id: "team-private-request-id",
+    downstream_key_id: 7,
+    model: "member-model",
+    status: 200,
+    latency_ms: 6000,
+    first_byte_ms: 250,
+    stream: true,
+    reasoning_effort: "high",
+    prompt_tokens: 69131,
+    completion_tokens: 146,
+    total_tokens: 69277,
+    cache_read_tokens: 67857,
+    cache_creation_tokens: 1000,
+    attempt: 1,
+    channel_id: 0,
+    created_at: "2026-10-05T00:00:00Z",
+  };
+  const source: LogsSource = {
+    logs: vi.fn().mockResolvedValue([row]),
+    keys: vi.fn().mockResolvedValue([{ id: 7, name: "My token" }]),
+  };
+  const { container } = render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <I18nProvider>
+        <MemoryRouter>
+          <LogsView source={source} caps={MEMBER_LOG_CAPS} />
+        </MemoryRouter>
+      </I18nProvider>
+    </QueryClientProvider>,
+  );
+  await screen.findByText("member-model");
+  expect(await screen.findByText("My token")).toBeInTheDocument();
+  expect(screen.queryByText(row.request_id)).not.toBeInTheDocument();
+  expect(screen.getByText("high")).toBeInTheDocument();
+  expect(screen.getByText("0.250 s")).toBeInTheDocument();
+  expect(screen.getByTitle("Input / output")).toHaveTextContent("69,131 / 146");
+  expect(screen.getByText("Cache ↓ 67,857")).toBeInTheDocument();
+  expect(screen.getByText("6.0s").closest(".log-duration")).toHaveClass("is-warn");
+  const columnCount = container.querySelectorAll("th").length;
+  expect(container.querySelector(".log-row-clickable")?.children).toHaveLength(columnCount);
+  fireEvent.click(screen.getByText("member-model"));
+  expect(container.querySelector(".log-decision-row > td")).toHaveAttribute(
+    "colspan",
+    String(columnCount),
+  );
 });

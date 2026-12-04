@@ -61,6 +61,10 @@ function toProxyLog(row: RequestRow, index: number): ProxyLog {
     downstream_key_id: row.key_id,
     cache_read_tokens: row.cache_read_tokens ?? 0,
     cache_creation_tokens: row.cache_creation_tokens ?? 0,
+    reasoning_effort: row.reasoning_effort ?? "",
+    mapped_reasoning_effort: row.mapped_reasoning_effort ?? "",
+    first_byte_ms: row.first_byte_ms ?? 0,
+    stream: row.stream ?? false,
     cost: row.cost ?? 0,
     attempt: row.attempts ?? 1,
     // Upstream detail is not the member's to see, and the capability flags

@@ -256,6 +256,11 @@ export interface RequestRow {
   completion_tokens?: number | null;
   cache_read_tokens?: number | null;
   cache_creation_tokens?: number | null;
+  /** 当前请求最终尝试的推理与流式时延信息，旧服务端可能省略。 */
+  reasoning_effort?: string;
+  mapped_reasoning_effort?: string;
+  first_byte_ms?: number;
+  stream?: boolean;
   attempts?: number;
   key_name?: string;
   /** Client family guessed from the relay User-Agent, as shown in the admin log list. */

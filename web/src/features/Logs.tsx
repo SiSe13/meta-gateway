@@ -156,12 +156,9 @@ function DecisionSnapshotView({ requestId, attempt }: { requestId: string; attem
   );
 }
 
-/**
- * Latency bar fill as a fraction of a 0–10s scale, floored at 6% so a fast
- * attempt still draws a visible nub instead of an empty track.
- */
-function latencyShare(latencyMs: number): number {
-  return Math.min(1, Math.max(0.06, latencyMs / 10000));
+/** 将毫秒延迟统一显示为秒，并保留毫秒级精度。 */
+function formatSeconds(milliseconds: number): string {
+  return (milliseconds / 1000).toFixed(3);
 }
 
 /** One hop of the chain; `to` turns the value into a link to its owner. */
@@ -403,7 +400,7 @@ function FailoverDetail({
                   <span className="log-failover-final">{t("logsPage.failoverFinal")}</span>
                 ) : null}
                 <span className="log-failover-latency">
-                  {t("common.ms", { n: hop.latency_ms })}
+                  {t("logsPage.seconds", { n: formatSeconds(hop.latency_ms) })}
                 </span>
               </div>
               {hop.error_detail ? (
@@ -632,7 +629,7 @@ function LogDetails({ log }: { log: ProxyLog }) {
   if (log.stream && log.first_byte_ms) {
     items.push({
       label: t("common.firstByte"),
-      value: t("common.ms", { n: log.first_byte_ms }),
+      value: t("logsPage.seconds", { n: formatSeconds(log.first_byte_ms) }),
     });
   }
   if (log.tokens_per_second) {
@@ -859,7 +856,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
       t("logsPage.reasoningEffort"),
       t("common.tokens"),
       t("common.cacheTokens"),
-      t("common.latency"),
+      t("logsPage.duration"),
       t("common.firstByte"),
       t("common.cost"),
       t("common.clientFamily"),
@@ -877,8 +874,8 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
       log.reasoning_effort ?? "",
       log.total_tokens ?? 0,
       `${log.cache_read_tokens ?? 0}/${log.cache_creation_tokens ?? 0}`,
-      log.latency_ms,
-      log.first_byte_ms ?? "",
+      t("logsPage.seconds", { n: formatSeconds(log.latency_ms) }),
+      log.first_byte_ms ? t("logsPage.seconds", { n: formatSeconds(log.first_byte_ms) }) : "",
       log.cost ?? "",
       clientLabel(log),
       ...(caps.upstream ? [log.upstream_request_id ?? ""] : []),
@@ -951,9 +948,9 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
               aria-label={t("logsPage.histogramStats", {
                 total: histogramData.total,
                 slow: histogramData.slow_count,
-                p50,
-                p95,
-                p99,
+                p50: (p50 / 1000).toFixed(1),
+                p95: (p95 / 1000).toFixed(1),
+                p99: (p99 / 1000).toFixed(1),
               })}
             >
               {histogramData.buckets.map((count, index) => (
@@ -989,16 +986,16 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                 <strong>{(slowShare * 100).toFixed(1)}%</strong>
               </div>
               <div className="latency-readout">
-                <span>p50</span>
-                <strong>{p50} ms</strong>
+                <span>{t("logsPage.stat.p50")}</span>
+                <strong>{t("logsPage.seconds", { n: (p50 / 1000).toFixed(1) })}</strong>
               </div>
               <div className="latency-readout">
-                <span>p95</span>
-                <strong>{p95} ms</strong>
+                <span>{t("logsPage.stat.p95")}</span>
+                <strong>{t("logsPage.seconds", { n: (p95 / 1000).toFixed(1) })}</strong>
               </div>
               <div className="latency-readout">
-                <span>p99</span>
-                <strong>{p99} ms</strong>
+                <span>{t("logsPage.stat.p99")}</span>
+                <strong>{t("logsPage.seconds", { n: (p99 / 1000).toFixed(1) })}</strong>
               </div>
               <div className="latency-readout is-coverage">
                 <span>{t("logsPage.coverage")}</span>
@@ -1186,8 +1183,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                   ...(caps.upstream ? [t("common.route"), t("common.channel")] : []),
                   t("common.status"),
                   t("common.tokens"),
-                  t("common.cacheTokens"),
-                  t("common.latency"),
+                  t("logsPage.duration"),
                   t("common.firstByte"),
                   ...(caps.pricing ? [t("common.cost")] : []),
                   t("common.clientFamily"),
@@ -1225,8 +1221,16 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                               })}
                             </span>
                           ) : null}
-                          <small className="mono" title={log.request_id}>
-                            {log.request_id}
+                          <small
+                            className="mono"
+                            title={
+                              log.downstream_key_id ? keyName.get(log.downstream_key_id) : undefined
+                            }
+                          >
+                            {log.downstream_key_id
+                              ? keyName.get(log.downstream_key_id) ||
+                                t("logsPage.filterMissingToken")
+                              : "—"}
                           </small>
                         </td>
                         <td>
@@ -1294,41 +1298,44 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                             ) : null}
                           </span>
                         </td>
-                        <td>{log.total_tokens ? log.total_tokens : "—"}</td>
                         <td>
-                          {log.cache_read_tokens || log.cache_creation_tokens
-                            ? `${log.cache_read_tokens ?? 0} / ${log.cache_creation_tokens ?? 0}`
-                            : "—"}
+                          {log.total_tokens ||
+                          log.prompt_tokens ||
+                          log.completion_tokens ||
+                          log.cache_read_tokens ? (
+                            <span className="log-token-summary">
+                              {log.prompt_tokens != null || log.completion_tokens != null ? (
+                                <strong title={t("logsPage.detail.tokenSplit")}>
+                                  {(log.prompt_tokens ?? 0).toLocaleString("en-US")} /{" "}
+                                  <span>
+                                    {(log.completion_tokens ?? 0).toLocaleString("en-US")}
+                                  </span>
+                                </strong>
+                              ) : (
+                                <strong>{(log.total_tokens ?? 0).toLocaleString("en-US")}</strong>
+                              )}
+                              <small>
+                                {t("logsPage.cacheReadShort", {
+                                  n: (log.cache_read_tokens ?? 0).toLocaleString("en-US"),
+                                })}
+                              </small>
+                            </span>
+                          ) : (
+                            "—"
+                          )}
                         </td>
                         <td className="log-latency-cell">
-                          {/* A zero-latency attempt (a failure before any wait) drew
-										    the empty track as a stray grey line. */}
-                          {log.latency_ms > 0 ? (
-                            <span
-                              className="log-latency-bar"
-                              aria-hidden="true"
-                              title={t("logsPage.latencyBarHint", {
-                                n: log.latency_ms,
-                                pct: Math.round(latencyShare(log.latency_ms) * 100),
-                              })}
-                            >
-                              <span
-                                className={
-                                  log.latency_ms >= 5000
-                                    ? "is-slow"
-                                    : log.latency_ms >= 1000
-                                      ? "is-warn"
-                                      : ""
-                                }
-                                style={{ transform: `scaleX(${latencyShare(log.latency_ms)})` }}
-                              />
-                            </span>
-                          ) : null}
-                          {t("common.ms", { n: log.latency_ms })}
+                          <span
+                            className={`log-duration${log.latency_ms >= 9000 ? " is-slow" : log.latency_ms >= 5000 ? " is-warn" : ""}`}
+                            title={t("logsPage.durationHint")}
+                          >
+                            <span>{t("logsPage.duration")}</span>
+                            <strong>{(log.latency_ms / 1000).toFixed(1)}s</strong>
+                          </span>
                         </td>
                         <td className="log-ttfb-cell">
                           {log.stream && log.first_byte_ms
-                            ? t("common.ms", { n: log.first_byte_ms })
+                            ? t("logsPage.seconds", { n: formatSeconds(log.first_byte_ms) })
                             : "—"}
                         </td>
                         {caps.pricing ? (
@@ -1344,7 +1351,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                       </tr>
                       {expandedRequest === log.request_id ? (
                         <tr className="log-decision-row">
-                          <td colSpan={caps.upstream ? 12 : caps.pricing ? 11 : 10}>
+                          <td colSpan={8 + (caps.upstream ? 2 : 0) + (caps.pricing ? 1 : 0)}>
                             <div className="log-expand">
                               {/* The failover walk first: when a request was retried across
 													    channels, "what happened" is a sequence, and the per-hop

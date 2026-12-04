@@ -728,7 +728,11 @@ func (h *TeamHandler) myRequests(w http.ResponseWriter, r *http.Request) {
 		(SELECT COUNT(*) FROM proxy_logs WHERE request_id=q.request_id AND downstream_key_id=q.key_id),
 		COALESCE((SELECT name FROM downstream_keys WHERE id=q.key_id AND user_id=q.user_id),''),
 		COALESCE((SELECT client_family FROM proxy_logs WHERE request_id=q.request_id AND downstream_key_id=q.key_id ORDER BY id DESC LIMIT 1),''),
-		COALESCE((SELECT client_ua FROM proxy_logs WHERE request_id=q.request_id AND downstream_key_id=q.key_id ORDER BY id DESC LIMIT 1),'')
+		COALESCE((SELECT client_ua FROM proxy_logs WHERE request_id=q.request_id AND downstream_key_id=q.key_id ORDER BY id DESC LIMIT 1),''),
+		COALESCE((SELECT reasoning_effort FROM proxy_logs WHERE request_id=q.request_id AND downstream_key_id=q.key_id ORDER BY id DESC LIMIT 1),''),
+		COALESCE((SELECT mapped_reasoning_effort FROM proxy_logs WHERE request_id=q.request_id AND downstream_key_id=q.key_id ORDER BY id DESC LIMIT 1),''),
+		COALESCE((SELECT first_byte_ms FROM proxy_logs WHERE request_id=q.request_id AND downstream_key_id=q.key_id ORDER BY id DESC LIMIT 1),0),
+		COALESCE((SELECT stream FROM proxy_logs WHERE request_id=q.request_id AND downstream_key_id=q.key_id ORDER BY id DESC LIMIT 1),0)
 		FROM team_requests q WHERE `+where+` ORDER BY q.rowid DESC LIMIT 200`, args...)
 	if err != nil {
 		teamFail(w, 500, "load_failed")
@@ -759,11 +763,16 @@ func (h *TeamHandler) myRequests(w http.ResponseWriter, r *http.Request) {
 		// string is the only useful half.
 		ClientFamily string `json:"client_family,omitempty"`
 		ClientUA     string `json:"client_ua,omitempty"`
+		// 只读取当前账户令牌对应的最终尝试，补齐成员可见的推理强度和首字节耗时。
+		ReasoningEffort       string `json:"reasoning_effort,omitempty"`
+		MappedReasoningEffort string `json:"mapped_reasoning_effort,omitempty"`
+		FirstByteMS           int64  `json:"first_byte_ms"`
+		Stream                bool   `json:"stream"`
 	}
 	items := []item{}
 	for rows.Next() {
 		var v item
-		if rows.Scan(&v.RequestID, &v.KeyID, &v.Path, &v.Status, &v.Latency, &v.CreatedAt, &v.Model, &v.Tokens, &v.Cost, &v.PromptTokens, &v.CompletionTokens, &v.CacheReadTokens, &v.CacheCreationTokens, &v.Attempts, &v.KeyName, &v.ClientFamily, &v.ClientUA) != nil {
+		if rows.Scan(&v.RequestID, &v.KeyID, &v.Path, &v.Status, &v.Latency, &v.CreatedAt, &v.Model, &v.Tokens, &v.Cost, &v.PromptTokens, &v.CompletionTokens, &v.CacheReadTokens, &v.CacheCreationTokens, &v.Attempts, &v.KeyName, &v.ClientFamily, &v.ClientUA, &v.ReasoningEffort, &v.MappedReasoningEffort, &v.FirstByteMS, &v.Stream) != nil {
 			teamFail(w, 500, "load_failed")
 			return
 		}

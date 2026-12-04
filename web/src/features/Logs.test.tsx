@@ -182,6 +182,37 @@ describe("proxy log filters", () => {
     );
   });
 
+  it("shows the token name, combined token usage and second-based durations", async () => {
+    renderLogs("/logs", [
+      {
+        id: 8,
+        request_id: "req-view-only",
+        downstream_key_id: 9,
+        model: "gpt-5",
+        status: 200,
+        latency_ms: 1472,
+        first_byte_ms: 300,
+        stream: true,
+        total_tokens: 120,
+        prompt_tokens: 100,
+        completion_tokens: 20,
+        cache_read_tokens: 50,
+        reasoning_effort: "high",
+        attempt: 1,
+      },
+    ]);
+
+    expect(await screen.findByText("cli-token")).toBeInTheDocument();
+    expect(screen.queryByText("req-view-only")).not.toBeInTheDocument();
+    expect(screen.getByText("Cache ↓ 50")).toBeInTheDocument();
+    expect(screen.getByText("1.5s")).toBeInTheDocument();
+    expect(screen.getByTitle("Input / output")).toHaveTextContent("100 / 20");
+    expect(screen.getByText("0.300 s")).toBeInTheDocument();
+    expect(screen.getByText("high")).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Reasoning effort" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "TTFB" })).toBeInTheDocument();
+  });
+
   it("submits the same filters from the form and clears slow-only too", async () => {
     const { requests } = renderLogs(
       "/logs?model=old&q=quota&upstream_request_id=up-old&status=failed",
@@ -437,26 +468,33 @@ describe("log row drill-down", () => {
     expect(cell).toHaveAttribute("title", "Zed/0.200.0");
   });
 
-  // The bare grey bar in front of the number was an unreadable scale: the
-  // tooltip has to say what it measures and what the colours mean.
-  it("explains the latency bar on hover", async () => {
+  // 三色竖条使用原有耗时阈值，边界值与零耗时均有明确状态。
+  it.each([
+    [0, "", "0.0s"],
+    [4999, "", "5.0s"],
+    [5000, "is-warn", "5.0s"],
+    [8999, "is-warn", "9.0s"],
+    [9000, "is-slow", "9.0s"],
+  ])("colors the duration at %i ms", async (latency, tone, display) => {
     renderLogs("/logs", [
       {
         id: 5,
         request_id: "req-bar",
         model: "gpt-5",
         status: 200,
-        latency_ms: 1472,
+        latency_ms: latency,
         attempt: 1,
         channel_id: 3,
       },
     ]);
     await screen.findByText("gpt-5");
-    expect(
-      screen.getByTitle(
-        "The bar scales 0–10s: this row is 1472 ms (15%). Amber past 1s, red past 5s.",
-      ),
-    ).toBeInTheDocument();
+    const duration = screen.getByText(display).closest(".log-duration");
+    expect(duration).toHaveClass("log-duration");
+    expect(duration?.className).toBe(`log-duration${tone ? ` ${tone}` : ""}`);
+    expect(duration).toHaveAttribute(
+      "title",
+      "Green below 5s, amber from 5s to under 9s, red at 9s and above.",
+    );
   });
 
   // 未命名密钥使用文字兜底，不展示数据库编号。
@@ -569,8 +607,8 @@ describe("log page reading order", () => {
     expect(list).not.toBeNull();
     expect(panel!.compareDocumentPosition(list!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Expanded by default, with the readouts visible rather than hidden.
-    expect(screen.getByText("p95")).toBeInTheDocument();
-    expect(screen.getByText("p99")).toBeInTheDocument();
+    expect(screen.getByText("95% of requests finish within")).toBeInTheDocument();
+    expect(screen.getByText("99% of requests finish within")).toBeInTheDocument();
   });
 
   it("scopes both the list and the distribution to the selected range", async () => {

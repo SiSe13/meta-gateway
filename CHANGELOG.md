@@ -4,6 +4,19 @@ All notable changes to Meta Gateway are documented here. Versions follow
 [SemVer](https://semver.org/); each entry lands together with its git tag and
 Docker image (`sise13/meta-gateway:<version>`).
 
+## [v1.2.9] - 2026-12-04
+
+### Improved
+
+- 请求记录的模型列显示令牌名称；Token 用量按输入/输出及缓存读取分行展示。
+- 管理端与个人端请求记录补充推理强度和首字节耗时；耗时统一用秒显示，并以三种颜色标示时长区间。
+- 耗时分布将 P50、P95、P99 换成直观的请求完成比例说明，统一用秒显示。
+- 精简个人模型卡片的成功率与价格提示。
+
+### Tests
+
+- 覆盖个人请求的令牌隔离、推理强度、首字节数据，以及请求记录展示和耗时分档。
+
 ## [v1.2.8] - 2026-12-04
 
 ### Improved
