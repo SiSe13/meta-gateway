@@ -576,7 +576,12 @@ export function ChannelModelsPanel({
         <>
           {refresh.error ? <ErrorState error={refresh.error} /> : null}
           {refresh.data ? (
-            <ResultStrip status="success">
+            <ResultStrip
+              key={refresh.submittedAt}
+              status="success"
+              dismissAfterMs={3000}
+              dismissLabel={t("common.dismiss")}
+            >
               {t("channels.refreshResult", {
                 name: channel?.name || channelName || t("common.unnamedChannel"),
                 models: (refresh.data.models ?? []).length,

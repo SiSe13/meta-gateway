@@ -367,6 +367,28 @@ td.status-col {
   border-color: rgba(6, 182, 212, 0.3);
   color: var(--info);
 }
+.result-strip-dismiss {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-inline-start: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: currentColor;
+  cursor: pointer;
+  opacity: 0.72;
+}
+.result-strip-dismiss:hover {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  opacity: 1;
+}
+.result-strip-dismiss:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
 .warning {
   color: var(--warning);
 }

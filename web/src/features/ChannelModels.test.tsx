@@ -248,6 +248,7 @@ describe("ChannelModelsPanel", () => {
       expect(dialog.getByRole("button", { name: "同步模型" })).toBeDisabled();
       finishSync();
       expect(await dialog.findByText(`WONG：拉取了 ${syncedModels.length} 个模型。`)).toBeVisible();
+      expect(dialog.getByTitle("关闭")).toHaveClass("result-strip-dismiss");
       await expandAllGroups();
       expect(dialog.queryByText("deepseek-chat")).not.toBeInTheDocument();
       expect(dialog.queryByText("grok-2")).not.toBeInTheDocument();

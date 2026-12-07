@@ -364,6 +364,7 @@
 .channels-directory .channel-model-count-pair:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .channel-models-dialog .channel-models-syncbar { justify-content: flex-start; gap: 6px 10px; margin: 0; padding: 0; border: 0; background: transparent; }
 .channel-models-dialog .channel-models-sync-now { margin-inline-start: auto; }
+.channel-models-dialog .result-strip { margin: 12px 0 16px; }
 .channel-models-dialog .telemetry-secondary { margin: 8px 0 12px; padding: 0; gap: 4px 18px; }
 .channel-models-dialog .channel-model-list.is-page { padding-top: 0; }
 .channels-directory .channel-finance-cell { min-width: 144px; }
