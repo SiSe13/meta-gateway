@@ -4,6 +4,30 @@ All notable changes to Meta Gateway are documented here. Versions follow
 [SemVer](https://semver.org/); each entry lands together with its git tag and
 Docker image (`sise13/meta-gateway:<version>`).
 
+## [v1.2.12] - 2026-12-07
+
+### Fixed
+
+- 修复 Codex 官方客户端经网关访问部分上游时被拒绝的问题：安全转发 `User-Agent`、`Originator`、`OpenAI-Beta`、会话与对话标识，并在 `store:false` 的无状态重放请求中清理属于原上游的输出项 ID，避免跨渠道续接时出现“Item not found”或历史未持久化错误。
+- 增加 Responses 流语义进展守护。`response.created`、`response.in_progress`、仅含用量的帧和 SSE 心跳不再被当作模型正在输出；持续心跳但 10 分钟没有正文或工具调用时，网关会返回 `response.failed`，记为 `upstream_stream_stalled` 并触发渠道故障保护，而不是让请求空等一小时。
+- 将缺少 `response.completed`、空完成响应分别标记为 `upstream_stream_incomplete` 和 `upstream_empty_response`；渠道随后按冷却策略退出路由，到期后自动恢复，无需再手工开关通道。
+- 兼容上游忽略 `stream:true` 并返回完整 JSON 的 Responses 响应，保留真实 JSON 与 `Content-Type`，避免把合法回答误判为空流。
+- 渠道从关闭或自动停机恢复为启用时，在同一事务内自动恢复因探测故障停用的路由成员；人工停用的成员保持不变。授权分组也会为新发现和恢复的成员同步授权，并修复升级前已有分组的成员关联。
+- 修正渠道列表“已启用模型数”口径：按实际模型去重统计，并与模型管理抽屉保持一致；明确手动同步不会自动勾选新模型或恢复已取消的模型。
+- 修复请求正常结束后实时轨迹被误标为取消的问题。
+
+### Improved
+
+- 优化上游模型变化处理：增加新增待接入、待处理移除、已确认缺失、部分 Key 未响应和受影响路由快捷筛选，完善批量处理、通配绑定风险提示与已确认绑定的安全清理。
+- 告警规则的指标与比较操作符在列表、添加和编辑回显中统一显示中文，同时继续向后端提交原始代码。
+- 精简请求记录页顶部标签间距，调整模型同步提示的上下边距，并让同步成功提示在 3 秒后自动收起且支持手动关闭。
+- 移除团队额度区域的悬停高亮，减少非交互信息的视觉干扰。
+- 升级 CI 使用的 `staticcheck` 至 v0.8.2，兼容 Go 1.26。
+
+### Tests
+
+- 覆盖 Codex 身份头与无状态历史清洗、Responses 心跳无进展、缺少终态、空完成、JSON 兼容、渠道成员自动恢复与团队授权补偿、模型计数、告警规则中英文回显，以及相关前端交互。
+
 ## [v1.2.11] - 2026-12-07
 
 ### Fixed
