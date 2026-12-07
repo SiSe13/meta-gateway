@@ -9,23 +9,27 @@ import (
 	"testing"
 )
 
-// The shape a real coding agent sends, end to end: an upstream with no native
-// Responses surface, and a request carrying server-side tools.
+// The shape and identity a real coding agent sends, end to end: an upstream with
+// no native Responses surface, and a request carrying server-side tools.
 //
 // The payload mirrors a captured Codex 0.155.1 request (client_metadata, include,
 // prompt_cache_key, reasoning, store, parallel_tool_calls, and a tool list mixing
 // function / web_search / namespace entries). Before this, the non-function tools
 // made the translation refuse, so the upstream's 404 was passed to the client and
 // the agent retried every two seconds without ever working.
-func TestResponsesCodexShapeReachesAChatOnlyUpstream(t *testing.T) {
-	captured := make(chan []byte, 1)
+func TestResponsesCodexShapeAndIdentityReachAChatOnlyUpstream(t *testing.T) {
+	type capturedRequest struct {
+		body   []byte
+		header http.Header
+	}
+	captured := make(chan capturedRequest, 1)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/responses") {
 			http.Error(w, "404 page not found", http.StatusNotFound)
 			return
 		}
 		body, _ := io.ReadAll(r.Body)
-		captured <- body
+		captured <- capturedRequest{body: body, header: r.Header.Clone()}
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"id":"chat-1","model":"public","choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":1,"total_tokens":11}}`)
 	}))
@@ -53,6 +57,13 @@ func TestResponsesCodexShapeReachesAChatOnlyUpstream(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodPost, base+"/v1/responses", strings.NewReader(string(raw)))
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "codex_cli_rs/0.80.0")
+	req.Header.Set("Originator", "codex_cli_rs")
+	req.Header.Set("OpenAI-Beta", "responses=experimental")
+	req.Header.Set("Session_id", "codex-session-1")
+	req.Header.Set("Conversation_id", "codex-conversation-1")
+	req.Header.Set("Cookie", "private-gateway-session")
+	req.Header.Set("X-Api-Key", "private-downstream-key")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -69,16 +80,30 @@ func TestResponsesCodexShapeReachesAChatOnlyUpstream(t *testing.T) {
 	if dropped := resp.Header.Get("X-Meta-Dropped-Tools"); dropped != "web_search,namespace:multi_agent_v1" {
 		t.Fatalf("X-Meta-Dropped-Tools = %q", dropped)
 	}
-	chatBody := <-captured
-	if strings.Contains(string(chatBody), "web_search") || strings.Contains(string(chatBody), "namespace") {
-		t.Fatalf("a server-side tool reached a chat upstream: %s", chatBody)
+	sent := <-captured
+	for name, want := range map[string]string{
+		"User-Agent":      "codex_cli_rs/0.80.0",
+		"Originator":      "codex_cli_rs",
+		"OpenAI-Beta":     "responses=experimental",
+		"Session_id":      "codex-session-1",
+		"Conversation_id": "codex-conversation-1",
+	} {
+		if got := sent.header.Get(name); got != want {
+			t.Fatalf("upstream %s = %q, want %q", name, got, want)
+		}
 	}
-	if !strings.Contains(string(chatBody), `"name":"exec_command"`) {
-		t.Fatalf("the function tool was lost: %s", chatBody)
+	if sent.header.Get("Cookie") != "" || sent.header.Get("X-Api-Key") != "" {
+		t.Fatalf("gateway credentials leaked upstream: %v", sent.header)
+	}
+	if strings.Contains(string(sent.body), "web_search") || strings.Contains(string(sent.body), "namespace") {
+		t.Fatalf("a server-side tool reached a chat upstream: %s", sent.body)
+	}
+	if !strings.Contains(string(sent.body), `"name":"exec_command"`) {
+		t.Fatalf("the function tool was lost: %s", sent.body)
 	}
 	// The instructions survive as the system message, and the input as the user turn.
-	if !strings.Contains(string(chatBody), "coding agent") || !strings.Contains(string(chatBody), "say hi") {
-		t.Fatalf("conversation lost: %s", chatBody)
+	if !strings.Contains(string(sent.body), "coding agent") || !strings.Contains(string(sent.body), "say hi") {
+		t.Fatalf("conversation lost: %s", sent.body)
 	}
 }
 

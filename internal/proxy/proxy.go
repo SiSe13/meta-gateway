@@ -216,9 +216,10 @@ type Request struct {
 	// or "anthropic" (native /v1/messages clients). Non-anthropic channels
 	// translate the request/response when "anthropic" is set.
 	DownstreamProtocol string
-	// Headers carries the client request headers (canonical keys) so payload
-	// rules can match on header conditions. Nil when the relay did not supply
-	// them (admin try / internal callers) — header rules simply won't fire.
+	// Headers carries the client request headers (canonical keys) for payload-rule
+	// conditions and the allowlisted client identity headers sent upstream. Nil
+	// when the relay did not supply them (admin try / internal callers), so header
+	// rules simply won't fire.
 	Headers map[string]string
 	// PreferChannelID pins upstream selection (admin try). Zero means normal routing.
 	PreferChannelID int64

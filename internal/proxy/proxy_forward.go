@@ -161,6 +161,11 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 		if normalized, ok := normalizeCodexResponsesContext(req.Body); ok {
 			req.Body = normalized
 		}
+		// Codex 的 store:false 对话会重放完整输出项，但其中的 id 仍是原上游
+		// 的存储引用；跨渠道后保留该 id 会让新上游误以为要读取不存在的历史。
+		if normalized, ok := normalizeStatelessResponsesItemIDs(req.Body); ok {
+			req.Body = normalized
+		}
 	}
 	if rejected := normalizeAndAuthorize(&req); rejected != nil {
 		return rejected, nil
@@ -582,6 +587,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 				// zeros means the budget only costs latency.
 				req.KeyRetries = keyAttempt
 				headers := adapter.AuthHeaders(apiKey.Secret)
+				applyClientIdentityHeaders(headers, req.Headers)
 				if headers.Get("Content-Type") == "" && strings.TrimSpace(req.ContentType) != "" {
 					headers.Set("Content-Type", req.ContentType)
 				}
@@ -1489,6 +1495,26 @@ func requestHeader(headers map[string]string, name string) string {
 		}
 	}
 	return ""
+}
+
+// clientIdentityHeaderNames 是 Codex 等官方客户端用于标识协议与客户端身份的头。
+// 它们必须随转发进入上游，但不能扩大到 Authorization、Cookie 等凭据或跳转头。
+var clientIdentityHeaderNames = []string{
+	"User-Agent",
+	"Originator",
+	"OpenAI-Beta",
+	"Session_id",
+	"Conversation_id",
+}
+
+// applyClientIdentityHeaders 将下游客户端身份头带到上游请求。
+// 渠道的 header_override 在这之后应用，因此仍可显式覆盖上游要求的 UA 或 Originator。
+func applyClientIdentityHeaders(headers http.Header, client map[string]string) {
+	for _, name := range clientIdentityHeaderNames {
+		if value := requestHeader(client, name); value != "" {
+			headers.Set(name, value)
+		}
+	}
 }
 
 // retrySafeRequest reports whether a failed attempt may be replayed on another

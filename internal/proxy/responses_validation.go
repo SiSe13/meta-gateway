@@ -82,6 +82,109 @@ func normalizeCodexResponsesContext(body []byte) ([]byte, bool) {
 	return repaired, true
 }
 
+// 移除 store:false 请求中输出项的历史存储 id，保留实际重放内容。
+// Responses 输出项 id 属于生成它的上游；跨渠道后另一个上游无法解析，
+// 会把它当成缺失的存储项。item_reference 的全部语义都在 id 上，必须跳过。
+func normalizeStatelessResponsesItemIDs(body []byte) ([]byte, bool) {
+	if !bytes.Contains(body, []byte(`"store"`)) || !bytes.Contains(body, []byte(`"id"`)) ||
+		jsonHasDuplicateKeys(body) {
+		return nil, false
+	}
+	var document map[string]json.RawMessage
+	if json.Unmarshal(body, &document) != nil {
+		return nil, false
+	}
+	store, hasStore := document["store"]
+	if !hasStore {
+		return nil, false
+	}
+	var stateless bool
+	if json.Unmarshal(store, &stateless) != nil || stateless {
+		return nil, false
+	}
+	var state struct {
+		PreviousResponseID string          `json:"previous_response_id"`
+		Conversation       json.RawMessage `json:"conversation"`
+		Background         bool            `json:"background"`
+	}
+	if json.Unmarshal(body, &state) != nil ||
+		state.PreviousResponseID != "" || nonNull(state.Conversation) || state.Background {
+		return nil, false
+	}
+	input, hasInput := document["input"]
+	if !hasInput || len(input) == 0 || input[0] != '[' {
+		return nil, false
+	}
+	var items []json.RawMessage
+	if json.Unmarshal(input, &items) != nil || len(items) == 0 {
+		return nil, false
+	}
+
+	normalized := make([]json.RawMessage, 0, len(items))
+	changed := false
+	for _, raw := range items {
+		var item map[string]json.RawMessage
+		if json.Unmarshal(raw, &item) != nil || item == nil {
+			return nil, false
+		}
+		idRaw, hasID := item["id"]
+		if !hasID {
+			normalized = append(normalized, raw)
+			continue
+		}
+		var id string
+		if json.Unmarshal(idRaw, &id) != nil || strings.TrimSpace(id) == "" {
+			normalized = append(normalized, raw)
+			continue
+		}
+		var itemType string
+		_ = json.Unmarshal(item["type"], &itemType)
+		if itemType == "item_reference" || !hasResponsesReplayPayload(item) {
+			return nil, false
+		}
+		delete(item, "id")
+		repaired, err := json.Marshal(item)
+		if err != nil {
+			return nil, false
+		}
+		normalized = append(normalized, repaired)
+		changed = true
+	}
+	if !changed {
+		return nil, false
+	}
+	encodedInput, err := json.Marshal(normalized)
+	if err != nil {
+		return nil, false
+	}
+	document["input"] = encodedInput
+	repaired, err := json.Marshal(document)
+	if err != nil {
+		return nil, false
+	}
+	return repaired, true
+}
+
+// hasResponsesReplayPayload 确认输出项自带重放内容，避免把纯 id 引用误删成空对象。
+func hasResponsesReplayPayload(item map[string]json.RawMessage) bool {
+	for _, name := range [...]string{
+		"content", "output", "arguments", "input", "result", "summary",
+		"encrypted_content", "tools", "action",
+	} {
+		raw, ok := item[name]
+		if !ok || len(raw) == 0 || string(raw) == "null" {
+			continue
+		}
+		// 空参数调用和空输出结果仍是完整重放内容，不能因为字段值为空而
+		// 放弃整个无状态历史的清洗。
+		if name == "arguments" || name == "output" || name == "input" || name == "result" ||
+			(string(raw) != `""` && string(raw) != "[]" && string(raw) != "{}") {
+			return true
+		}
+	}
+	return false
+}
+
 // 保留上下文内容和来源名称，避免把无关联的工具输出直接丢弃。
 func codexStandaloneContextMessage(namespace, name, output string) (json.RawMessage, error) {
 	tag := "external_" + name

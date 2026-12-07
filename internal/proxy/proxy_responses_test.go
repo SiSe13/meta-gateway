@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,78 @@ const responsesBody = `{"model":"model","instructions":"sys","input":[{"type":"m
 
 const responsesInputRejection = `{"error":{"code":"json_parse_error","message":"Invalid JSON data: Failed to deserialize the JSON body into the target type: input: data did not match any variant of untagged enum ResponseInput at line 1 column 589460"}}`
 const responsesMissingCallIDRejection = `{"error":{"message":"function_call_output requires call_id on HTTP requests; continuation via previous_response_id is only supported on Responses WebSocket v2"}}`
+
+// Codex 的 store:false 历史可能跨渠道重放；移除上游专属 item id，保留推理密文。
+func TestResponsesStatelessHistoryDropsCrossUpstreamItemIDs(t *testing.T) {
+	const body = `{"model":"model","store":false,"input":[{"id":"msg_old","type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]},{"id":"rs_old","type":"reasoning","encrypted_content":"opaque","summary":[]}]}`
+	const success = `{"object":"response","status":"completed","output":[]}`
+	upstream := &queuedRelay{results: []*relay.Result{response(http.StatusOK, success)}}
+	service, _, _, _ := setupProxy(t, upstream)
+	service.SetAdapterRegistry(adapters.NewRegistry(nil))
+	result, _ := service.ForwardWithMeta(t.Context(), Request{
+		RequestID: "responses-stateless-history", Method: http.MethodPost, Model: "model",
+		OpenAIPath: "responses", DownstreamProtocol: "responses", Body: []byte(body),
+	})
+	if result.StatusCode != http.StatusOK || len(upstream.calls) != 1 {
+		t.Fatalf("status=%d calls=%v", result.StatusCode, upstream.calls)
+	}
+	var sent struct {
+		Store bool `json:"store"`
+		Input []struct {
+			ID               string          `json:"id"`
+			Type             string          `json:"type"`
+			EncryptedContent string          `json:"encrypted_content"`
+			Content          json.RawMessage `json:"content"`
+		} `json:"input"`
+	}
+	if err := json.Unmarshal(upstream.bodies[0], &sent); err != nil {
+		t.Fatal(err)
+	}
+	if sent.Store || len(sent.Input) != 2 || sent.Input[0].ID != "" || sent.Input[1].ID != "" ||
+		sent.Input[0].Type != "message" || !strings.Contains(string(sent.Input[0].Content), `"hi"`) ||
+		sent.Input[1].Type != "reasoning" || sent.Input[1].EncryptedContent != "opaque" {
+		t.Fatalf("stateless history was not preserved without upstream ids: %s", upstream.bodies[0])
+	}
+}
+
+// 存储请求和 item_reference 都依赖 id，不能在无状态兼容修复中改写。
+func TestResponsesItemIDNormalizationLeavesStoredReferencesUntouched(t *testing.T) {
+	for _, body := range []string{
+		`{"model":"model","store":true,"input":[{"id":"rs_old","type":"reasoning","encrypted_content":"opaque"}]}`,
+		`{"model":"model","input":[{"id":"rs_old","type":"reasoning","encrypted_content":"opaque"}]}`,
+		`{"model":"model","store":false,"previous_response_id":"resp_old","input":[{"id":"rs_old","type":"reasoning","encrypted_content":"opaque"}]}`,
+		`{"model":"model","store":false,"conversation":"conv_old","input":[{"id":"rs_old","type":"reasoning","encrypted_content":"opaque"}]}`,
+		`{"model":"model","store":false,"background":true,"input":[{"id":"rs_old","type":"reasoning","encrypted_content":"opaque"}]}`,
+		`{"model":"model","store":false,"input":[{"id":"rs_old","type":"item_reference"}]}`,
+		`{"model":"model","store":false,"input":[{"id":"rs_old","type":"reasoning"}]}`,
+	} {
+		if normalized, ok := normalizeStatelessResponsesItemIDs([]byte(body)); ok || normalized != nil {
+			t.Fatalf("stateful or reference input was rewritten: %s", normalized)
+		}
+	}
+}
+
+// store 键值间允许空白；无状态判定不能依赖紧凑序列化。
+func TestResponsesStatelessHistoryAcceptsSpacedStoreField(t *testing.T) {
+	const body = `{"model":"model","store": false,"input":[{"id":"rs_old","type":"reasoning","encrypted_content":"opaque"}]}`
+	normalized, ok := normalizeStatelessResponsesItemIDs([]byte(body))
+	if !ok || bytes.Contains(normalized, []byte(`"id":"rs_old"`)) ||
+		!bytes.Contains(normalized, []byte(`"encrypted_content":"opaque"`)) {
+		t.Fatalf("spaced stateless field was not normalized safely: %s", normalized)
+	}
+}
+
+// 空参数和空输出仍是有效重放内容，不能因此保留其他上游专属 item id。
+func TestResponsesStatelessHistoryKeepsEmptyToolPayloads(t *testing.T) {
+	const body = `{"model":"model","store":false,"input":[{"id":"rs_old","type":"reasoning","encrypted_content":"opaque"},{"id":"fc_old","type":"function_call","call_id":"call-1","name":"noop","arguments":""},{"id":"fco_old","type":"function_call_output","call_id":"call-1","output":""}]}`
+	normalized, ok := normalizeStatelessResponsesItemIDs([]byte(body))
+	if !ok || bytes.Contains(normalized, []byte(`"_old"`)) ||
+		!bytes.Contains(normalized, []byte(`"arguments":""`)) ||
+		!bytes.Contains(normalized, []byte(`"output":""`)) ||
+		!bytes.Contains(normalized, []byte(`"encrypted_content":"opaque"`)) {
+		t.Fatalf("empty tool payloads prevented safe history normalization: %s", normalized)
+	}
+}
 
 // Codex 页面上下文在第一次上游发送前转成普通消息，并保留空快照信息。
 func TestResponsesEmptyPageSnapshotWithoutCallIDIsNormalizedBeforeSend(t *testing.T) {
