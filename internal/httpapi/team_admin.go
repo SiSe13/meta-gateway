@@ -221,7 +221,9 @@ func (h *TeamHandler) savePolicy(w http.ResponseWriter, r *http.Request) {
 			teamFail(w, 400, "invalid_id")
 			return
 		}
-		res, e := h.db.Exec(`UPDATE team_policies SET name=?,models_json=?,members_json=?,all_models=? WHERE id=?`, p.Name, string(models), string(granted), p.AllModels, id)
+		res, e := h.db.Exec(`UPDATE team_policies
+			SET name=?,models_json=?,members_json=?,all_models=?,member_grants_updated_at=datetime('now')
+			WHERE id=?`, p.Name, string(models), string(granted), p.AllModels, id)
 		err = e
 		if e == nil {
 			n, _ := res.RowsAffected()
@@ -231,7 +233,8 @@ func (h *TeamHandler) savePolicy(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	} else {
-		res, e := h.db.Exec(`INSERT INTO team_policies(name,models_json,members_json,all_models) VALUES(?,?,?,?)`, p.Name, string(models), string(granted), p.AllModels)
+		res, e := h.db.Exec(`INSERT INTO team_policies(name,models_json,members_json,all_models,member_grants_updated_at)
+			VALUES(?,?,?,?,datetime('now'))`, p.Name, string(models), string(granted), p.AllModels)
 		err = e
 		if e == nil {
 			id, _ = res.LastInsertId()

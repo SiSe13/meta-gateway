@@ -170,7 +170,7 @@ const zh = {
   selectAllChannels: "全选可用渠道",
   selectModelChannels: "全选 {model} 的渠道",
   candidatesHint:
-    "按模型查看渠道；未勾选“允许调用所有模型”时，只展示上方已选模型的渠道。勾选渠道决定可用渠道和故障转移范围。",
+    "按模型查看渠道；未勾选“允许调用所有模型”时，只展示上方已选模型的渠道。已允许模型新增或恢复的路由成员会自动加入，保存时仍可取消勾选来收窄当前范围。",
   selectModelsFirst: "请先选择可调用模型。",
   noChannelsForModels: "所选模型当前没有可用渠道。",
   none: "暂无数据",
@@ -697,7 +697,7 @@ const en: Record<keyof typeof zh, string> = {
   selectAllChannels: "Select all available channels",
   selectModelChannels: "Select all channels for {model}",
   candidatesHint:
-    "Channels are grouped by model. With “Allow every model” unchecked, only channels for the models selected above are shown. Selected channels define availability and failover scope.",
+    "Channels are grouped by model. With “Allow every model” unchecked, only channels for the models selected above are shown. New or recovered route members for an allowed model are added automatically; keep or clear individual channels when saving to narrow the current scope.",
   selectModelsFirst: "Select callable models first.",
   noChannelsForModels: "There are no available channels for the selected models.",
   none: "No data yet",

@@ -699,7 +699,19 @@ func (s *RouteMemberStore) GetByID(id int64) (*domain.RouteMember, error) {
 }
 
 func (s *RouteMemberStore) Create(r *domain.RouteMember) (int64, error) {
-	return createRouteMember(s.db, r)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, fmt.Errorf("route member create begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	id, err := createRouteMember(tx, r)
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("route member create commit: %w", err)
+	}
+	return id, nil
 }
 
 // CreateTx is Create inside a caller-owned transaction.
@@ -716,7 +728,14 @@ func createRouteMember(ex sqlExecutor, r *domain.RouteMember) (int64, error) {
 		// guessing which route/channel the store tried to wire.
 		return 0, fmt.Errorf("route member create: route=%d channel=%d group=%q: %w", r.RouteID, r.ChannelID, NormalizeMemberGroup(r.GroupName), err)
 	}
-	return res.LastInsertId()
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, fmt.Errorf("route member create id: %w", err)
+	}
+	if err := grantRouteMemberToTeamPolicies(ex, id, r.RouteID); err != nil {
+		return 0, fmt.Errorf("route member create grants: %w", err)
+	}
+	return id, nil
 }
 
 // NormalizeMemberGroup trims a route member group name; empty becomes the
@@ -764,13 +783,52 @@ func (s *RouteMemberStore) CopyMemberGroup(routeID int64, from, to string) (int,
 	if from == to {
 		return 0, nil
 	}
-	res, err := s.db.Exec(`INSERT OR IGNORE INTO route_members (route_id, channel_id, priority, weight, enabled, auto, manual_override, mapping_json, group_name, fail_count, cooldown_until, last_error, price_prompt_per_1k, price_completion_per_1k, price_cache_per_1k, price_per_request, price_tiers, price_schedule, price_source, price_updated_at, created_at, updated_at) SELECT route_id, channel_id, priority, weight, enabled, auto, manual_override, mapping_json, ?, 0, NULL, '', price_prompt_per_1k, price_completion_per_1k, price_cache_per_1k, price_per_request, price_tiers, price_schedule, price_source, datetime('now'), datetime('now'), datetime('now') FROM route_members WHERE route_id = ? AND group_name = ? AND mapping_json = ''`,
-		to, routeID, from)
+	tx, err := s.db.Begin()
 	if err != nil {
-		return 0, fmt.Errorf("route member group copy: %w", err)
+		return 0, fmt.Errorf("route member group copy begin: %w", err)
 	}
-	changed, err := res.RowsAffected()
-	return int(changed), err
+	defer func() { _ = tx.Rollback() }()
+	current, err := listRouteMembers(tx, routeID)
+	if err != nil {
+		return 0, err
+	}
+	existing := map[int64]bool{}
+	for _, member := range current {
+		if NormalizeMemberGroup(member.GroupName) == to && strings.TrimSpace(member.MappingJSON) == "" {
+			existing[member.ChannelID] = true
+		}
+	}
+	changed := 0
+	for _, member := range current {
+		if NormalizeMemberGroup(member.GroupName) != from || strings.TrimSpace(member.MappingJSON) != "" || existing[member.ChannelID] {
+			continue
+		}
+		if _, err := createRouteMember(tx, &domain.RouteMember{
+			RouteID:              member.RouteID,
+			ChannelID:            member.ChannelID,
+			Priority:             member.Priority,
+			Weight:               member.Weight,
+			Enabled:              member.Enabled,
+			Auto:                 member.Auto,
+			ManualOverride:       member.ManualOverride,
+			GroupName:            to,
+			PricePromptPer1k:     member.PricePromptPer1k,
+			PriceCompletionPer1k: member.PriceCompletionPer1k,
+			PriceCachePer1k:      member.PriceCachePer1k,
+			PricePerRequest:      member.PricePerRequest,
+			PriceTiers:           member.PriceTiers,
+			PriceSchedule:        member.PriceSchedule,
+			PriceSource:          member.PriceSource,
+			PriceUpdatedAt:       member.PriceUpdatedAt,
+		}); err != nil {
+			return 0, err
+		}
+		changed++
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("route member group copy commit: %w", err)
+	}
+	return changed, nil
 }
 
 // ListRouteGroupNames returns every distinct member group name across all
@@ -938,7 +996,7 @@ func (s *RouteMemberStore) Update(r *domain.RouteMember) error {
 func (s *RouteMemberStore) AutoDisableByPair(channelID int64, model, reason string) (int, error) {
 	res, err := s.db.Exec(`UPDATE route_members SET enabled = 0, auto_disabled = 1,
 			last_error = ?, updated_at = datetime('now')
-		WHERE channel_id = ? AND enabled = 1
+		WHERE channel_id = ? AND enabled = 1 AND manual_override = 0
 			AND id NOT IN (SELECT single_member_id FROM routes WHERE single_member_id IS NOT NULL)
 			AND route_id IN (SELECT id FROM routes WHERE model_pattern = ? AND enabled = 1)`,
 		reason, channelID, model)
@@ -958,19 +1016,23 @@ func (s *RouteMemberStore) AutoDisableByPair(channelID int64, model, reason stri
 //
 // It returns the number of members re-enabled.
 func (s *RouteMemberStore) AutoRecoverByPair(channelID int64, model string) (int, error) {
-	res, err := s.db.Exec(`UPDATE route_members SET enabled = 1, auto_disabled = 0,
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, fmt.Errorf("route member auto recover begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	affected, err := recoverAndGrantRouteMembers(tx, `UPDATE route_members SET enabled = 1, auto_disabled = 0,
 			last_error = '', updated_at = datetime('now')
 		WHERE channel_id = ? AND enabled = 0 AND auto_disabled = 1
-			AND route_id IN (SELECT id FROM routes WHERE model_pattern = ? AND enabled = 1)`,
-		channelID, model)
+			AND route_id IN (SELECT id FROM routes WHERE model_pattern = ? AND enabled = 1)
+		RETURNING id, route_id`, channelID, model)
 	if err != nil {
 		return 0, fmt.Errorf("route member auto recover: %w", err)
 	}
-	affected, err := res.RowsAffected()
-	if err != nil {
-		return 0, fmt.Errorf("route member auto recover rows: %w", err)
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("route member auto recover commit: %w", err)
 	}
-	return int(affected), nil
+	return affected, nil
 }
 
 // ApplyManualIntent records what an operator just did to a member, so the
@@ -1189,12 +1251,20 @@ func (s *RouteMemberStore) AutoDisableMember(id int64, reason string) (int, erro
 	return int(n), err
 }
 func (s *RouteMemberStore) AutoRecoverMember(id int64) (int, error) {
-	res, err := s.db.Exec(`UPDATE route_members SET enabled=1,auto_disabled=0,last_error='',updated_at=datetime('now')
- WHERE id=? AND enabled=0 AND auto_disabled=1 AND manual_override=0
- AND route_id IN (SELECT id FROM routes WHERE enabled=1)`, id)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, fmt.Errorf("route member auto recover begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	affected, err := recoverAndGrantRouteMembers(tx, `UPDATE route_members SET enabled=1,auto_disabled=0,last_error='',updated_at=datetime('now')
+		 WHERE id=? AND enabled=0 AND auto_disabled=1
+		 AND route_id IN (SELECT id FROM routes WHERE enabled=1)
+		 RETURNING id, route_id`, id)
 	if err != nil {
 		return 0, err
 	}
-	n, err := res.RowsAffected()
-	return int(n), err
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("route member auto recover commit: %w", err)
+	}
+	return affected, nil
 }

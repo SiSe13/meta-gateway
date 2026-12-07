@@ -47,8 +47,7 @@ func getMember(t *testing.T, db *store.DB, id int64) *domain.RouteMember {
 
 // A manual disable must wipe the health marks real traffic left behind. The UI
 // PUTs the whole member object, so the stale fail_count would otherwise survive
-// the toggle — and channel recovery (enabled = CASE WHEN fail_count > 0 THEN 1)
-// would resurrect a member the operator turned off on purpose.
+// the toggle and make channel recovery confuse it with a probe-owned disable.
 func TestApplyManualIntentDisableResetsHealth(t *testing.T) {
 	db := openTestDB(t)
 	channelID, memberID := memberStateFixture(t, db, "m1")
@@ -103,6 +102,78 @@ func TestApplyManualIntentDisableResetsHealth(t *testing.T) {
 	if got = getMember(t, db, memberID); got.Enabled {
 		t.Error("channel recovery resurrected a manually disabled member")
 	}
+	channel, err := db.Channel.GetByID(channelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	channel.Status = domain.StatusDisabled
+	if err := db.Channel.Update(channel); err != nil {
+		t.Fatal(err)
+	}
+	channel.Status = domain.StatusEnabled
+	if err := db.Channel.Update(channel); err != nil {
+		t.Fatal(err)
+	}
+	if got = getMember(t, db, memberID); got.Enabled {
+		t.Error("enabled-channel member recovery resurrected a manually disabled member")
+	}
+}
+
+// Probe recovery uses auto_disabled, not fail_count. A channel that was parked
+// with fail_count=0 must still bring its automatically disabled members back.
+func TestChannelRecoveryRestoresProbeDisabledMembers(t *testing.T) {
+	db := openTestDB(t)
+	channelID, memberID := memberStateFixture(t, db, "m1")
+	if _, err := db.RouteMember.AutoDisableByPair(channelID, "m1", "probe failed 5 times in a row"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Channel.AutoDisable(channelID); err != nil {
+		t.Fatal(err)
+	}
+
+	recovered, err := db.Channel.RecoverAutoDisabled(channelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !recovered {
+		t.Fatal("precondition: channel should have been auto-disabled")
+	}
+	got := getMember(t, db, memberID)
+	if !got.Enabled {
+		t.Error("channel recovery left a probe-disabled member off")
+	}
+	if got.AutoDisabled {
+		t.Error("channel recovery should clear the probe marker")
+	}
+	if got.FailCount != 0 || got.CooldownUntil != nil || got.LastError != "" {
+		t.Errorf("channel recovery left stale health state: %+v", got)
+	}
+}
+
+// 手动重新启用渠道时，渠道状态和探测成员恢复应在 ChannelStore.Update 内完成。
+func TestChannelUpdateRestoresProbeDisabledMembers(t *testing.T) {
+	db := openTestDB(t)
+	channelID, memberID := memberStateFixture(t, db, "m1")
+	if _, err := db.RouteMember.AutoDisableByPair(channelID, "m1", "probe failed"); err != nil {
+		t.Fatal(err)
+	}
+	channel, err := db.Channel.GetByID(channelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	channel.Status = domain.StatusDisabled
+	if err := db.Channel.Update(channel); err != nil {
+		t.Fatal(err)
+	}
+	channel.Status = domain.StatusEnabled
+	if err := db.Channel.Update(channel); err != nil {
+		t.Fatal(err)
+	}
+
+	got := getMember(t, db, memberID)
+	if !got.Enabled || got.AutoDisabled || got.LastError != "" {
+		t.Fatalf("channel update left probe state parked: %+v", got)
+	}
 }
 
 // Enabling a member by hand supersedes the probe's negative verdict: the
@@ -134,6 +205,69 @@ func TestApplyManualIntentEnableClearsAutoDisabled(t *testing.T) {
 	}
 	if got.AutoDisabled {
 		t.Error("a manual enable must clear the probe marker")
+	}
+}
+
+// 批量探测只能关闭可自动管理的成员；人工添加的专属模型不归探测处置。
+func TestProbeAutoDisableSkipsManualOverrideMembers(t *testing.T) {
+	db := openTestDB(t)
+	channelID, err := db.Channel.Create(&domain.Channel{Name: "manual-model", Status: domain.StatusEnabled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	routeID, err := db.Route.Create(&domain.Route{ModelPattern: "manual-model", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	memberID, err := db.RouteMember.Create(&domain.RouteMember{
+		RouteID: routeID, ChannelID: channelID, Enabled: true, ManualOverride: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	disabled, err := db.RouteMember.AutoDisableByPair(channelID, "manual-model", "probe failed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if disabled != 0 {
+		t.Fatalf("disabled=%d, want 0", disabled)
+	}
+	if got := getMember(t, db, memberID); !got.Enabled || got.AutoDisabled {
+		t.Fatalf("manual member was changed by probe: %+v", got)
+	}
+}
+
+// 旧版本可能给 manual_override 成员误写过 auto_disabled；恢复路径应清理该矛盾状态。
+func TestPairRecoveryHealsLegacyManualOverrideAutoDisable(t *testing.T) {
+	db := openTestDB(t)
+	channelID, err := db.Channel.Create(&domain.Channel{Name: "legacy-manual", Status: domain.StatusEnabled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	routeID, err := db.Route.Create(&domain.Route{ModelPattern: "legacy-manual", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	memberID, err := db.RouteMember.Create(&domain.RouteMember{
+		RouteID: routeID, ChannelID: channelID, Enabled: true, ManualOverride: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE route_members SET enabled=0,auto_disabled=1 WHERE id=?`, memberID); err != nil {
+		t.Fatal(err)
+	}
+
+	recovered, err := db.RouteMember.AutoRecoverByPair(channelID, "legacy-manual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recovered != 1 {
+		t.Fatalf("recovered=%d, want 1", recovered)
+	}
+	if got := getMember(t, db, memberID); !got.Enabled || got.AutoDisabled {
+		t.Fatalf("legacy manual member was not healed: %+v", got)
 	}
 }
 

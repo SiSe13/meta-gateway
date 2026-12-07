@@ -467,6 +467,13 @@ func (s *ChannelStore) Update(c *domain.Channel) error {
 		c.Priority, c.Weight, c.ID); err != nil {
 		return fmt.Errorf("channel update automatic members: %w", err)
 	}
+	// 手动重新启用渠道或调高额度释放渠道时，探测留下的成员停机标记必须
+	// 与渠道状态一起提交，避免第二次写入失败后永久停留在“渠道可用但无成员”。
+	if prevStatus != domain.StatusEnabled && status == domain.StatusEnabled {
+		if _, err := recoverChannelAutoDisabledMembers(tx, c.ID); err != nil {
+			return fmt.Errorf("channel update recover members: %w", err)
+		}
+	}
 	if err = tx.Commit(); err != nil {
 		return fmt.Errorf("channel update commit: %w", err)
 	}
@@ -578,18 +585,48 @@ func (s *ChannelStore) AutoDisable(channelID int64) error {
 // parked route members to enabled. It returns true when the channel was
 // actually transitioned (was auto-disabled).
 func (s *ChannelStore) RecoverAutoDisabled(channelID int64) (bool, error) {
-	res, err := s.db.Exec(`UPDATE channels SET status = ? WHERE id = ? AND status = ?`,
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, fmt.Errorf("channel recover begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.Exec(`UPDATE channels SET status = ? WHERE id = ? AND status = ?`,
 		domain.StatusEnabled, channelID, domain.StatusAutoDisabled)
 	if err != nil {
 		return false, fmt.Errorf("channel recover: %w", err)
 	}
-	n, _ := res.RowsAffected()
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("channel recover rows: %w", err)
+	}
 	if n > 0 {
-		if _, err := s.db.Exec(`UPDATE route_members SET enabled = CASE WHEN fail_count > 0 THEN 1 ELSE enabled END, fail_count = 0, cooldown_until = NULL, last_error = '' WHERE channel_id = ?`, channelID); err != nil {
-			return false, fmt.Errorf("channel recover clear health: %w", err)
+		if _, err := recoverChannelAutoDisabledMembers(tx, channelID); err != nil {
+			return false, fmt.Errorf("channel recover members: %w", err)
 		}
 	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("channel recover commit: %w", err)
+	}
 	return n > 0, nil
+}
+
+// recoverChannelAutoDisabledMembers 在调用方事务内恢复探测关闭的成员并补团队授权。
+func recoverChannelAutoDisabledMembers(tx *sql.Tx, channelID int64) (int, error) {
+	// 探测关闭会写 auto_disabled，人工关闭会清掉该标记；这里只恢复探测拥有
+	// 的停机状态，人工关闭的成员始终保留。
+	recovered, err := recoverAndGrantRouteMembers(tx, `UPDATE route_members
+		SET enabled=1, auto_disabled=0, last_error='', updated_at=datetime('now')
+		WHERE channel_id=? AND enabled=0 AND auto_disabled=1
+		RETURNING id, route_id`, channelID)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(`UPDATE route_members
+		SET fail_count=0, cooldown_until=NULL, last_error=''
+		WHERE channel_id=?`, channelID); err != nil {
+		return 0, err
+	}
+	return recovered, nil
 }
 
 // RecordRelayFailure increments the channel consecutive-failure counter and

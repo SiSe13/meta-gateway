@@ -6,7 +6,7 @@
 引擎是 SQLite（WAL 模式），迁移脚本是 `internal/store/NNN_*.sql`，按文件名的数字序执行。
 本页由生成器**实际迁移一个临时数据库再读回 schema**得出，所以它反映的是代码最终产生的结构，而不是对 SQL 文本的解析结果。
 
-当前：`internal/store/` 下 **159** 个 `.sql` 文件，其中 **159** 个已应用。两者不等是正常的——迁移历史上存在编号重复与退休：`026` / `027` / `028` 各有两个文件（按后缀安全排序），`060` 被 `067` 退休。
+当前：`internal/store/` 下 **160** 个 `.sql` 文件，其中 **160** 个已应用。两者不等是正常的——迁移历史上存在编号重复与退休：`026` / `027` / `028` 各有两个文件（按后缀安全排序），`060` 被 `067` 退休。
 
 ## 迁移铁律
 
@@ -1064,7 +1064,7 @@
 | `grant_validity_days` | INTEGER | 是 | 0 | — |
 | `token_enc` | TEXT | 是 | '' | — |
 
-### team_policies · 5 列
+### team_policies · 6 列
 
 | 列 | 类型 | NOT NULL | 默认值 | 主键 |
 | --- | --- | --- | --- | --- |
@@ -1073,6 +1073,7 @@
 | `models_json` | TEXT | 是 | '[]' | — |
 | `members_json` | TEXT | 是 | '[]' | — |
 | `all_models` | INTEGER | 是 | 0 | — |
+| `member_grants_updated_at` | TEXT | 是 | '' | — |
 
 ### team_requests · 7 列
 

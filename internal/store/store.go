@@ -136,6 +136,14 @@ func openWithMaxConns(dataDir string, maxOpenConns int, migrate bool) (*DB, erro
 	db.Exchange = &ExchangeStore{db: db}
 	db.Display = &DisplaySettingsStore{db: db}
 	db.LoginSupport = &LoginSupportSettingsStore{db: db}
+	if migrate {
+		// Older releases created route members without extending policies that
+		// already allowed their model. Repair those grants once the schema is
+		// current; later explicit policy saves remain authoritative.
+		if _, err := db.ReconcileTeamPolicyModelMembers(); err != nil {
+			return nil, fmt.Errorf("store: team policy member reconcile: %w", err)
+		}
+	}
 	initialized = true
 	return db, nil
 }

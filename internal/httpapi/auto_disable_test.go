@@ -96,4 +96,20 @@ func TestChannelAutoDisable(t *testing.T) {
 	if !cleared.Enabled || cleared.FailCount != 0 || cleared.CooldownUntil != nil || cleared.LastError != "" {
 		t.Fatalf("manual channel recovery left member health parked: %+v", cleared)
 	}
+
+	// A manual disable/re-enable does not pass through auto_disabled. If an
+	// earlier probe already parked the member, reopening the channel must clear
+	// that marker or requests still fail with no eligible channel.
+	put(t, server.URL+"/admin/channels/"+itoa(channel.ID), map[string]any{"status": "disabled"})
+	if _, err := db.Exec(`UPDATE route_members SET enabled=0,auto_disabled=1 WHERE id=?`, member.ID); err != nil {
+		t.Fatal(err)
+	}
+	put(t, server.URL+"/admin/channels/"+itoa(channel.ID), map[string]any{"status": "enabled"})
+	cleared, err = db.RouteMember.GetByID(member.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cleared.Enabled || cleared.AutoDisabled {
+		t.Fatalf("manual channel enable left a probe-parked member off: %+v", cleared)
+	}
 }

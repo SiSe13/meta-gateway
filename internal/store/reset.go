@@ -62,7 +62,7 @@ func (db *DB) FactoryReset() (map[string]int64, error) {
 	}
 	// Member ids are reused after reset. Retaining numeric grants would grant
 	// access to unrelated channels subsequently assigned those ids.
-	if _, err := tx.Exec(`UPDATE team_policies SET members_json='[]',models_json='[]',all_models=0;
+	if _, err := tx.Exec(`UPDATE team_policies SET members_json='[]',models_json='[]',all_models=0,member_grants_updated_at='';
 		DELETE FROM team_sessions;
 		UPDATE team_invites SET revoked=1;
 		UPDATE team_users SET quota_used_tokens=0,quota_used_cost=0`); err != nil {

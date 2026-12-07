@@ -467,16 +467,8 @@ func (h *AdminHandler) updateChannel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	// Manual recovery of an auto-disabled channel must also clear the route
-	// members' failure/cooldown state. Otherwise the channel badge turns green
-	// while its model members remain parked from the same failure burst.
-	recoverAutoHealth := existing.Status == domain.StatusAutoDisabled && ch.Status == domain.StatusEnabled
-	if recoverAutoHealth {
-		if _, err := h.db.Channel.RecoverAutoDisabled(id); err != nil {
-			writeStoreError(w, err)
-			return
-		}
-	}
+	// 渠道从关闭或自动停机变为启用时，ChannelStore.Update 会在同一事务内
+	// 恢复探测关闭的成员；人工关闭的成员仍保持关闭。
 	if err := h.db.Channel.Update(&ch); err != nil {
 		writeStoreError(w, err)
 		return

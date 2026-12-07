@@ -199,7 +199,14 @@ func (s *DiscoveredModelStore) Reconcile(ctx context.Context, input ReconcileInp
 		var memberID int64
 		err = tx.QueryRowContext(ctx, `SELECT id FROM route_members WHERE route_id = ? AND channel_id = ?`, routeID, input.ChannelID).Scan(&memberID)
 		if err == sql.ErrNoRows {
-			_, err = tx.ExecContext(ctx, `INSERT INTO route_members (route_id, channel_id, priority, weight, enabled, auto, manual_override) VALUES (?, ?, ?, ?, 1, 1, 0)`, routeID, input.ChannelID, priority, weight)
+			_, err = createRouteMember(tx, &domain.RouteMember{
+				RouteID:   routeID,
+				ChannelID: input.ChannelID,
+				Priority:  priority,
+				Weight:    weight,
+				Enabled:   true,
+				Auto:      true,
+			})
 			if err != nil {
 				return result, fmt.Errorf("discovery reconcile create member: %w", err)
 			}
