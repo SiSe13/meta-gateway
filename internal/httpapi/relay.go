@@ -1117,6 +1117,12 @@ func writeUpstreamResult(w http.ResponseWriter, requestCtx context.Context, requ
 	}
 	// A JSON error is not an SSE stream, even if the client requested one.
 	stream = stream && status >= 200 && status < 300
+	contentType := strings.ToLower(result.Header.Get("Content-Type"))
+	if stream && (strings.Contains(contentType, "application/json") || strings.Contains(contentType, "+json")) {
+		// 上游忽略 stream=true 时仍可能返回完整 JSON。按 JSON 复制并解析
+		// usage，避免把合法文档标成 SSE 后让客户端只看到空流。
+		stream = false
+	}
 	defer result.Body.Close()
 	copyResponseHeaders(w.Header(), result.Header, stream)
 	w.WriteHeader(status)

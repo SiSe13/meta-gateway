@@ -89,7 +89,7 @@ func convertSuccessBody(result *relay.Result, in convertInput) *relay.Result {
 	convertible := result.Err == nil && result.Body != nil
 	if convertible && in.translation != nil {
 		if in.clientStream && in.translation.Stream != nil {
-			result = wrapStreamBody(result, in.effectivePath, func() (io.ReadCloser, error) {
+			result = wrapStreamBody(result, in.effectivePath, "", func() (io.ReadCloser, error) {
 				return in.translation.Stream(in.effectivePath, result.Body)
 			})
 		} else if !in.clientStream && in.translation.Response != nil {
@@ -110,7 +110,7 @@ func convertSuccessBody(result *relay.Result, in convertInput) *relay.Result {
 	} else if convertible && in.clientStream {
 		// Reshape native/upstream SSE into the downstream contract (the composed
 		// adapter pivots through OpenAI SSE internally).
-		result = wrapStreamBody(result, in.effectivePath, func() (io.ReadCloser, error) {
+		result = wrapStreamBody(result, in.effectivePath, in.adapter.Name(), func() (io.ReadCloser, error) {
 			return in.adapter.WrapStream(in.effectivePath, result.Body)
 		})
 	} else if convertible {
@@ -141,11 +141,12 @@ func convertSuccessBody(result *relay.Result, in convertInput) *relay.Result {
 	return result
 }
 
-// wrapStreamBody swaps in a reshaped stream and labels it as SSE — unless the
-// path is binary, where the payload is not SSE at all. A wrap failure closes the
-// upstream body: it is never handed to the client, so closing it is what returns
-// the connection to the pool instead of leaking it.
-func wrapStreamBody(result *relay.Result, path string, wrap func() (io.ReadCloser, error)) *relay.Result {
+// wrapStreamBody 替换为转换后的流并标记为 SSE。OpenAI 透传需要保留上游忽略
+// stream=true 后返回的 JSON，否则合法文档会被客户端当成空 SSE。包装失败时
+// 关闭上游响应体，确保连接能及时归还连接池。
+func wrapStreamBody(result *relay.Result, path, adapterName string, wrap func() (io.ReadCloser, error)) *relay.Result {
+	keepJSONContentType := normalizedRelayPath(path) == "responses" && adapterName == "openai-compatible" &&
+		isJSONContentType(result.Header.Get("Content-Type"))
 	wrapped, err := wrap()
 	if err != nil {
 		_ = result.Body.Close()
@@ -155,7 +156,7 @@ func wrapStreamBody(result *relay.Result, path string, wrap func() (io.ReadClose
 	if result.Header == nil {
 		result.Header = make(http.Header)
 	}
-	if !isBinaryResponsePath(path) {
+	if !isBinaryResponsePath(path) && !keepJSONContentType {
 		result.Header.Set("Content-Type", "text/event-stream")
 	}
 	return result

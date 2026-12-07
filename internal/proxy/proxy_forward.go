@@ -796,8 +796,18 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 					result = s.applyResponseHook(ctx, &req, &candidate, effectiveModel, attempt+1, result, interceptor)
 				}
 				streamInterrupted := false
-				if req.Stream && result.Err == nil && result.StatusCode >= 200 && result.StatusCode < 300 {
-					first, silent, peekErr := peekStreamStartWithTimeout(result.Body, streamFirstByteTimeout)
+				responsesRequest := normalizedRelayPath(req.OpenAIPath) == "responses"
+				isJSONResponse := isJSONContentType(result.Header.Get("Content-Type"))
+				if req.Stream && result.Err == nil && result.StatusCode >= 200 && result.StatusCode < 300 &&
+					!(responsesRequest && isJSONResponse) {
+					var first []byte
+					var silent bool
+					var peekErr error
+					if responsesRequest {
+						first, silent, peekErr = peekResponsesStreamStartWithTimeout(result.Body, streamFirstByteTimeout)
+					} else {
+						first, silent, peekErr = peekStreamStartWithTimeout(result.Body, streamFirstByteTimeout)
+					}
 					switch {
 					case peekErr != nil:
 						// Upstream answered 200 and then died before emitting any
@@ -826,11 +836,23 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 						streamInterrupted = true
 					default:
 						// Replay the buffered prefix, then continue streaming the rest.
+						if responsesRequest && looksLikeJSONPrefix(first) {
+							if result.Header == nil {
+								result.Header = make(http.Header)
+							}
+							result.Header.Set("Content-Type", "application/json")
+						}
 						result.Body = &replayReadCloser{
 							ReadCloser: result.Body,
 							prefix:     bytes.NewReader(first),
 						}
 						result.Body = &idleTimeoutBody{ReadCloser: result.Body, timeout: streamIdleTimeout}
+						if responsesRequest && responsesBodyIsSSE(result.Header, first) {
+							result.Body = &responsesStreamGuard{
+								ReadCloser: result.Body,
+								timeout:    responsesStreamNoProgressTimeout,
+							}
+						}
 						// First-byte latency measured from relay start to the first
 						// upstream byte (the peek above consumed it).
 						result.FirstByteMs = int(s.now().Sub(forwardStarted).Milliseconds())

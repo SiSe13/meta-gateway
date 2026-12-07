@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
@@ -71,5 +72,24 @@ func TestWriteUpstreamResultNormalizesInvalidStatus(t *testing.T) {
 				t.Fatalf("status=%d, want 502", recorder.Code)
 			}
 		})
+	}
+}
+
+func TestWriteUpstreamResultPreservesJSONWhenUpstreamIgnoresStream(t *testing.T) {
+	const payload = `{"object":"response","status":"completed","output":[]}`
+	recorder := httptest.NewRecorder()
+	result := &relay.Result{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": {"application/json; charset=utf-8"}},
+		Body:       io.NopCloser(strings.NewReader(payload)),
+	}
+
+	writeUpstreamResult(recorder, context.Background(), "json-stream", result, true, nil, nil, nil)
+
+	if recorder.Code != http.StatusOK || recorder.Body.String() != payload {
+		t.Fatalf("status=%d body=%q", recorder.Code, recorder.Body.String())
+	}
+	if got := recorder.Header().Get("Content-Type"); !strings.HasPrefix(got, "application/json") {
+		t.Fatalf("content-type=%q want application/json", got)
 	}
 }

@@ -162,6 +162,16 @@ func classifySSEFrame(frame []byte) (streamPrefixDecision, bool) {
 // buffered prefix (to replay on commit) and whether the stream ended without
 // content (silent failure — the client would see an empty answer).
 func peekStreamStart(body io.Reader) (prefix []byte, silent bool, err error) {
+	return peekStreamStartWithPolicy(body, false)
+}
+
+// peekResponsesStreamStart 对 Responses 放行“请求要流、上游却返回完整 JSON”
+// 的兼容响应；其他端点仍把非 SSE 的 2xx 当作静默空流，供控制台诊断。
+func peekResponsesStreamStart(body io.Reader) (prefix []byte, silent bool, err error) {
+	return peekStreamStartWithPolicy(body, true)
+}
+
+func peekStreamStartWithPolicy(body io.Reader, allowJSON bool) (prefix []byte, silent bool, err error) {
 	var buffered bytes.Buffer
 	buffer := make([]byte, 4096)
 	for {
@@ -181,18 +191,55 @@ func peekStreamStart(body io.Reader) (prefix []byte, silent bool, err error) {
 		}
 		if readErr != nil {
 			if readErr == io.EOF && buffered.Len() > 0 {
-				// Stream ended without any content frame — silent failure.
-				return buffered.Bytes(), true, nil
+				// stream=true 的上游仍可能返回完整 JSON。非 SSE 字节不能当作
+				// “空回答”，否则会把合法兼容响应误判成静默失败。
+				if !allowJSON || looksLikeSSEPrefix(buffered.Bytes()) {
+					return buffered.Bytes(), true, nil
+				}
+				return buffered.Bytes(), false, nil
 			}
 			return nil, false, readErr
 		}
 	}
 }
 
+// looksLikeSSEPrefix 识别常见的 SSE 字段开头，供 JSON 兼容分支判断。
+func looksLikeSSEPrefix(prefix []byte) bool {
+	trimmed := bytes.TrimSpace(prefix)
+	for _, field := range [][]byte{[]byte("data:"), []byte("event:"), []byte("id:"), []byte("retry:"), []byte(":")} {
+		if bytes.HasPrefix(trimmed, field) {
+			return true
+		}
+	}
+	return false
+}
+
+// looksLikeJSONPrefix 判断已经读到的首段是否像完整 JSON 文档。
+func looksLikeJSONPrefix(prefix []byte) bool {
+	trimmed := bytes.TrimSpace(prefix)
+	return len(trimmed) > 0 && (trimmed[0] == '{' || trimmed[0] == '[')
+}
+
+// isJSONContentType 只识别 JSON 媒体类型，避免把事件流误当成普通文档。
+func isJSONContentType(value string) bool {
+	mediaType := strings.ToLower(strings.TrimSpace(strings.SplitN(value, ";", 2)[0]))
+	return mediaType == "application/json" || strings.HasSuffix(mediaType, "+json")
+}
+
 // peekStreamStartWithTimeout bounds peekStreamStart: a 200 stream that never
 // emits content (nor an end) is closed and reported as a first-byte timeout
 // so the candidate loop can fail over.
 func peekStreamStartWithTimeout(body io.ReadCloser, timeout time.Duration) (prefix []byte, silent bool, err error) {
+	return peekStreamStartWithPolicyTimeout(body, timeout, false)
+}
+
+// peekResponsesStreamStartWithTimeout 对 Responses 使用允许完整 JSON 的
+// 首段判定，避免上游忽略 stream=true 时被误判成静默空流。
+func peekResponsesStreamStartWithTimeout(body io.ReadCloser, timeout time.Duration) (prefix []byte, silent bool, err error) {
+	return peekStreamStartWithPolicyTimeout(body, timeout, true)
+}
+
+func peekStreamStartWithPolicyTimeout(body io.ReadCloser, timeout time.Duration, allowJSON bool) (prefix []byte, silent bool, err error) {
 	type outcome struct {
 		prefix []byte
 		silent bool
@@ -200,7 +247,7 @@ func peekStreamStartWithTimeout(body io.ReadCloser, timeout time.Duration) (pref
 	}
 	ch := make(chan outcome, 1)
 	go func() {
-		prefix, silent, err := peekStreamStart(body)
+		prefix, silent, err := peekStreamStartWithPolicy(body, allowJSON)
 		ch <- outcome{prefix, silent, err}
 	}()
 	select {
