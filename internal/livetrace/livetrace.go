@@ -145,7 +145,6 @@ func (r *Registry) Begin(ctx context.Context, requestID, protocol, model string,
 	r.reqs[requestID] = req
 	r.order = append(r.order, requestID)
 	watchCtx, rawCancel := context.WithCancel(ctx)
-	finishCancel := rawCancel
 	r.cancels[requestID] = rawCancel
 	// Publish immediately: a new request must appear the moment it enters the
 	// gateway, not after routing finishes its first round.
@@ -158,7 +157,6 @@ func (r *Registry) Begin(ctx context.Context, requestID, protocol, model string,
 		<-done
 		r.mu.Lock()
 		delete(r.cancels, requestID)
-		finishCancel()
 		r.mu.Unlock()
 	}()
 	go func() {
