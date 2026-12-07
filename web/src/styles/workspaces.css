@@ -788,7 +788,8 @@
   overscroll-behavior: contain;
 }
 .theme-metapi .logs-split { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
-.theme-metapi .logs-page > .ops-canvas { flex: 0 0 auto; gap: 14px; }
+.theme-metapi .console-content:has(> .logs-page .logs-main-tabs) { padding-top: 16px; }
+.theme-metapi .logs-page > .ops-canvas:has(> .logs-main-tabs) { flex: 0 0 auto; gap: 8px; }
 .theme-metapi .logs-page .logs-main-tabs { width: fit-content; max-width: 100%; }
 .theme-metapi .logs-page .logs-main-tabs .tabs {
   display: inline-flex;
@@ -797,9 +798,9 @@
   width: fit-content;
   max-width: 100%;
   margin: 0;
-  padding: 4px;
+  padding: 3px;
   border: 1px solid var(--line);
-  border-radius: 11px;
+  border-radius: 10px;
   background: var(--surface-subtle);
 }
 .theme-metapi .logs-page .logs-main-tabs :is(.tabs, [role="tablist"], [data-slot="tabs-list"]) {
@@ -815,8 +816,8 @@
   flex: 0 0 auto;
   width: auto !important;
   min-width: max-content;
-  min-height: 32px;
-  padding: 6px 13px;
+  min-height: 30px;
+  padding: 5px 12px;
 }
 .theme-metapi .logs-page .latency-panel { flex: 0 0 auto; padding: 16px 18px; }
 .theme-metapi .logs-page .latency-panel .latency-panel-header {

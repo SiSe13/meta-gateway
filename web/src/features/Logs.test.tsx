@@ -907,6 +907,7 @@ describe("log empty-state entry points", () => {
     expect(
       await screen.findByText("Send a /v1 request and its records will appear here."),
     ).toHaveClass("logs-empty-hint");
+    expect(document.querySelector(".logs-main-tabs")).not.toBeInTheDocument();
     expect(document.querySelector(".empty-hero")).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Create a token" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Open workbench" })).not.toBeInTheDocument();
