@@ -7,7 +7,7 @@ import { I18nProvider } from "../../i18n";
 import { SessionProvider } from "../../session";
 import { ToastProvider } from "../../toast";
 import { RuntimeSettingsPanel } from "./RuntimeSettingsPanel";
-import type { ErrorPassRule } from "../../api/types";
+import type { AlertRule, ErrorPassRule } from "../../api/types";
 
 afterEach(() => {
   cleanup();
@@ -188,6 +188,94 @@ it("shows the same Chinese failover action in the rule list and editor", async (
   fireEvent.click(screen.getByRole("button", { name: "编辑" }));
   const dialog = within(await screen.findByRole("dialog", { name: "编辑规则" }));
   expect(dialog.getByText("匹配后故障转移")).toBeVisible();
+});
+
+it("shows Chinese alert metric and operator labels while saving raw API codes", async () => {
+  const server = runtimeServer(() => payload());
+  const rule: AlertRule = {
+    id: 1,
+    name: "失败率过高",
+    metric: "request_fail_rate",
+    operator: "gt",
+    threshold: 0.5,
+    window_seconds: 3600,
+    sustained_seconds: 300,
+    cooldown_seconds: 900,
+    level: "warning",
+    enabled: true,
+  };
+  let saved: Record<string, unknown> | undefined;
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) === "/admin/alert-rules") {
+      return Response.json({
+        items: [rule],
+        metrics: { request_fail_rate: "share of failed requests" },
+      });
+    }
+    if (String(input) === "/admin/alert-rules/1") {
+      saved = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return Response.json({ ...rule, ...saved });
+    }
+    return server.fetcher(input, init);
+  });
+  mount(<RuntimeSettingsPanel />, undefined, ["/settings?tab=runtime&section=alertRules"], "zh-CN");
+
+  expect(await screen.findByText("请求失败率")).toBeVisible();
+  expect(screen.getByText("大于 0.5")).toBeVisible();
+  expect(screen.queryByText("request_fail_rate")).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "编辑规则" }));
+  expect(dialog.getByRole("button", { name: "指标" })).toHaveTextContent("请求失败率");
+  expect(dialog.getByRole("button", { name: "操作符" })).toHaveTextContent("大于");
+
+  fireEvent.click(dialog.getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(saved).toBeDefined());
+  expect(saved).toMatchObject({
+    metric: "request_fail_rate",
+    operator: "gt",
+  });
+});
+
+it("keeps a custom alert metric and its display name together", async () => {
+  const server = runtimeServer(() => payload());
+  const rule: AlertRule = {
+    id: 2,
+    name: "模型失败率过高",
+    metric: "gpt-5.1",
+    operator: "gt",
+    threshold: 0.5,
+    window_seconds: 3600,
+    sustained_seconds: 300,
+    cooldown_seconds: 900,
+    level: "warning",
+    enabled: true,
+  };
+  let saved: Record<string, unknown> | undefined;
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) === "/admin/alert-rules") {
+      return Response.json({
+        items: [rule],
+        metrics: { "gpt-5.1": "请求失败率" },
+      });
+    }
+    if (String(input) === "/admin/alert-rules/2") {
+      saved = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return Response.json({ ...rule, ...saved });
+    }
+    return server.fetcher(input, init);
+  });
+  mount(<RuntimeSettingsPanel />, undefined, ["/settings?tab=runtime&section=alertRules"], "zh-CN");
+
+  expect(await screen.findByText("gpt-5.1 : 请求失败率")).toBeVisible();
+
+  fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "编辑规则" }));
+  expect(dialog.getByRole("button", { name: "指标" })).toHaveTextContent("gpt-5.1 : 请求失败率");
+
+  fireEvent.click(dialog.getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(saved).toBeDefined());
+  expect(saved).toMatchObject({ metric: "gpt-5.1" });
 });
 
 // The shell sidebar owns settings navigation; a section query restores the

@@ -18,6 +18,41 @@ import {
 } from "../../components/ui";
 import { RuleEditorDialog } from "./RuleEditorDialog";
 
+const alertMetricLabelKeys: Record<string, string> = {
+  channel_availability: "ops.alertRules.metrics.channelAvailability",
+  request_fail_rate: "ops.alertRules.metrics.requestFailRate",
+  channel_error: "ops.alertRules.metrics.channelError",
+  error_rate: "ops.alertRules.metrics.errorRate",
+  model_change_removed: "ops.alertRules.metrics.modelChangeRemoved",
+  model_change_affected_routes: "ops.alertRules.metrics.modelChangeAffectedRoutes",
+};
+
+const alertOperatorLabelKeys: Record<string, string> = {
+  gt: "ops.alertRules.operators.gt",
+  gte: "ops.alertRules.operators.gte",
+  lt: "ops.alertRules.operators.lt",
+  lte: "ops.alertRules.operators.lte",
+  eq: "ops.alertRules.operators.eq",
+  neq: "ops.alertRules.operators.neq",
+};
+
+type Translate = (key: string, vars?: Record<string, string | number>) => string;
+
+/** 把指标键和显示名称合并为一个可见标签，提交值仍保留原始指标键。 */
+function alertMetricLabel(metric: string, metrics: Record<string, string>, t: Translate) {
+  const labelKey = alertMetricLabelKeys[metric];
+  if (labelKey) {
+    return t(labelKey);
+  }
+  const displayName = metrics[metric]?.trim();
+  return displayName ? `${metric} : ${displayName}` : metric;
+}
+
+/** 把后端操作符代码转换为当前语言的显示名，未知操作符继续显示原代码。 */
+function alertOperatorLabel(operator: string, t: Translate) {
+  return t(alertOperatorLabelKeys[operator] ?? operator);
+}
+
 export // Alert rules: metric/operator/threshold/window/sustained → webhook.
 function AlertRulesPanel() {
   const { client } = useSession();
@@ -86,11 +121,11 @@ function AlertRulesPanel() {
           {items.map((rule) => (
             <div key={rule.id} className="error-rule-row">
               <span className={"error-rule-badge " + (rule.enabled ? "is-passthrough" : "is-off")}>
-                {rule.metric}
+                {alertMetricLabel(rule.metric, metrics, t)}
               </span>
               <span className="error-rule-name">{rule.name}</span>
               <code className="error-rule-cond">
-                {rule.operator} {rule.threshold}
+                {alertOperatorLabel(rule.operator, t)} {rule.threshold}
               </code>
               <code className="error-rule-cond">
                 {rule.sustained_seconds}s / {rule.cooldown_seconds}s
@@ -183,7 +218,7 @@ function AlertRuleEditor({
         >
           {Object.entries(metrics).map(([key, desc]) => (
             <option key={key} value={key} title={desc}>
-              {key}
+              {alertMetricLabel(key, metrics, t)}
             </option>
           ))}
         </SelectControl>
@@ -201,7 +236,7 @@ function AlertRuleEditor({
           >
             {["gt", "gte", "lt", "lte", "eq", "neq"].map((op) => (
               <option key={op} value={op}>
-                {op}
+                {alertOperatorLabel(op, t)}
               </option>
             ))}
           </SelectControl>
