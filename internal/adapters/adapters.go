@@ -12,6 +12,12 @@ type ModelAdapter interface {
 	ListModels(ctx context.Context, baseURL, apiKey string) ([]string, error)
 }
 
+// ModelCatalogAdapter 为站点公开模型目录提供只读回退。
+// 它不携带密钥，调用方必须先确认令牌接口能够成功访问。
+type ModelCatalogAdapter interface {
+	ListCatalogModels(ctx context.Context, baseURL string) ([]string, error)
+}
+
 type Registry struct {
 	adapters        map[string]ModelAdapter
 	checkinAdapters map[string]CheckinAdapter

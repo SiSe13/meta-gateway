@@ -279,6 +279,13 @@ func (s *Service) prepareAttempt(
 			hookHeaders = outcome.headers
 		}
 	}
+	// 工具选择器悬空（payload 规则或渠道映射剥掉 tools，客户端也只留了
+	// tool_choice）时，严格上游会以 400 拒掉整单；发送前丢弃这个无效果的字段。
+	if effectivePath == "responses" {
+		if repaired := dropDanglingResponsesToolChoice(requestBody); repaired != nil {
+			requestBody = repaired
+		}
+	}
 	return &attemptPlan{
 		adapter:                 adapter,
 		channelMap:              channelMap,

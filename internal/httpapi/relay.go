@@ -11,6 +11,7 @@ import (
 	"log"
 	"mime"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -1092,6 +1093,13 @@ func writeUpstreamResult(w http.ResponseWriter, requestCtx context.Context, requ
 			}
 			writeError(w, http.StatusGatewayTimeout, "upstream request timed out")
 		default:
+			// HTTP/2 等传输层的“等待响应头超时”不是 context 超时，但语义相同：
+			// 上游迟迟没有开始应答。用 504 和可读文案返回，避免把原始 Go 错误抛给客户端。
+			var timeoutErr net.Error
+			if errors.As(result.Err, &timeoutErr) && timeoutErr.Timeout() {
+				writeError(w, http.StatusGatewayTimeout, "upstream response header timeout")
+				return
+			}
 			writeError(w, http.StatusBadGateway, "upstream request failed")
 		}
 		return

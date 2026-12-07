@@ -301,6 +301,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 		responsesFallbackCategory := ""
 		responsesInputMismatch := false
 		responsesRepairTried := false
+		responsesToolShapeRefused := false
 		var responsesDroppedTools string
 		// Plugin route hook: the one place a request may change WHICH model is
 		// routed. Evaluated on the first round only — re-running it on a failover
@@ -697,6 +698,10 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 				if responsesPassthroughFallback && !responsesFallbackTried {
 					responsesInputMismatch = s.responsesInputFallback(req, candidate.Channel.ID, result) ||
 						s.responsesToolVariantFallback(req, requestBody, candidate.Channel.ID, result)
+					// 语法约束 custom 工具被明确拒绝是发送前的形状拒绝：不转 Chat 丢工具，
+					// 保留原始请求，让下一渠道按原生 Responses 形状接手。
+					responsesToolShapeRefused = !responsesInputMismatch &&
+						s.responsesGrammarToolReplayable(req, candidate.Channel.ID, result)
 				}
 				if responsesPassthroughFallback && !responsesFallbackTried && result != nil && result.Err == nil &&
 					(result.StatusCode == http.StatusNotFound || result.StatusCode == http.StatusMethodNotAllowed || responsesInputMismatch) {
@@ -852,6 +857,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 					canTryNextChannel = false
 				}
 				configuredToolServiceUnavailable := false
+				configuredFailoverRule := false
 				// Match rules before credential refresh, same-key retry, key rotation,
 				// or channel failover can replay this request. Ignore-monitor keeps
 				// the retry policy and only suppresses health bookkeeping.
@@ -868,6 +874,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 							errorRulePassthrough = true
 							errorRuleName = rule.Name
 						case store.ErrorRuleFailover:
+							configuredFailoverRule = true
 							configuredToolServiceUnavailable = result.StatusCode == http.StatusServiceUnavailable &&
 								attemptRisk == toolRequest
 							if attemptRisk != accountRequest &&
@@ -970,8 +977,13 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 				responsesEndpointRejected := responsesPassthroughFallback && !responsesFallbackTried &&
 					result != nil && result.Err == nil &&
 					(result.StatusCode == http.StatusNotFound || result.StatusCode == http.StatusMethodNotAllowed)
-				replayStopReason := attemptRisk.stopReason(result, responsesInputMismatch || responsesEndpointRejected)
+				replayStopReason := attemptRisk.stopReason(result, responsesInputMismatch || responsesToolShapeRefused || responsesEndpointRejected)
 				if responsesTimeoutFailover {
+					replayStopReason = ""
+				}
+				// 控制台里显式配置的 failover 规则由运营者授权：4xx/5xx 命中后
+				// 覆盖工具请求的保守拦截，但账号绑定请求仍不能跨渠道。
+				if configuredFailoverRule && attemptRisk != accountRequest && !errorRulePassthrough {
 					replayStopReason = ""
 				}
 				if attemptRisk == toolRequest && result != nil && result.Err == nil &&
@@ -988,7 +1000,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 				if attemptRisk == toolRequest && replayStopReason == "" && result.Err == nil &&
 					(result.StatusCode == http.StatusUnauthorized || result.StatusCode == http.StatusForbidden ||
 						result.StatusCode == http.StatusTooManyRequests || result.StatusCode == http.StatusServiceUnavailable ||
-						responsesInputMismatch || responsesEndpointRejected) {
+						responsesInputMismatch || responsesToolShapeRefused || responsesEndpointRejected) {
 					canTryNextChannel = true
 				}
 				if len(replayDecisions) > 0 {
@@ -1010,7 +1022,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 						audit.ReasonCode = imageReplayStopReason
 					case attemptRisk == toolRequest && (toolKeyFailover || result.Err == nil &&
 						(result.StatusCode == http.StatusTooManyRequests || result.StatusCode == http.StatusServiceUnavailable ||
-							responsesInputMismatch || responsesEndpointRejected)):
+							responsesInputMismatch || responsesToolShapeRefused || responsesEndpointRejected)):
 						audit.ReasonCode = "explicit_refusal"
 					case result.Err == nil && result.StatusCode >= 200 && result.StatusCode < 300:
 						audit.ReasonCode = "upstream_succeeded"

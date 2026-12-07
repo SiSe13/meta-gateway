@@ -57,10 +57,77 @@ func NewOpenAIModelAdapter(name string, client *http.Client) *OpenAIModelAdapter
 func (a *OpenAIModelAdapter) Name() string { return a.name }
 
 func (a *OpenAIModelAdapter) ListModels(ctx context.Context, baseURL, apiKey string) ([]string, error) {
-	endpoint, err := modelEndpoint(baseURL)
+	endpoints, err := modelEndpoints(baseURL)
 	if err != nil {
 		return nil, &Error{Kind: ErrorInvalidURL}
 	}
+	var lastErr error
+	empty := false
+	for _, endpoint := range endpoints {
+		models, listErr := a.listModelsAt(ctx, endpoint, apiKey)
+		if listErr == nil {
+			if len(models) > 0 {
+				return models, nil
+			}
+			// 有些兼容站对错误前缀返回 200 和空清单；继续试同主机的常见
+			// /models 布局，只有全部为空时才把“空目录”作为成功结果。
+			empty = true
+			continue
+		}
+		if errors.Is(listErr, context.Canceled) || errors.Is(listErr, context.DeadlineExceeded) {
+			return nil, listErr
+		}
+		lastErr = listErr
+		if !modelEndpointFallbackAllowed(listErr) {
+			return nil, listErr
+		}
+	}
+	if empty {
+		return []string{}, nil
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, &Error{Kind: ErrorInvalidURL}
+}
+
+// ListCatalogModels 读取 New API 站点的公开模型目录。
+//
+// 部分 New API 部署会拒绝或清空令牌的 /v1/models，但同站的 /api/pricing
+// 仍会公开模型目录。调用方只在令牌接口成功返回空清单时使用此回退，
+// 因而无效密钥、限流和服务端错误都不会触发额外请求。
+func (a *OpenAIModelAdapter) ListCatalogModels(ctx context.Context, baseURL string) ([]string, error) {
+	endpoint, err := newAPIPricingEndpoint(baseURL)
+	if err != nil {
+		return nil, &Error{Kind: ErrorInvalidURL}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, &Error{Kind: ErrorInvalidURL}
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := a.client.Do(req)
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, err
+		}
+		return nil, &Error{Kind: ErrorTransport}
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, &Error{Kind: ErrorStatus, Status: resp.StatusCode, RetryAfter: retryAfterFromHeader(resp.Header)}
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxModelResponseBytes+1))
+	if err != nil {
+		return nil, &Error{Kind: ErrorTransport}
+	}
+	if len(body) > maxModelResponseBytes {
+		return nil, &Error{Kind: ErrorTooLarge}
+	}
+	return parseNewAPIPricing(body)
+}
+
+func (a *OpenAIModelAdapter) listModelsAt(ctx context.Context, endpoint, apiKey string) ([]string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, &Error{Kind: ErrorInvalidURL}
@@ -78,7 +145,6 @@ func (a *OpenAIModelAdapter) ListModels(ctx context.Context, baseURL, apiKey str
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, &Error{Kind: ErrorStatus, Status: resp.StatusCode, RetryAfter: retryAfterFromHeader(resp.Header)}
 	}
-
 	limited := io.LimitReader(resp.Body, maxModelResponseBytes+1)
 	body, err := io.ReadAll(limited)
 	if err != nil {
@@ -88,6 +154,88 @@ func (a *OpenAIModelAdapter) ListModels(ctx context.Context, baseURL, apiKey str
 		return nil, &Error{Kind: ErrorTooLarge}
 	}
 	return parseModelList(body)
+}
+
+// modelEndpointFallbackAllowed limits retries to answers that can actually
+// mean "this path is not the model surface". Authentication failures and rate
+// limits stop immediately so a second request cannot amplify them.
+func modelEndpointFallbackAllowed(err error) bool {
+	var adapterErr *Error
+	if !errors.As(err, &adapterErr) {
+		return false
+	}
+	return adapterErr.Kind == ErrorPayload ||
+		(adapterErr.Kind == ErrorStatus && (adapterErr.Status == http.StatusNotFound || adapterErr.Status == http.StatusMethodNotAllowed))
+}
+
+func modelEndpoints(baseURL string) ([]string, error) {
+	canonical, err := modelEndpoint(baseURL)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := JoinRawPath(baseURL, "models")
+	if err != nil {
+		return nil, err
+	}
+	parsed, err := url.Parse(strings.TrimSpace(baseURL))
+	if err != nil {
+		return nil, errors.New("invalid base URL")
+	}
+	rootV1 := *parsed
+	rootV1.Path = "/v1/models"
+	rootV1.RawQuery = ""
+	rootV1.Fragment = ""
+	root := *parsed
+	root.Path = "/models"
+	root.RawQuery = ""
+	root.Fragment = ""
+	endpoints := make([]string, 0, 4)
+	seen := make(map[string]struct{}, 4)
+	for _, endpoint := range []string{canonical, raw, rootV1.String(), root.String()} {
+		if _, exists := seen[endpoint]; exists {
+			continue
+		}
+		seen[endpoint] = struct{}{}
+		endpoints = append(endpoints, endpoint)
+	}
+	return endpoints, nil
+}
+
+func newAPIPricingEndpoint(baseURL string) (string, error) {
+	parsed, err := url.Parse(strings.TrimSpace(baseURL))
+	if err != nil || !parsed.IsAbs() || parsed.Host == "" || parsed.User != nil ||
+		(parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return "", errors.New("invalid base URL")
+	}
+	parsed.Path = "/api/pricing"
+	parsed.RawPath = ""
+	parsed.RawQuery = ""
+	parsed.Fragment = ""
+	return parsed.String(), nil
+}
+
+func parseNewAPIPricing(body []byte) ([]string, error) {
+	var payload struct {
+		Data []struct {
+			ModelName string `json:"model_name"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return nil, &Error{Kind: ErrorPayload}
+	}
+	unique := make(map[string]struct{}, len(payload.Data))
+	for _, item := range payload.Data {
+		name := strings.TrimSpace(item.ModelName)
+		if name != "" {
+			unique[name] = struct{}{}
+		}
+	}
+	models := make([]string, 0, len(unique))
+	for name := range unique {
+		models = append(models, name)
+	}
+	sort.Strings(models)
+	return models, nil
 }
 
 // parseModelList reads the model names out of a `GET /models` body.

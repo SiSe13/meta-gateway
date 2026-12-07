@@ -198,15 +198,23 @@ func ResponsesToChatReport(body []byte) ([]byte, []string, error) {
 	if len(req.Stop) > 0 && string(req.Stop) != "null" {
 		out["stop"] = json.RawMessage(req.Stop)
 	}
-	if len(tools) > 0 {
-		out["tools"] = responsesToolsToChat(tools)
-	}
-	if len(req.ToolChoice) > 0 && string(req.ToolChoice) != "null" {
+	// 先解析选择器：无法映射到 Chat 的形式仍要拒绝，不能因为工具被丢光而
+	// 静默放行一个强制调用。
+	var toolChoice any
+	hasToolChoice := len(req.ToolChoice) > 0 && string(req.ToolChoice) != "null"
+	if hasToolChoice {
 		choice, err := responsesToolChoiceToChat(req.ToolChoice)
 		if err != nil {
 			return nil, nil, fmt.Errorf("%w: invalid tool_choice", ErrUnsupportedFeature)
 		}
-		out["tool_choice"] = choice
+		toolChoice = choice
+	}
+	if len(tools) > 0 {
+		out["tools"] = responsesToolsToChat(tools)
+		// 工具全部被丢弃时 tool_choice 会悬空，严格上游会整单拒绝。
+		if hasToolChoice {
+			out["tool_choice"] = toolChoice
+		}
 	}
 	if req.ParallelCalls != nil {
 		out["parallel_tool_calls"] = *req.ParallelCalls
@@ -318,7 +326,11 @@ func responsesInputToMessages(raw json.RawMessage) ([]chatConvMessage, error) {
 			// Reasoning/summary items carry no direct chat equivalent; skip
 			// them instead of failing the request.
 		default:
-			return nil, fmt.Errorf("%w: input item %q", ErrUnsupportedFeature, item.Type)
+			// Unrecognized input item types cannot be expressed as chat
+			// messages; skip them instead of failing the whole translation so
+			// the Responses→chat fallback can still run for the rest of the
+			// input.
+			continue
 		}
 	}
 	if len(messages) == 0 {

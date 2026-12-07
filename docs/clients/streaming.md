@@ -69,12 +69,18 @@ flush_interval -1
 | 本地过滤或协议转换拒绝，未发送 | 返回本地错误，不消耗上游重试次数 |
 | 已调用发送，但未收到响应头 | 交付不明；普通请求沿用原策略，工具和续接停止 |
 | 工具请求收到 401、403、429，明确声明过载的 503，或命中明确的 503 `failover` 规则 | 仅在原策略也允许时重发、换 Key 或换渠道；普通 5xx、408、504、空 2xx、断流均不能证明工具未执行 |
+| 工具请求收到额度/余额不足（`insufficient_user_quota`、`insufficient_quota`、余额不足等） | 上游在执行前就拒绝了请求，按明确拒绝处理，可直接换渠道 |
+| 工具请求命中控制台配置的 `failover` 规则（账号绑定请求除外） | 运营者显式授权覆盖工具请求的保守拦截，按规则继续故障转移 |
 | 4xx/5xx 命中 `error_passthrough_rules` 的 `passthrough` / `rewrite` | 立即返回原错误或改写后的状态码，不再换 Key 或渠道；`failover` 允许在重放安全策略放行后继续故障转移并记录故障，`ignore_monitor` 则跳过健康度记录 |
 | Responses 明确拒绝输入格式 | 只对可迁移的输入走已有的协议协商；必须用**最近一次实际发送**的结果重新判断 |
 | `previous_response_id`、`conversation`、`item_reference`、已存文件或后台任务 | 原账号以外不能恢复；返回原错误或能力错误。客户端应在原账号续接，或自行用完整历史开启新请求 |
 | 网关已向下游提交响应头或写出正文 | 此时选路已经结束；即使随后断流也不再调用上游。写入成功不证明客户端实际收到了字节 |
 
 `POST /v1/responses` 收到 `400` 且明确指出 `input` 不匹配 `ResponseInput` 时，网关先尝试在同一渠道转为 Chat。若输入无法转为 Chat，或 Chat 也明确拒绝（400、404、405、415、422、429），跨渠道故障转移已开启且还有重试预算时，会把原始 Responses 请求交给下一候选。成功后，会话粘性跟随实际成功的渠道。普通 400、上游存储的会话或文件引用、后台任务，以及没有幂等键时 Chat 超时或断流，都不会触发这条例外。
+
+`400` 明确指出不支持语法约束 custom 工具（`Grammar-constrained custom tools are not supported`）时，网关不改写请求，而是把原始 Responses 请求原样交给下一个候选：转 Chat 必须丢掉这类工具，对 Codex 是有损降级，而换渠道可能完整保留工具面。带 `previous_response_id` 等账号状态、或错误规则已命中 `passthrough`/`rewrite` 时，原错误直接返回。
+
+上游普遍要求 `tool_choice` 必须伴随 `tools`；当渠道 payload 规则/端点映射剥掉工具、或客户端只留下选择器时，网关在最终出站前丢弃这个无效果的悬空字段，Chat 降级同样不会输出没有工具可选的 `tool_choice`，避免整单被 400 拒绝。
 
 无状态 Responses 收到 503 时，只有命中「上游错误处理规则」中的 503 状态码和错误关键词，且动作选择 `failover` 或 `ignore_monitor`，才会继续故障转移；未匹配的 503 不跨渠道重放。带 `previous_response_id`、conversation 或其他账号状态的请求仍不会跨渠道。
 

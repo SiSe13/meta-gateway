@@ -244,6 +244,10 @@ func (risk replayRisk) stopReason(result *relay.Result, inputMismatch bool) stri
 		return ""
 	}
 	if result.Err == nil {
+		// 额度/余额不足是上游在执行前就拒绝的明确信号，换渠道是安全的。
+		if isQuotaExhaustionText(modelNotFoundText(result)) {
+			return ""
+		}
 		switch result.StatusCode {
 		case http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests:
 			return ""
@@ -265,6 +269,20 @@ func (risk replayRisk) stopReason(result *relay.Result, inputMismatch bool) stri
 		}
 	}
 	return "tool_execution_uncertain"
+}
+
+// 识别常见的额度/余额耗尽表述（中英文、各站不同的错误码）。
+func isQuotaExhaustionText(text string) bool {
+	lower := strings.ToLower(text)
+	for _, marker := range []string{
+		"insufficient_user_quota", "insufficient_quota", "insufficient balance",
+		"quota exhausted", "credit exhausted", "余额不足", "额度不足", "预扣费额度失败",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func replayStage(result *relay.Result) string {

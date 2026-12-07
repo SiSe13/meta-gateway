@@ -233,6 +233,52 @@ func TestToolRateLimitRotatesKeyAfterExplicitRefusal(t *testing.T) {
 	}
 }
 
+// 额度/余额不足是执行前的明确拒绝，工具请求也应换渠道。
+func TestToolQuotaExhaustionFailsOverToAnotherChannel(t *testing.T) {
+	upstream := &queuedRelay{results: []*relay.Result{
+		response(http.StatusBadRequest, `{"error":{"code":"insufficient_user_quota","message":"预扣费额度失败，用户剩余额度不足"}}`),
+		response(http.StatusOK, `{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`),
+	}}
+	service, _, _, _ := setupProxy(t, upstream)
+	result, _ := service.ForwardWithMeta(t.Context(), Request{
+		RequestID: "tool-quota-failover", Model: "model", Method: http.MethodPost,
+		OpenAIPath: "chat/completions",
+		Body:       []byte(`{"model":"model","messages":[{"role":"user","content":"run"}],"tools":[{"type":"function","function":{"name":"run"}}]}`),
+	})
+	if result == nil || result.StatusCode != http.StatusOK {
+		t.Fatalf("result = %+v, want backup channel's 200", result)
+	}
+	if len(upstream.calls) != 2 || upstream.calls[0] == upstream.calls[1] {
+		t.Fatalf("quota failover calls = %v, want distinct channels", upstream.calls)
+	}
+}
+
+// 控制台配置的 failover 规则是运营者授权，可以覆盖工具请求的保守拦截。
+func TestToolConfiguredFailoverRuleOverridesUncertainty(t *testing.T) {
+	upstream := &queuedRelay{results: []*relay.Result{
+		response(http.StatusBadGateway, `{"error":{"message":"upstream connect error"}}`),
+		response(http.StatusOK, `{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`),
+	}}
+	service, db, _, _ := setupProxy(t, upstream)
+	if _, err := db.ErrorRule.Create(&store.ErrorPassRule{
+		Name: "gateway outage failover", StatusCode: http.StatusBadGateway,
+		Keyword: "upstream connect error", Action: store.ErrorRuleFailover, Enabled: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	result, _ := service.ForwardWithMeta(t.Context(), Request{
+		RequestID: "tool-rule-failover", Model: "model", Method: http.MethodPost,
+		OpenAIPath: "chat/completions",
+		Body:       []byte(`{"model":"model","messages":[{"role":"user","content":"run"}],"tools":[{"type":"function","function":{"name":"run"}}]}`),
+	})
+	if result == nil || result.StatusCode != http.StatusOK {
+		t.Fatalf("result = %+v, want backup channel's 200", result)
+	}
+	if len(upstream.calls) != 2 || upstream.calls[0] == upstream.calls[1] {
+		t.Fatalf("rule failover calls = %v, want distinct channels", upstream.calls)
+	}
+}
+
 func TestToolAuthRefusalFailsOverToAnotherChannel(t *testing.T) {
 	upstream := &queuedRelay{results: []*relay.Result{
 		response(http.StatusUnauthorized, `{"error":{"message":"invalid key"}}`),

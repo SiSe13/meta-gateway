@@ -285,6 +285,91 @@ func TestOpenAIModelAdapterAcceptsEveryModelListShape(t *testing.T) {
 	}
 }
 
+func TestOpenAIModelAdapterFallsBackToCompatibleModelPaths(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		canonical     int
+		canonicalBody string
+	}{
+		{name: "canonical endpoint is empty", canonical: http.StatusOK, canonicalBody: `{"data":[]}`},
+		{name: "canonical endpoint is missing", canonical: http.StatusNotFound, canonicalBody: `{"error":{"message":"not found"}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls = append(calls, r.URL.Path)
+				if r.URL.Path != "/gateway/models" {
+					w.WriteHeader(tc.canonical)
+					_, _ = io.WriteString(w, tc.canonicalBody)
+					return
+				}
+				_, _ = io.WriteString(w, `{"data":[{"id":"model-from-compatible-path"}]}`)
+			}))
+			defer server.Close()
+
+			adapter := adapters.NewOpenAIModelAdapter("new-api", server.Client())
+			got, err := adapter.ListModels(t.Context(), server.URL+"/gateway", "secret")
+			if err != nil {
+				t.Fatalf("ListModels: %v", err)
+			}
+			if !slices.Equal(got, []string{"model-from-compatible-path"}) {
+				t.Fatalf("models = %v", got)
+			}
+			if len(calls) != 2 || calls[0] != "/gateway/v1/models" || calls[1] != "/gateway/models" {
+				t.Fatalf("endpoint attempts = %v", calls)
+			}
+		})
+	}
+}
+
+func TestOpenAIModelAdapterDoesNotRetryAuthenticationFailures(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		http.Error(w, `{"error":{"message":"invalid key"}}`, http.StatusUnauthorized)
+	}))
+	defer server.Close()
+
+	adapter := adapters.NewOpenAIModelAdapter("new-api", server.Client())
+	_, err := adapter.ListModels(t.Context(), server.URL, "bad-secret")
+	var adapterErr *adapters.Error
+	if !errors.As(err, &adapterErr) || adapterErr.Kind != adapters.ErrorStatus || adapterErr.Status != http.StatusUnauthorized {
+		t.Fatalf("err = %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("authentication failure triggered %d requests", calls)
+	}
+}
+
+func TestOpenAIModelAdapterListsNewAPIPublicCatalog(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/pricing" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Header.Get("Authorization") != "" {
+			t.Fatal("public catalog request must not carry the API key")
+		}
+		_, _ = io.WriteString(w, `{
+			"data":[
+				{"model_name":"model-b"},
+				{"model_name":"model-a"},
+				{"model_name":"model-a"}
+			]
+		}`)
+	}))
+	defer server.Close()
+
+	adapter := adapters.NewOpenAIModelAdapter("new-api", server.Client())
+	got, err := adapter.ListCatalogModels(t.Context(), server.URL+"/gateway/v1")
+	if err != nil {
+		t.Fatalf("ListCatalogModels: %v", err)
+	}
+	if !slices.Equal(got, []string{"model-a", "model-b"}) {
+		t.Fatalf("catalog models = %v", got)
+	}
+}
+
 func TestOpenAIModelAdapterRejectsUnsafeURL(t *testing.T) {
 	adapter := adapters.NewOpenAIModelAdapter("openai-compatible", nil)
 	for _, value := range []string{"relative", "ftp://example.com", "https://user:pass@example.com"} {

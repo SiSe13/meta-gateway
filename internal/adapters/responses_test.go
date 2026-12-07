@@ -100,6 +100,61 @@ func TestResponsesToChatStringInput(t *testing.T) {
 	}
 }
 
+func TestResponsesToChatSkipsUnknownInputItems(t *testing.T) {
+	converted, err := ResponsesToChat([]byte(`{
+		"model":"m",
+		"input":[
+			{"type":"future_context","value":"ignored"},
+			{"type":"message","role":"user","content":[{"type":"input_text","text":"keep this"}]}
+		]
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var chat struct {
+		Messages []struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(converted, &chat); err != nil {
+		t.Fatal(err)
+	}
+	if len(chat.Messages) != 1 || chat.Messages[0].Role != "user" || chat.Messages[0].Content != "keep this" {
+		t.Fatalf("unknown item prevented normal input conversion: %+v", chat.Messages)
+	}
+}
+
+// 工具全部被丢弃时，Chat 报文不能留下悬空的 tool_choice。
+func TestResponsesToChatOmitsDanglingToolChoice(t *testing.T) {
+	converted, err := ResponsesToChat([]byte(`{"model":"m","input":"hi","tools":[{"type":"web_search"}],"tool_choice":"auto"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var chat map[string]json.RawMessage
+	if err := json.Unmarshal(converted, &chat); err != nil {
+		t.Fatal(err)
+	}
+	if _, has := chat["tool_choice"]; has {
+		t.Fatalf("translated chat kept a dangling tool_choice: %s", converted)
+	}
+	if _, has := chat["tools"]; has {
+		t.Fatalf("translated chat kept dropped tools: %s", converted)
+	}
+	// 有可用 function 工具时选择器仍要保留。
+	kept, err := ResponsesToChat([]byte(`{"model":"m","input":"hi","tools":[{"type":"function","name":"lookup"}],"tool_choice":"auto"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keptDoc map[string]json.RawMessage
+	if err := json.Unmarshal(kept, &keptDoc); err != nil {
+		t.Fatal(err)
+	}
+	if string(keptDoc["tool_choice"]) != `"auto"` {
+		t.Fatalf("tool_choice with tools must stay, got %s", kept)
+	}
+}
+
 func TestResponsesToChatToolCalls(t *testing.T) {
 	body := []byte(`{"model":"m","input":[
 		{"type":"message","role":"user","content":[{"type":"input_text","text":"weather?"}]},

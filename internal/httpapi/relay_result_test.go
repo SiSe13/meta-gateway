@@ -12,15 +12,28 @@ import (
 	"github.com/lan/meta-gateway/internal/relay"
 )
 
+type responseHeaderTimeoutError struct{}
+
+func (responseHeaderTimeoutError) Error() string   { return "http2: timeout awaiting response headers" }
+func (responseHeaderTimeoutError) Timeout() bool   { return true }
+func (responseHeaderTimeoutError) Temporary() bool { return true }
+
 func TestWriteUpstreamResultMapsInternalTimeouts(t *testing.T) {
 	tests := []struct {
-		name string
-		err  error
-		want int
+		name     string
+		err      error
+		want     int
+		wantBody string
 	}{
 		{name: "deadline", err: context.DeadlineExceeded, want: 504},
 		{name: "canceled", err: context.Canceled, want: 502},
 		{name: "model too long", err: proxy.ErrModelTooLong, want: 400},
+		{
+			name:     "response header timeout",
+			err:      responseHeaderTimeoutError{},
+			want:     504,
+			wantBody: "upstream response header timeout",
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -28,6 +41,9 @@ func TestWriteUpstreamResultMapsInternalTimeouts(t *testing.T) {
 			writeUpstreamResult(recorder, context.Background(), "request", &relay.Result{Err: test.err}, false, nil, nil, nil)
 			if recorder.Code != test.want {
 				t.Fatalf("status=%d, want %d", recorder.Code, test.want)
+			}
+			if test.wantBody != "" && !strings.Contains(recorder.Body.String(), test.wantBody) {
+				t.Fatalf("body=%q, want it to contain %q", recorder.Body.String(), test.wantBody)
 			}
 		})
 	}

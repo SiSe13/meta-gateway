@@ -320,6 +320,72 @@ func TestResponsesEmptySnapshotRepairDoesNotDropMixedOrphanOutputs(t *testing.T)
 	}
 }
 
+// 悬空 tool_choice（没有 tools 可选的空选）在出站前被丢弃；伴随工具的选择器保持原样。
+func TestDropDanglingResponsesToolChoice(t *testing.T) {
+	kept := `{"model":"m","input":"hi","tools":[{"type":"function","name":"lookup"}],"tool_choice":"auto"}`
+	if got := dropDanglingResponsesToolChoice([]byte(kept)); got != nil {
+		t.Fatalf("tool_choice with tools must stay untouched, got %s", got)
+	}
+	for _, body := range []string{
+		`{"model":"m","input":"hi","tool_choice":"auto"}`,
+		`{"model":"m","input":"hi","tools":[],"tool_choice":"auto"}`,
+		`{"model":"m","input":"hi","tools":null,"tool_choice":{"type":"function","name":"lookup"}}`,
+	} {
+		got := dropDanglingResponsesToolChoice([]byte(body))
+		if got == nil {
+			t.Fatalf("dangling tool_choice not dropped: %s", body)
+		}
+		var doc map[string]json.RawMessage
+		if err := json.Unmarshal(got, &doc); err != nil {
+			t.Fatal(err)
+		}
+		if _, has := doc["tool_choice"]; has {
+			t.Fatalf("tool_choice still present: %s", got)
+		}
+		if string(doc["input"]) != `"hi"` || string(doc["model"]) != `"m"` {
+			t.Fatalf("normalization dropped unrelated fields: %s", got)
+		}
+	}
+	for _, body := range []string{
+		`{"model":"m","tool_choice":null}`,
+		`{"model":"m","tools":[{"type":"function"}]}`,
+		`{broken`,
+	} {
+		if got := dropDanglingResponsesToolChoice([]byte(body)); got != nil {
+			t.Fatalf("body must pass through untouched: %s -> %s", body, got)
+		}
+	}
+}
+
+// 原生 Responses 请求里悬空的 tool_choice 在出站前被丢弃，整单不再被严格上游拒绝。
+func TestResponsesDanglingToolChoiceNormalizedBeforeSend(t *testing.T) {
+	const success = `{"object":"response","status":"completed","output":[]}`
+	upstream := &queuedRelay{results: []*relay.Result{response(http.StatusOK, success)}}
+	service, _, _, _ := setupProxy(t, upstream)
+	service.SetAdapterRegistry(adapters.NewRegistry(nil))
+	body := `{"model":"model","input":"hi","tool_choice":"auto"}`
+	result, _ := service.ForwardWithMeta(t.Context(), Request{
+		RequestID: "responses-dangling-tool-choice", Method: http.MethodPost, Model: "model",
+		OpenAIPath: "responses", DownstreamProtocol: "responses", Body: []byte(body),
+	})
+	if got := string(bodyBytes(t, result)); result.StatusCode != http.StatusOK || got != success {
+		t.Fatalf("status=%d body=%s calls=%v", result.StatusCode, got, upstream.calls)
+	}
+	if len(upstream.bodies) != 1 {
+		t.Fatalf("calls=%v", upstream.calls)
+	}
+	var sent map[string]json.RawMessage
+	if err := json.Unmarshal(upstream.bodies[0], &sent); err != nil {
+		t.Fatal(err)
+	}
+	if _, has := sent["tool_choice"]; has {
+		t.Fatalf("dangling tool_choice reached the upstream: %s", upstream.bodies[0])
+	}
+	if string(sent["model"]) != `"model"` || string(sent["input"]) != `"hi"` {
+		t.Fatalf("normalization dropped unrelated fields: %s", upstream.bodies[0])
+	}
+}
+
 // 完整的工具调用编号必须保持原样透传。
 func TestResponsesFunctionOutputWithCallIDPassesThrough(t *testing.T) {
 	const body = `{"model":"model","previous_response_id":"resp_1","input":[{"type":"function_call_output","call_id":"call_1","output":"page snapshot"}]}`
@@ -874,6 +940,66 @@ func TestResponsesFallbackTranslatesOnUnknownToolVariant(t *testing.T) {
 				}
 				if len(chat.Tools) != 1 || chat.Tools[0].Type != "function" || chat.Tools[0].Function.Name != "lookup" {
 					t.Fatalf("translated tools = %+v, want only lookup function", chat.Tools)
+				}
+				return
+			}
+			if result == nil || result.StatusCode != http.StatusBadRequest || len(upstream.calls) != 1 ||
+				!strings.HasSuffix(upstream.calls[0], "/responses") {
+				t.Fatalf("result=%+v calls=%v, want the original 400 without a Chat retry", result, upstream.calls)
+			}
+		})
+	}
+}
+
+// 语法约束 custom 工具被上游明确拒绝时，原始请求原样跨渠道，不做有损的 Chat 改写。
+func TestResponsesGrammarToolRefusalFailsOverNatively(t *testing.T) {
+	const grammarToolRejection = `{"error":{"code":"invalid_request_error","message":"Grammar-constrained custom tools are not supported for this request. Use function tools or a text-format custom tool."}}`
+	const success = `{"object":"response","status":"completed","output":[]}`
+	const withGrammarTool = `{"model":"model","input":"hi","tools":[{"type":"function","name":"lookup","parameters":{"type":"object"}},{"type":"custom","name":"patch","format":{"type":"grammar","syntax":"lark","definition":"start: TEXT"}}]}`
+
+	for _, tc := range []struct {
+		name         string
+		body         string
+		errorBody    string
+		passthrough  bool
+		wantFailover bool
+	}{
+		{name: "grammar custom tool", body: withGrammarTool, errorBody: grammarToolRejection, wantFailover: true},
+		{name: "unrelated bad request", body: withGrammarTool, errorBody: `{"error":{"message":"invalid JSON"}}`},
+		{name: "no custom tool", body: `{"model":"model","input":"hi","tools":[{"type":"function","name":"lookup"}]}`, errorBody: grammarToolRejection},
+		{name: "stored conversation", body: `{"model":"model","input":"next","previous_response_id":"resp_1","tools":[{"type":"custom","name":"patch"}]}`, errorBody: grammarToolRejection},
+		{name: "passthrough error rule", body: withGrammarTool, errorBody: grammarToolRejection, passthrough: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			results := []*relay.Result{response(http.StatusBadRequest, tc.errorBody)}
+			if tc.wantFailover {
+				results = append(results, response(http.StatusOK, success))
+			}
+			upstream := &queuedRelay{results: results}
+			service, db, _, _ := setupProxy(t, upstream)
+			service.SetAdapterRegistry(adapters.NewRegistry(nil))
+			service.SetChannelRetryTimes(0)
+			if tc.passthrough {
+				if _, err := db.ErrorRule.Create(&store.ErrorPassRule{
+					Name: "preserve grammar tool error", StatusCode: http.StatusBadRequest,
+					Keyword: "custom tools are not supported", Action: store.ErrorRulePassthrough, Enabled: true,
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			result, _ := service.ForwardWithMeta(t.Context(), Request{
+				RequestID: "responses-grammar-failover-" + strings.ReplaceAll(tc.name, " ", "-"),
+				Method:    http.MethodPost, Model: "model", OpenAIPath: "responses",
+				DownstreamProtocol: "responses", Body: []byte(tc.body),
+			})
+			if result != nil && result.Body != nil {
+				defer result.Body.Close()
+			}
+			if tc.wantFailover {
+				if result == nil || result.StatusCode != http.StatusOK || len(upstream.calls) != 2 ||
+					upstream.calls[1] != "https://low.example/v1/responses" ||
+					string(upstream.bodies[1]) != tc.body {
+					t.Fatalf("result=%+v calls=%v, want the original native body on the next channel", result, upstream.calls)
 				}
 				return
 			}

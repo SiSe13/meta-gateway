@@ -168,6 +168,34 @@ func jsonHasDuplicateKeys(body []byte) bool {
 	return err != io.EOF
 }
 
+// tool_choice 没有任何可选工具时是无效的空选：严格上游会整单拒绝。payload
+// 规则剥掉 tools、或客户端只留选择器都会造成这种悬空，发送前丢弃它。
+func dropDanglingResponsesToolChoice(body []byte) []byte {
+	if !bytes.Contains(body, []byte(`"tool_choice"`)) {
+		return nil
+	}
+	var document map[string]json.RawMessage
+	if json.Unmarshal(body, &document) != nil {
+		return nil
+	}
+	choice, has := document["tool_choice"]
+	if !has || len(choice) == 0 || string(choice) == "null" {
+		return nil
+	}
+	if tools, hasTools := document["tools"]; hasTools && len(tools) > 0 && string(tools) != "null" {
+		var items []json.RawMessage
+		if json.Unmarshal(tools, &items) == nil && len(items) > 0 {
+			return nil
+		}
+	}
+	delete(document, "tool_choice")
+	repaired, err := json.Marshal(document)
+	if err != nil {
+		return nil
+	}
+	return repaired
+}
+
 // 递归检查 JSON 对象键，避免 map 解码掩盖重复的 input 或 call_id。
 func inspectJSONValue(decoder *json.Decoder) error {
 	token, err := decoder.Token()

@@ -223,6 +223,44 @@ func (s *Service) responsesToolVariantFallback(req Request, body []byte, channel
 		rule.Action == store.ErrorRuleIgnoreMonitor || rule.Action == store.ErrorRuleFailover)
 }
 
+// 仅把上游明确拒绝语法约束 custom 工具的请求标记为可跨渠道重放：
+// 这是发送前的形状拒绝，原始 Responses 请求没有被执行，原样换渠道是安全的。
+func (s *Service) responsesGrammarToolReplayable(req Request, channelID int64, result *relay.Result) bool {
+	if result == nil || result.Err != nil || req.Method != http.MethodPost ||
+		normalizedRelayPath(req.OpenAIPath) != "responses" ||
+		(result.StatusCode != http.StatusBadRequest && result.StatusCode != http.StatusUnprocessableEntity) {
+		return false
+	}
+	text := modelNotFoundText(result)
+	if !strings.Contains(strings.ToLower(text), "custom tools are not supported") {
+		return false
+	}
+	if replayRiskForRequest(req) == accountRequest {
+		return false
+	}
+	var doc struct {
+		Tools []struct {
+			Type string `json:"type"`
+		} `json:"tools"`
+	}
+	if json.Unmarshal(req.Body, &doc) != nil {
+		return false
+	}
+	hasCustomTool := false
+	for _, tool := range doc.Tools {
+		if tool.Type == "custom" {
+			hasCustomTool = true
+			break
+		}
+	}
+	if !hasCustomTool {
+		return false
+	}
+	rule, err := s.db.ErrorRule.MatchErrorRule(result.StatusCode, text, req.Model, channelID)
+	return err == nil && (rule == nil ||
+		rule.Action == store.ErrorRuleIgnoreMonitor || rule.Action == store.ErrorRuleFailover)
+}
+
 // isModelNotFoundError reports whether the upstream said this model does not
 // exist (OpenAI code/type identifiers plus common message shapes). Mirror of
 // the identifiers used by CLIProxyAPI's isModelNotFoundIdentifier: codes like
