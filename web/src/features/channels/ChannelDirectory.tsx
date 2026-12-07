@@ -402,7 +402,9 @@ export function ChannelDirectory(props: ChannelDirectoryProps) {
                 <span className="channel-group-heading">{t("channels.groupColumn")}</span>,
                 <span className="channel-status-heading">{t("common.status")}</span>,
                 <span className="channel-model-count-heading">
-                  {t("channels.modelsSummaryColumn")}
+                  <span title={t("channels.modelsSummaryHint")}>
+                    {t("channels.modelsSummaryColumn")}
+                  </span>
                 </span>,
                 <span className="channel-latency-heading">{t("common.latency")}</span>,
                 <span className="channel-finance-heading">{t("channels.balanceUsed")}</span>,
@@ -414,6 +416,7 @@ export function ChannelDirectory(props: ChannelDirectoryProps) {
                 const ch = overview.channel;
                 const financeItem = financeByChannel.get(ch.id);
                 const caps = capabilityFlags(overview);
+                const enabledModelCount = overview.enabled_model_count ?? overview.model_count;
                 const cachedCredentials = ch.site_id
                   ? (queryClient.getQueryData<Credential[]>(["credentials", ch.site_id]) ?? [])
                   : [];
@@ -527,15 +530,13 @@ export function ChannelDirectory(props: ChannelDirectoryProps) {
                         className="channel-model-count-pair"
                         icon={<Boxes size={14} aria-hidden="true" />}
                         aria-haspopup="dialog"
-                        title={t("channels.manageSiteModels", { name: ch.name })}
+                        title={t("channels.modelsSummaryHint")}
                         onClick={() => onManageModels(ch)}
                       >
                         <span className="sr-only">
                           {t("channels.manageSiteModels", { name: ch.name })}:{" "}
                         </span>
-                        <strong>
-                          {overview.last_checked_at ? overview.discovered_model_count : "—"}
-                        </strong>
+                        <strong>{enabledModelCount}</strong>
                         <span className="muted">/</span>
                         <strong>{overview.model_count}</strong>
                       </Button>

@@ -193,8 +193,10 @@ func TestListOverviewsCountsAdoptedModelsNotRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	counts := map[int64]int{}
+	enabledCounts := map[int64]int{}
 	for _, overview := range rows {
 		counts[overview.Channel.ID] = overview.ModelCount
+		enabledCounts[overview.Channel.ID] = overview.EnabledModelCount
 	}
 
 	if got := counts[channelID]; got != 5 {
@@ -202,6 +204,12 @@ func TestListOverviewsCountsAdoptedModelsNotRoutes(t *testing.T) {
 	}
 	if got := counts[otherChannelID]; got != 1 {
 		t.Errorf("other channel model_count = %d, want 1", got)
+	}
+	if got := enabledCounts[channelID]; got != 4 {
+		t.Errorf("enabled_model_count = %d, want 4", got)
+	}
+	if got := enabledCounts[otherChannelID]; got != 1 {
+		t.Errorf("other channel enabled_model_count = %d, want 1", got)
 	}
 }
 

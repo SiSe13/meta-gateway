@@ -125,6 +125,8 @@ export interface ChannelOverview {
   model_count: number;
   /** Models the last sync discovered upstream (candidate list; model_count is the adopted subset). */
   discovered_model_count: number;
+  /** 当前启用的已接入模型去重数；与模型管理抽屉的“已启用”统计一致。 */
+  enabled_model_count?: number;
   last_checked_at?: string;
   last_latency_ms: number;
   discovery_source?: string;

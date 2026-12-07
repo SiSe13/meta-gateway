@@ -1741,8 +1741,9 @@ describe("Channels key-pool deep-link", () => {
       has_api_key: true,
       site_usable: true,
       credential_usable: true,
-      model_count: 0,
-      discovered_model_count: 0,
+      model_count: 23,
+      discovered_model_count: 23,
+      enabled_model_count: 12,
       cooling_member_count: 0,
       failure_count: 0,
       checkin_supported: false,
@@ -1853,6 +1854,20 @@ describe("Channels key-pool deep-link", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.queryByText("WorkBuddy: fetched 2 models.")).not.toBeInTheDocument();
+  });
+
+  it("shows enabled models instead of the adopted count in the site row", async () => {
+    stubTwoSites();
+    renderChannelsAt("/");
+    const row = (await screen.findByText("WorkBuddy")).closest("tr");
+    expect(row).not.toBeNull();
+    expect(
+      within(row as HTMLElement).getByRole("button", { name: /Manage models for WorkBuddy/ }),
+    ).toHaveTextContent("12/23");
+    expect(screen.getByText("Enabled / total models")).toHaveAttribute(
+      "title",
+      "The left number is currently enabled; the right is the channel model total. Click to manage models.",
+    );
   });
 
   it("refreshes only the clicked balance, including zero, and keeps it after a failed retry", async () => {

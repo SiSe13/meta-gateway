@@ -406,17 +406,20 @@ type ChannelOverview struct {
 	// DiscoveredModelCount is how many models the last sync found on the
 	// upstream (available rows in discovered_models) — the full candidate
 	// list, of which ModelCount (adopted into routing) is the subset.
-	DiscoveredModelCount int        `json:"discovered_model_count"`
-	LastCheckedAt        *time.Time `json:"last_checked_at,omitempty"`
-	LastLatencyMs        int        `json:"last_latency_ms"`
-	DiscoverySource      string     `json:"discovery_source,omitempty"`
-	RouteCount           int        `json:"route_count"`
-	EnabledMemberCount   int        `json:"enabled_member_count"`
-	CoolingMemberCount   int        `json:"cooling_member_count"`
-	FailureCount         int        `json:"failure_count"`
-	LastError            string     `json:"last_error,omitempty"`
-	LastProbeAt          *time.Time `json:"last_probe_at,omitempty"`
-	LastProbeOK          bool       `json:"last_probe_ok"`
+	DiscoveredModelCount int `json:"discovered_model_count"`
+	// EnabledModelCount 是当前启用的已接入模型去重数；即使多个别名共用
+	// 一个路由，也要与模型管理抽屉的“已启用”统计保持一致。
+	EnabledModelCount  int        `json:"enabled_model_count"`
+	LastCheckedAt      *time.Time `json:"last_checked_at,omitempty"`
+	LastLatencyMs      int        `json:"last_latency_ms"`
+	DiscoverySource    string     `json:"discovery_source,omitempty"`
+	RouteCount         int        `json:"route_count"`
+	EnabledMemberCount int        `json:"enabled_member_count"`
+	CoolingMemberCount int        `json:"cooling_member_count"`
+	FailureCount       int        `json:"failure_count"`
+	LastError          string     `json:"last_error,omitempty"`
+	LastProbeAt        *time.Time `json:"last_probe_at,omitempty"`
+	LastProbeOK        bool       `json:"last_probe_ok"`
 	// LastProbeError stores a redacted failure category or a non-error verdict
 	// such as probe_slow when the health sweep grades latency.
 	LastProbeError string `json:"last_probe_error,omitempty"`
