@@ -142,6 +142,8 @@ describe("dashboard time range", () => {
     });
     expect(recentRequest).toHaveAttribute("href", "/models?model=gpt-image-2");
     expect(screen.queryByText("#54")).not.toBeInTheDocument();
+    expect(screen.getByText("0.900 s")).toBeInTheDocument();
+    expect(screen.queryByText("900ms")).not.toBeInTheDocument();
   });
 
   it("re-anchors every windowed query when a preset is picked", async () => {

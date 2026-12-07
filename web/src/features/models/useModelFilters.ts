@@ -135,7 +135,6 @@ export function useModelFilters({
     showModelFilters,
     setShowModelFilters,
     activeFilterCount: countActiveModelFilters({
-      group: groupFilter,
       channel: channelFilter,
       status: statusFilter,
     }),

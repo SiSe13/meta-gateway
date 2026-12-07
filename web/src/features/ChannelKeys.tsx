@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, Eye, HeartPulse, RefreshCw, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Eye, HeartPulse, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
@@ -10,14 +10,24 @@ import {
 import { api } from "../api/client";
 import type { Channel, ChannelKeyTestResult, Credential } from "../api/types";
 import { ModelPicker } from "../components/ModelPicker";
+import { ResultStrip } from "../components/ResultStrip";
 import { SecretRevealDialog } from "../components/SecretRevealDialog";
-import { Button, CheckboxControl, ConfirmDialog, Dialog, Field, InfoTip } from "../components/ui";
+import {
+  Button,
+  CheckboxControl,
+  ConfirmDialog,
+  Dialog,
+  ErrorState,
+  Field,
+  InfoTip,
+} from "../components/ui";
 import { useAdminMutation } from "../hooks/useAdminMutation";
 import { useI18n } from "../i18n";
 import { formatGroupName } from "../lib/format";
 import { apiKeyLooksWrong, keyHintFor, splitApiKeys } from "../lib/apiKeyPaste";
 import { useSession } from "../session";
-import { parseCredentialMeta } from "./credentialMeta";
+import { formatErrorMessage } from "../formatError";
+import { parseCredentialMeta, withCredentialMetaValue } from "./credentialMeta";
 
 /**
  * Pool tiers this drawer exposes, mirroring domain.CredentialPriority*.
@@ -63,6 +73,8 @@ export function ChannelKeysDialog({
   addApiKeyPending,
   syncKeysPending,
   syncModelsPending,
+  syncModelsError,
+  syncModelsModelCount,
   onToggleKey,
   onUpdateKeyModels,
   onUpdateKeyPriority,
@@ -79,6 +91,8 @@ export function ChannelKeysDialog({
   addApiKeyPending?: boolean;
   syncKeysPending?: boolean;
   syncModelsPending?: boolean;
+  syncModelsError?: unknown;
+  syncModelsModelCount?: number;
   onToggleKey: (id: number, enabled: boolean) => void;
   onUpdateKeyModels: (id: number, modelsCsv: string) => void;
   onUpdateKeyPriority: (id: number, priority: number) => void;
@@ -108,6 +122,8 @@ export function ChannelKeysDialog({
   // Reveal: decrypt and show the plaintext secret of one credential.
   const [revealing, setRevealing] = useState<Credential | null>(null);
   const [revealedSecret, setRevealedSecret] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<Credential | null>(null);
+  const [keyNameDraft, setKeyNameDraft] = useState("");
   const [confirmingDelete, setConfirmingDelete] = useState<{
     id: number;
     label: string;
@@ -116,6 +132,20 @@ export function ChannelKeysDialog({
     mutationFn: (v: { siteId: number; id: number }) => service.revealCredential(v.siteId, v.id),
     toastOnError: false,
     onSuccess: (result) => setRevealedSecret(result.secret),
+  });
+  const renameKey = useAdminMutation({
+    mutationFn: (input: { credential: Credential; name: string }) =>
+      service.updateCredential(input.credential.id, {
+        kind: input.credential.kind,
+        meta_json: withCredentialMetaValue(
+          input.credential.meta_json,
+          "name",
+          input.name || undefined,
+        ),
+      }),
+    invalidateKeys: [["credentials"]],
+    toastOnError: false,
+    onSuccess: () => setRenaming(null),
   });
 
   // —— 批量操作：勾选、测活、删除 ——
@@ -206,6 +236,10 @@ export function ChannelKeysDialog({
   });
 
   const canSyncModels = apiKeys.some((key) => key.status === "enabled" && key.has_secret);
+  const originalKeyName = renaming
+    ? (parseCredentialMeta(renaming.meta_json).name?.trim() ?? "")
+    : "";
+  const renameDirty = renaming !== null && keyNameDraft.trim() !== originalKeyName;
 
   const toggleModelPicker = (id: number) => {
     setExpandedModelIds((previous) => {
@@ -231,6 +265,15 @@ export function ChannelKeysDialog({
     setApiKeyName("");
   };
 
+  /** 保存控制台显示名称，并保留该凭证元数据中的其它字段。 */
+  const submitRename = () => {
+    if (!renaming || renameKey.isPending || !renameDirty) return;
+    renameKey.mutate({
+      credential: renaming,
+      name: keyNameDraft.trim(),
+    });
+  };
+
   return (
     <Dialog
       className="channel-keys-dialog"
@@ -241,18 +284,16 @@ export function ChannelKeysDialog({
         <div className="credential-key-panel-head">
           <p>{t("channels.apiKeysHint")}</p>
           <div className="credential-key-sync-actions">
-            <Button
-              variant="secondary"
-              disabled={
-                pending || !accountSyncSupported || Boolean(syncKeysPending || syncModelsPending)
-              }
-              title={t(
-                accountSyncSupported ? "channels.keyImportHint" : "channels.keyImportUnsupported",
-              )}
-              onClick={onSyncKeys}
-            >
-              {syncKeysPending ? t("common.loading") : t("channels.syncKeys")}
-            </Button>
+            {accountSyncSupported ? (
+              <Button
+                variant="secondary"
+                disabled={pending || Boolean(syncKeysPending || syncModelsPending)}
+                title={t("channels.keyImportHint")}
+                onClick={onSyncKeys}
+              >
+                {syncKeysPending ? t("common.loading") : t("channels.syncKeys")}
+              </Button>
+            ) : null}
             <Button
               variant="secondary"
               className="credential-key-sync-button"
@@ -270,6 +311,15 @@ export function ChannelKeysDialog({
             </Button>
           </div>
         </div>
+        {syncModelsError ? (
+          <ErrorState error={syncModelsError} />
+        ) : syncModelsModelCount !== undefined ? (
+          <ResultStrip tone={syncModelsModelCount === 0 ? "error" : "success"}>
+            {syncModelsModelCount === 0
+              ? t("channels.keyModelsEmptyResult")
+              : t("channels.keyModelsSyncResult", { n: syncModelsModelCount })}
+          </ResultStrip>
+        ) : null}
 
         {apiKeys.length > 0 ? (
           <div className="credential-key-bulk">
@@ -427,6 +477,37 @@ export function ChannelKeysDialog({
                         </HeroSwitch.Content>
                       </HeroSwitch>
                       <span className="credential-key-action-group">
+                        <HeroButton
+                          type="button"
+                          variant="ghost"
+                          isIconOnly
+                          className={[
+                            "icon-button credential-key-action credential-key-action-rename",
+                            renaming?.id === item.id ? "is-active" : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" ")}
+                          aria-label={t("channels.apiKeyRename")}
+                          aria-expanded={renaming?.id === item.id}
+                          aria-controls={
+                            renaming?.id === item.id
+                              ? `credential-key-rename-${item.id}`
+                              : undefined
+                          }
+                          {...{ title: t("channels.apiKeyRename") }}
+                          isDisabled={pending || renameKey.isPending}
+                          onPress={() => {
+                            if (renaming?.id === item.id) {
+                              setRenaming(null);
+                              return;
+                            }
+                            renameKey.reset();
+                            setRenaming(item);
+                            setKeyNameDraft(meta.name ?? "");
+                          }}
+                        >
+                          <Pencil size={14} />
+                        </HeroButton>
                         {item.has_secret ? (
                           <HeroButton
                             type="button"
@@ -466,6 +547,49 @@ export function ChannelKeysDialog({
                       </span>
                     </div>
                   </div>
+                  {renaming?.id === item.id ? (
+                    <form
+                      id={`credential-key-rename-${item.id}`}
+                      className="credential-key-rename"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        submitRename();
+                      }}
+                    >
+                      <Field
+                        label={t("channels.apiKeyNameLabel")}
+                        hint={t("channels.apiKeyRenameHint")}
+                        error={
+                          renameKey.isError ? formatErrorMessage(renameKey.error, t) : undefined
+                        }
+                      >
+                        <HeroInput
+                          autoFocus
+                          aria-label={t("channels.apiKeyNameLabel")}
+                          value={keyNameDraft}
+                          placeholder={t("channels.apiKeyNamePlaceholder")}
+                          disabled={renameKey.isPending}
+                          onChange={(event) => {
+                            setKeyNameDraft(event.target.value);
+                            if (renameKey.isError) renameKey.reset();
+                          }}
+                        />
+                      </Field>
+                      <div className="form-actions">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={renameKey.isPending}
+                          onClick={() => setRenaming(null)}
+                        >
+                          {t("common.cancel")}
+                        </Button>
+                        <Button type="submit" loading={renameKey.isPending} disabled={!renameDirty}>
+                          {t("common.save")}
+                        </Button>
+                      </div>
+                    </form>
+                  ) : null}
                   {testingIds.has(item.id) ? (
                     <p className="credential-key-test is-pending">{t("channels.keyTesting")}</p>
                   ) : testResults[item.id] ? (

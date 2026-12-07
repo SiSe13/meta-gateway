@@ -176,6 +176,24 @@ export function RouteDirectory(props: RouteDirectoryProps) {
           setSearchParams(next, { replace: true });
         }}
       >
+        <SearchableSelect
+          className="models-group-filter"
+          aria-label={t("modelsPage.groupFilter")}
+          placeholder={t("modelsPage.allGroups")}
+          options={[
+            { value: "", label: t("modelsPage.allGroups") },
+            ...modelGroups.map((group) => ({ value: group, label: formatGroupName(group, t) })),
+          ]}
+          value={groupFilter}
+          onChange={(nextGroup) => {
+            setGroupFilter(nextGroup);
+            const next = new URLSearchParams(params);
+            if (nextGroup) next.set("group", nextGroup);
+            else next.delete("group");
+            next.delete("route");
+            setSearchParams(next, { replace: true });
+          }}
+        />
         <Button
           variant="quiet"
           icon={<Filter size={14} />}
@@ -190,23 +208,6 @@ export function RouteDirectory(props: RouteDirectoryProps) {
             : t("modelsPage.filters")}
         </Button>
         <div className="models-filter-options" hidden={!showModelFilters}>
-          <SearchableSelect
-            aria-label={t("modelsPage.groupFilter")}
-            placeholder={t("modelsPage.allGroups")}
-            options={[
-              { value: "", label: t("modelsPage.allGroups") },
-              ...modelGroups.map((group) => ({ value: group, label: formatGroupName(group, t) })),
-            ]}
-            value={groupFilter}
-            onChange={(nextGroup) => {
-              setGroupFilter(nextGroup);
-              const next = new URLSearchParams(params);
-              if (nextGroup) next.set("group", nextGroup);
-              else next.delete("group");
-              next.delete("route");
-              setSearchParams(next, { replace: true });
-            }}
-          />
           <SearchableSelect
             aria-label={t("ops.filterChannel")}
             placeholder={t("ops.allChannels")}

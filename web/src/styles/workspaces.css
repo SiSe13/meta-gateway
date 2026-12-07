@@ -654,6 +654,7 @@
 .theme-metapi .models-split > .model-directory { background: var(--surface); height: calc(100dvh - 250px); max-height: calc(100dvh - 250px); min-height: 0; position: sticky; top: 86px; }
 .theme-metapi .model-directory .models-simple-toolbar { display: flex; flex-wrap: wrap; padding: 12px; gap: 5px; }
 .theme-metapi .model-directory .models-simple-toolbar .models-search { flex: 1 1 160px; width: auto; min-width: 0; }
+.theme-metapi .model-directory .models-simple-toolbar .models-group-filter { flex: 0 1 168px; min-width: 132px; }
 .theme-metapi .model-directory .models-search:focus-within { border-color: var(--primary); background: var(--surface-raised); box-shadow: 0 0 0 3px var(--primary-soft); }
 .models-filter-options { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; width: 100%; padding-top: 8px; }
 .models-filter-options[hidden] { display: none; }
@@ -671,12 +672,13 @@
     flex-wrap: wrap;
   }
 }
-.theme-metapi .model-directory .models-filter-options .searchable-select { min-width: 0; }
-.theme-metapi .model-directory .models-filter-options .searchable-select-trigger { min-height: 36px; padding: 8px 10px; font-size: 11px; }
+.theme-metapi .model-directory .models-filter-options .searchable-select,
+.theme-metapi .model-directory .models-group-filter { min-width: 0; }
+.theme-metapi .model-directory .models-filter-options .searchable-select-trigger,
+.theme-metapi .model-directory .models-group-filter .searchable-select-trigger { min-height: 36px; padding: 8px 10px; font-size: 11px; }
 .theme-metapi .model-directory .models-filter-trigger { min-height: 36px; padding: 7px 10px; gap: 7px; border: 1px solid transparent; border-radius: 9px; color: var(--ink-soft); font-size: 12px; }
 .theme-metapi .model-directory .models-filter-trigger:hover,
 .theme-metapi .model-directory .models-filter-trigger.is-active { border-color: var(--primary-hairline); background: var(--primary-soft); color: var(--primary-ink); }
-.models-filter-options > .searchable-select:nth-child(3) { grid-column: 1/-1; }
 .theme-metapi .model-directory-table { display: block; min-width: 0 !important; }
 .theme-metapi .model-directory-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .theme-metapi .model-directory-table tbody { display: grid; gap: 5px; padding: 9px; }

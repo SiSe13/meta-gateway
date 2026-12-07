@@ -3476,6 +3476,14 @@ td.actions {
   color: var(--info);
   background: color-mix(in srgb, var(--info-soft) 54%, transparent);
 }
+.credential-key-action-rename {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary-soft) 54%, transparent);
+}
+.credential-key-action-rename.is-active {
+  border: 1px solid var(--primary-hairline);
+  background: var(--primary-soft);
+}
 .credential-key-action-delete {
   color: var(--danger);
   background: color-mix(in srgb, var(--danger-soft) 44%, transparent);
@@ -3488,6 +3496,16 @@ td.actions {
 .credential-key-action-delete:hover:not(:disabled) {
   color: var(--danger);
   background: var(--danger-soft);
+}
+.credential-key-rename {
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--primary-hairline);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--primary-soft) 24%, var(--surface));
+}
+.credential-key-rename .form-actions {
+  margin-top: 10px;
 }
 
 .credential-key-add-row {

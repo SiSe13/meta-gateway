@@ -1,28 +1,14 @@
 /**
- * How many model-page filters are narrowing the list right now.
+ * 统计筛选面板中正在收窄列表的条件数量。
  *
- * `status` counts like any other filter — "all" is only the baseline the list
- * starts from, so picking anything else is a real narrowing. Search is
- * deliberately excluded: that box is always on screen with its text visible,
- * so it can never be the hidden state this exists to expose.
- *
- * This is also the filter panel's default-open rule (open ⟺ count > 0). The
- * three selects remember themselves in sessionStorage across navigation while
- * living behind a disclosure, so a restored filter used to shorten the list
- * with nothing on screen saying so — the model just looked missing. Tying the
- * panel to this same number keeps the two from disagreeing, and closes the
- * panel again once the filters are cleared.
+ * 模型家族和搜索框始终显示在工具栏中，不需要通过隐藏面板的计数提醒；
+ * 只有渠道和状态收在筛选面板里，因此只统计这两个条件。
  */
 export type ModelFilterState = {
-  group: string;
   channel: number;
   status: string;
 };
 
 export function countActiveModelFilters(filters: ModelFilterState) {
-  return (
-    (filters.group !== "" ? 1 : 0) +
-    (filters.channel !== 0 ? 1 : 0) +
-    (filters.status !== "all" ? 1 : 0)
-  );
+  return (filters.channel !== 0 ? 1 : 0) + (filters.status !== "all" ? 1 : 0);
 }

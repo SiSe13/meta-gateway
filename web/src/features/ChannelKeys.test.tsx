@@ -82,6 +82,8 @@ function stubEndpoints(keys: unknown[]) {
 function renderDrawer(
   keys: unknown[] = [GEMINI_KEY],
   onAddApiKey: (secret: string, name?: string) => void = () => {},
+  syncModelsError?: unknown,
+  syncModelsModelCount?: number,
 ) {
   const puts = stubEndpoints(keys);
   const priorityWrites: { id: number; priority: number }[] = [];
@@ -107,6 +109,8 @@ function renderDrawer(
               onAddApiKey={onAddApiKey}
               onSyncKeys={() => {}}
               onSyncModels={() => {}}
+              syncModelsError={syncModelsError}
+              syncModelsModelCount={syncModelsModelCount}
               onClose={() => {}}
             />
           </SessionProvider>
@@ -154,7 +158,60 @@ describe("ChannelKeysDialog model allowlist", () => {
     expect(screen.queryByText(/default/)).not.toBeInTheDocument();
   });
 
-  it("disables account key import for platforms without token-list APIs", async () => {
+  it("renames one key without dropping the rest of its metadata", async () => {
+    const { puts } = renderDrawer([
+      {
+        ...GEMINI_KEY,
+        meta_json: JSON.stringify({
+          name: "upstream-key",
+          group: "default",
+          upstream_token_id: 42,
+        }),
+      },
+    ]);
+
+    fireEvent.click(await screen.findByRole("button", { name: "修改密钥名称" }));
+    const input = await screen.findByRole("textbox", { name: "密钥名称" });
+    fireEvent.change(input, { target: { value: "  主力 Key  " } });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]!.path).toContain("/admin/credentials/143");
+    const body = puts[0]!.body as { kind: string; meta_json: string };
+    expect(body.kind).toBe("api_key");
+    expect(JSON.parse(body.meta_json)).toEqual({
+      name: "主力 Key",
+      group: "default",
+      upstream_token_id: 42,
+    });
+  });
+
+  it("clears one key name without dropping the rest of its metadata", async () => {
+    const { puts } = renderDrawer([
+      {
+        ...GEMINI_KEY,
+        meta_json: JSON.stringify({
+          name: "upstream-key",
+          group: "default",
+          upstream_token_id: 42,
+        }),
+      },
+    ]);
+
+    fireEvent.click(await screen.findByRole("button", { name: "修改密钥名称" }));
+    const input = await screen.findByRole("textbox", { name: "密钥名称" });
+    fireEvent.change(input, { target: { value: "   " } });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() => expect(puts).toHaveLength(1));
+    const body = puts[0]!.body as { meta_json: string };
+    expect(JSON.parse(body.meta_json)).toEqual({
+      group: "default",
+      upstream_token_id: 42,
+    });
+  });
+
+  it("hides account key import for platforms without token-list APIs", async () => {
     render(
       <QueryClientProvider
         client={
@@ -186,7 +243,22 @@ describe("ChannelKeysDialog model allowlist", () => {
       </QueryClientProvider>,
     );
 
-    expect(screen.getByRole("button", { name: "同步 API Key" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "同步 API Key" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "同步模型" })).toBeInTheDocument();
+  });
+
+  it("shows the model sync failure inside the key drawer", async () => {
+    renderDrawer([GEMINI_KEY], () => {}, "credential_unavailable");
+
+    expect(await screen.findByText(/没有可用的 API Key/)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("没有可用的 API Key");
+  });
+
+  it("explains a successful sync that returned no models", async () => {
+    renderDrawer([GEMINI_KEY], () => {}, undefined, 0);
+
+    expect(await screen.findByText(/上游返回 0 个模型/)).toBeInTheDocument();
+    expect(screen.getByText(/渠道原有模型与路由会保留/)).toBeInTheDocument();
   });
 
   it("offers the key's own synced models, not the channel-wide union", async () => {
@@ -380,7 +452,7 @@ describe("ChannelKeysDialog batch keys", () => {
     expect(await screen.findByText("已选 1 个")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "删除选中（1）" }));
-    expect(await screen.findByText("将永久删除 1 个 API 密钥，且无法恢复。")).toBeTruthy();
+    expect(await screen.findByText(/将永久删除 1 个 API 密钥，且无法恢复/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "删除" }));
 
     await waitFor(() => expect(deletes).toHaveLength(1));

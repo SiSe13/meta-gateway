@@ -77,6 +77,15 @@ func (s *Service) PreviewModels(ctx context.Context, baseURL, typeHint, secret s
 		}
 		return nil, &Error{Kind: ErrorUpstream, Category: categoryForListError(listErr, "api_key")}
 	}
+	if len(listed) == 0 {
+		catalog, catalogErr := listNewAPIPublicCatalog(ctx, adapter, baseURL, typeHint, "", listed)
+		if catalogErr != nil && (errors.Is(catalogErr, context.Canceled) || errors.Is(catalogErr, context.DeadlineExceeded)) {
+			return nil, catalogErr
+		}
+		if catalogErr == nil {
+			listed = catalog
+		}
+	}
 	seen := make(map[string]struct{}, len(listed))
 	models := make([]string, 0, len(listed))
 	for _, model := range listed {

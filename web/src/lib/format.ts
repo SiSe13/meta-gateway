@@ -128,3 +128,8 @@ export function formatLatency(ms: number): string {
   const seconds = Math.round((ms % 60_000) / 1000);
   return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`;
 }
+
+/** 将毫秒延迟换算为秒文本，并保留毫秒级精度。 */
+export function formatSeconds(milliseconds: number): string {
+  return (milliseconds / 1000).toFixed(3);
+}

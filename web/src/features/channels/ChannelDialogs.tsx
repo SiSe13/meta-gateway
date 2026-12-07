@@ -32,6 +32,8 @@ type Text = (key: string, vars?: Record<string, string | number>) => string;
 type Mutation = {
   isPending: boolean;
   error: unknown;
+  data: unknown;
+  variables: unknown;
   pendingId?: number | string | null;
   reset: () => void;
   /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
@@ -333,6 +335,14 @@ function ChannelAuxDialogs({
           addApiKeyPending={mutations.addApiKeyCredential.isPending}
           syncKeysPending={mutations.syncKeys.isPending}
           syncModelsPending={mutations.refresh.isPending}
+          syncModelsError={
+            mutations.refresh.variables === keysChannel.id ? mutations.refresh.error : undefined
+          }
+          syncModelsModelCount={
+            mutations.refresh.variables === keysChannel.id
+              ? refreshedModelCount(mutations.refresh.data)
+              : undefined
+          }
           onToggleKey={(id, enabled) =>
             mutations.setCredentialStatus.mutate({
               id,
@@ -381,4 +391,11 @@ function ChannelAuxDialogs({
       ) : null}
     </>
   );
+}
+
+/** 从发现刷新结果中读取模型数量；其他异步结果不进入 Key 弹框。 */
+function refreshedModelCount(data: unknown): number | undefined {
+  if (!data || typeof data !== "object" || !("models" in data)) return undefined;
+  const models = data.models;
+  return Array.isArray(models) ? models.length : undefined;
 }

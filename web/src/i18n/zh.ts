@@ -512,6 +512,7 @@ export const zh: Dict = {
   "common.unnamedAccount": "未命名账户",
   "common.unnamedPlugin": "未命名插件",
   "common.ms": "{n} 毫秒",
+  "common.seconds": "{n} 秒",
   "common.moreActions": "更多操作",
   "actions.view": "查看与调试",
   "actions.manage": "配置管理",
@@ -790,6 +791,8 @@ export const zh: Dict = {
   "status.expired": "已过期",
   "status.revoked": "已撤销",
   "status.disabled": "已禁用",
+  "status.member_disabled": "成员已停用",
+  "status.channel_disabled": "渠道已停用",
   "status.auto_disabled": "已自动禁用",
   "status.ready": "就绪",
   "status.unavailable": "不可用",
@@ -803,6 +806,14 @@ export const zh: Dict = {
   "status.manual": "手动",
   "status.manual_override": "手动保护",
   "status.cooling_down": "冷却中",
+  "status.auto": "自动",
+  "status.single": "单通道",
+  "status.latency": "延迟优先",
+  "status.weighted": "权重优先",
+  "status.adaptive": "自适应",
+  "status.already_attempted": "已尝试",
+  "status.invalid_weight": "权重无效",
+  "status.single_mode_other_member": "单通道模式已固定其他成员",
   "status.circuit_open": "模型断路器",
   "status.degraded": "降级",
   "status.token_invalid": "API Key 失效",
@@ -1377,6 +1388,9 @@ export const zh: Dict = {
   "channels.keyModelsNoSnapshot":
     "暂无该 Key 的模型记录。点「同步模型」用各自的 Key 拉取；仅同步已启用且有密钥的 Key。",
   "channels.keyModelsUnknown": "暂无模型记录",
+  "channels.keyModelsEmptyResult":
+    "上游返回 0 个模型。请检查 Key 分组、模型权限和站点目录；渠道原有模型与路由会保留，补上可用 Key 后可重新同步。",
+  "channels.keyModelsSyncResult": "已同步 {n} 个模型。",
   "channels.keyImportHint": "从上游账户导入 API Key",
   "channels.keyImportUnsupported":
     "该站点没有兼容的账户密钥列表接口；可以手动添加已创建的 API Key。",
@@ -1390,7 +1404,12 @@ export const zh: Dict = {
   "channels.apiKeyModelCount": "同步模型 {count} 个",
 
   "channels.apiKeyDelete": "删除密钥",
-  "channels.apiKeyDeleteConfirm": "删除 {name}？此操作不可撤销。",
+  "channels.apiKeyDeleteConfirm":
+    "删除 {name}？此操作不可撤销。该 Key 的专属模型记录会删除；渠道已有模型与路由会保留。若渠道没有其他可用 Key，补 Key 前将无法转发成功。",
+  "channels.apiKeyRename": "修改密钥名称",
+  "channels.apiKeyNameLabel": "密钥名称",
+  "channels.apiKeyRenameHint":
+    "只修改控制台中的显示名称，不会改变上游密钥；留空后恢复为未命名密钥。",
   "channels.apiKeyReveal": "查看密钥明文",
   "channels.apiKeyRevealTitle": "API Key 密钥正文",
   "channels.apiKeyRevealWarning":
@@ -3836,7 +3855,8 @@ export const zh: Dict = {
   "channels.keySelectFailed": "选中 {n} 个失效的",
   "channels.keyDeleteSelected": "删除选中（{n}）",
   "channels.keyDeleteSelectedTitle": "删除选中的 API 密钥",
-  "channels.keyDeleteSelectedConfirm": "将永久删除 {n} 个 API 密钥，且无法恢复。",
+  "channels.keyDeleteSelectedConfirm":
+    "将永久删除 {n} 个 API 密钥，且无法恢复。对应 Key 的专属模型记录会删除；渠道已有模型与路由会保留。",
   "channels.keyDeleteDone": "已删除 {deleted} 个",
   "channels.keyDeletePartial": "已删除 {deleted} 个，{failed} 个失败",
   "availability.scope": "分组 {group}",

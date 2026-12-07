@@ -15,6 +15,7 @@ import (
 	"github.com/lan/meta-gateway/internal/adapters"
 	"github.com/lan/meta-gateway/internal/crypto"
 	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/meta-gateway/internal/outbound"
 	"github.com/lan/meta-gateway/internal/store"
 	"github.com/lan/meta-gateway/internal/webhook"
 )
@@ -177,8 +178,25 @@ func (s *Service) Probe(ctx context.Context, channelID int64) (*ProbeResult, err
 	if baseURL == "" {
 		baseURL = site.BaseURL
 	}
+	// 渠道级代理同样约束模型发现；否则转发走代理、同步却直连，会让同一 Key
+	// 在别处可用而这里得到超时或空清单。
+	ctx = outbound.WithChannelProxy(ctx, channel.ProxyURL)
 	started := s.now()
 	models, perKey, lastErr, lastCredential, fatal := s.probeModels(ctx, adapter, baseURL, credentials)
+	if fatal == nil && len(models) == 0 && lastErr == nil {
+		catalog, catalogErr := listNewAPIPublicCatalog(ctx, adapter, baseURL, channel.TypeHint, site.Platform, models)
+		if catalogErr != nil && (errors.Is(catalogErr, context.Canceled) || errors.Is(catalogErr, context.DeadlineExceeded)) {
+			return nil, catalogErr
+		}
+		if len(catalog) > 0 {
+			models = catalog
+			// 公开目录无法按令牌分组细分；令牌接口已经确认可用但返回空时，
+			// 把这些模型记到本轮所有可用 Key 下，页面和路由才不会把 Key 显示成空。
+			for _, credential := range credentials {
+				perKey[credential.ID] = append([]string(nil), catalog...)
+			}
+		}
+	}
 	if fatal != nil {
 		if errors.Is(fatal, context.Canceled) || errors.Is(fatal, context.DeadlineExceeded) {
 			return nil, fatal
@@ -360,6 +378,32 @@ func (s *Service) resolveAPIKeyPool(channel *domain.Channel, siteID int64) ([]do
 		appendIfUsable(&siteKeys[index])
 	}
 	return pool, nil
+}
+
+func listNewAPIPublicCatalog(
+	ctx context.Context,
+	adapter adapters.ModelAdapter,
+	baseURL, typeHint, platform string,
+	models []string,
+) ([]string, error) {
+	if len(models) > 0 {
+		return models, nil
+	}
+	isNewAPIFamily := false
+	for _, value := range []string{typeHint, platform} {
+		if adapters.SiteProfileFor(value, "").Family == adapters.FamilyNewAPI {
+			isNewAPIFamily = true
+			break
+		}
+	}
+	if !isNewAPIFamily {
+		return models, nil
+	}
+	catalogAdapter, ok := adapter.(adapters.ModelCatalogAdapter)
+	if !ok {
+		return models, nil
+	}
+	return catalogAdapter.ListCatalogModels(ctx, baseURL)
 }
 
 func (s *Service) Refresh(ctx context.Context, channelID int64) (*RefreshResult, error) {

@@ -33,7 +33,7 @@ import {
   type LogsSource,
 } from "./logs/LogsSource";
 import { memberLogsSource } from "../member/MemberLogsSource";
-import { formatCost, formatUnitPrice } from "../lib/format";
+import { formatCost, formatSeconds, formatUnitPrice } from "../lib/format";
 import { positiveId } from "../lib/positiveId";
 import { downloadText, timestampedName, toCSV } from "../lib/csv";
 import { LiveTracePanel } from "./LiveTracePanel";
@@ -79,7 +79,8 @@ function histogramSample(bounded: boolean): number {
 function DecisionSnapshotView({ requestId, attempt }: { requestId: string; attempt: number }) {
   const { client } = useSession();
   const service = api(client!);
-  const { t } = useI18n();
+  // 路由原因以原始码存储；这里按状态字典翻译，未知码保留原文。
+  const { t, status } = useI18n();
   const snap = useQuery({
     queryKey: ["decision-snapshot", requestId, attempt],
     queryFn: ({ signal }) => service.decisionSnapshot(requestId, attempt, signal),
@@ -112,14 +113,17 @@ function DecisionSnapshotView({ requestId, attempt }: { requestId: string; attem
           // panel failed to load".
           <span className="muted">{t("logsPage.decisionUnavailable")}</span>
         )}
-        {payload.routing_mode ? <code>{payload.routing_mode}</code> : null}
+        {payload.routing_mode ? <code>{status(payload.routing_mode)}</code> : null}
         {payload.sticky_hit ? (
           <span className="log-decision-sticky">{t("logsPage.decisionStickyHit")}</span>
         ) : null}
         {payload.sticky_reason ? (
           <span className="log-decision-sticky">
             {t("logsPage.decisionStickyMiss", {
-              reason: payload.sticky_reason,
+              reason: payload.sticky_reason
+                .split(",")
+                .map((reason) => status(reason))
+                .join(", "),
             })}
           </span>
         ) : null}
@@ -145,7 +149,8 @@ function DecisionSnapshotView({ requestId, attempt }: { requestId: string; attem
                 <span className="log-decision-tag is-ok">{t("status.enabled")}</span>
               ) : (
                 <span className={`log-decision-tag is-skip${cooling ? " is-cooling" : ""}`}>
-                  {(candidate.reasons ?? []).join(", ") || t("logsPage.decisionSkipped")}
+                  {(candidate.reasons ?? []).map((reason) => status(reason)).join(", ") ||
+                    t("logsPage.decisionSkipped")}
                 </span>
               )}
             </li>
@@ -154,11 +159,6 @@ function DecisionSnapshotView({ requestId, attempt }: { requestId: string; attem
       </ul>
     </div>
   );
-}
-
-/** 将毫秒延迟统一显示为秒，并保留毫秒级精度。 */
-function formatSeconds(milliseconds: number): string {
-  return (milliseconds / 1000).toFixed(3);
 }
 
 /** One hop of the chain; `to` turns the value into a link to its owner. */

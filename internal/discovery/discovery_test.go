@@ -4,8 +4,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,12 +15,17 @@ import (
 	"github.com/lan/meta-gateway/internal/crypto"
 	"github.com/lan/meta-gateway/internal/discovery"
 	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/meta-gateway/internal/outbound"
 	"github.com/lan/meta-gateway/internal/store"
 )
 
 func TestRefreshSuccessAndFailurePreservesState(t *testing.T) {
 	body := `{"data":[{"id":"model-b"},{"id":"model-a"}]}`
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/pricing" {
+			_, _ = io.WriteString(w, `{"data":[]}`)
+			return
+		}
 		if r.Header.Get("Authorization") != "Bearer service-secret" {
 			t.Fatal("missing bearer credential")
 		}
@@ -85,6 +92,165 @@ func TestProbeChecksConnectivityWithoutChangingDiscoveryState(t *testing.T) {
 	}
 	if len(models) != 0 || channel.ModelsCSV != "" {
 		t.Fatalf("probe mutated discovery: models=%+v channel=%+v", models, channel)
+	}
+}
+
+func TestRefreshUsesChannelProxyForModelDiscovery(t *testing.T) {
+	var proxyCalled atomic.Bool
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxyCalled.Store(true)
+		if r.URL.Host != "upstream.example" || r.URL.Path != "/v1/models" {
+			http.Error(w, "unexpected proxy target", http.StatusBadGateway)
+			return
+		}
+		_, _ = io.WriteString(w, `{"data":[{"id":"proxied-model"}]}`)
+	}))
+	defer proxy.Close()
+
+	policy, err := outbound.NewPolicy(outbound.Options{
+		AllowHosts: []string{"upstream.example"},
+		AllowCIDRs: []string{"127.0.0.0/8", "::1/128"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := outbound.NewClient(policy, outbound.ClientOptions{ResponseHeaderTimeout: 2 * time.Second})
+	globalProxy := outbound.NewGlobalProxy()
+	outbound.SetClientProxy(client, func(req *http.Request) (*url.URL, error) {
+		return globalProxy.ForRequest(req, policy)
+	})
+
+	db, err := store.OpenTest(filepath.Join(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	enc, _ := crypto.New("discovery-proxy-test")
+	secret, _ := enc.Encrypt([]byte("service-secret"))
+	siteID, _ := db.Site.Create(&domain.Site{
+		Name: "proxied", BaseURL: "http://upstream.example", Platform: "new-api", Status: domain.StatusEnabled,
+	})
+	credentialID, _ := db.Credential.Create(&domain.Credential{
+		SiteID: siteID, Kind: "api_key", SecretEnc: []byte(secret), Status: domain.StatusEnabled,
+	})
+	channelID, err := db.Channel.Create(&domain.Channel{
+		SiteID: &siteID, CredentialID: &credentialID, Name: "proxied", BaseURL: "http://upstream.example",
+		ProxyURL: proxy.URL, Status: domain.StatusEnabled, ModelSyncMode: domain.ModelSyncModeManual,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	service := discovery.New(db, enc, adapters.NewRegistry(client))
+	result, err := service.Refresh(t.Context(), channelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !proxyCalled.Load() || strings.Join(result.Models, ",") != "proxied-model" {
+		t.Fatalf("proxy_called=%v result=%+v", proxyCalled.Load(), result)
+	}
+}
+
+func TestRefreshFallsBackToNewAPIPublicCatalogWhenTokenListIsEmpty(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/models", "/models":
+			if r.Header.Get("Authorization") != "Bearer service-secret" {
+				http.Error(w, `{"error":{"message":"unauthorized"}}`, http.StatusUnauthorized)
+				return
+			}
+			_, _ = io.WriteString(w, `{"data":[]}`)
+		case "/api/pricing":
+			_, _ = io.WriteString(w, `{"data":[
+				{"model_name":"catalog-b"},
+				{"model_name":"catalog-a"}
+			]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer upstream.Close()
+	db, service, channelID := setupService(t, upstream.URL, "new-api")
+
+	result, err := service.Refresh(t.Context(), channelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(result.Models, ",") != "catalog-a,catalog-b" {
+		t.Fatalf("catalog fallback models = %v", result.Models)
+	}
+	channel, err := db.Channel.GetByID(channelID)
+	if err != nil || channel == nil || channel.ModelsCSV != "catalog-a,catalog-b" {
+		t.Fatalf("channel catalog was not persisted: channel=%+v err=%v", channel, err)
+	}
+	modelSets, err := db.Credential.ModelSetsBySite(*channel.SiteID)
+	if err != nil || len(modelSets) != 1 {
+		t.Fatalf("per-key catalog snapshot = %v err=%v", modelSets, err)
+	}
+}
+
+func TestRefreshUsesNewKeyAfterBoundKeyIsDeleted(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Header.Get("Authorization") {
+		case "Bearer service-secret", "Bearer old-key":
+			_, _ = io.WriteString(w, `{"data":[{"id":"old-model"}]}`)
+		case "Bearer new-key":
+			_, _ = io.WriteString(w, `{"data":[{"id":"new-model"}]}`)
+		default:
+			http.Error(w, `{"error":{"message":"unauthorized"}}`, http.StatusUnauthorized)
+		}
+	}))
+	defer upstream.Close()
+
+	db, service, channelID := setupService(t, upstream.URL, "new-api")
+	channel, err := db.Channel.GetByID(channelID)
+	if err != nil || channel == nil || channel.CredentialID == nil {
+		t.Fatalf("bound channel fixture: channel=%+v err=%v", channel, err)
+	}
+	oldKeyID := *channel.CredentialID
+	enc, _ := crypto.New("discovery-test-key")
+
+	// Prime the credential cache with the old key, then perform the operator flow:
+	// delete it and add a replacement on the same site.
+	if result, refreshErr := service.Refresh(t.Context(), channelID); refreshErr != nil {
+		t.Fatal(refreshErr)
+	} else if strings.Join(result.Models, ",") != "old-model" {
+		t.Fatalf("old key models = %v", result.Models)
+	}
+	if err := db.Credential.Delete(oldKeyID); err != nil {
+		t.Fatal(err)
+	}
+	channel, err = db.Channel.GetByID(channelID)
+	if err != nil || channel == nil || channel.CredentialID != nil {
+		t.Fatalf("deleted key should clear the channel binding: channel=%+v err=%v", channel, err)
+	}
+
+	newSecret, _ := enc.Encrypt([]byte("new-key"))
+	newKeyID, err := db.Credential.Create(&domain.Credential{
+		SiteID:    *channel.SiteID,
+		Kind:      "api_key",
+		SecretEnc: []byte(newSecret),
+		Status:    domain.StatusEnabled,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := service.Refresh(t.Context(), channelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(result.Models, ",") != "new-model" {
+		t.Fatalf("replacement key models = %v", result.Models)
+	}
+	modelSets, err := db.Credential.ModelSetsBySite(*channel.SiteID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := modelSets[newKeyID]; !ok {
+		t.Fatalf("replacement key was not used: %v", modelSets)
+	}
+	if _, stale := modelSets[oldKeyID]; stale {
+		t.Fatalf("deleted key remained in the discovery pool: %v", modelSets)
 	}
 }
 

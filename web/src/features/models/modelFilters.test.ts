@@ -1,26 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { countActiveModelFilters } from "./modelFilters";
 
-// The catalog opens on "all" status: the model list must not hide a parked or
-// freshly superseded route until the operator asks it to.
-const idle = { group: "", channel: 0, status: "all" };
+// 模型目录默认显示全部状态；只有筛选面板内的渠道和状态计入数量。
+const idle = { channel: 0, status: "all" };
 
 describe("countActiveModelFilters", () => {
-  it("counts the list as unfiltered when every control is at its baseline", () => {
+  it("筛选面板内都是默认值时显示未筛选", () => {
     expect(countActiveModelFilters(idle)).toBe(0);
   });
 
-  it("counts each narrowing select once", () => {
-    expect(countActiveModelFilters({ ...idle, group: "openai" })).toBe(1);
+  it("每个隐藏筛选条件只计数一次", () => {
     expect(countActiveModelFilters({ ...idle, channel: 7 })).toBe(1);
     expect(countActiveModelFilters({ ...idle, status: "enabled" })).toBe(1);
-    expect(countActiveModelFilters({ ...idle, group: "openai", channel: 7 })).toBe(2);
-    expect(countActiveModelFilters({ group: "openai", channel: 7, status: "disabled" })).toBe(3);
+    expect(countActiveModelFilters({ channel: 7, status: "disabled" })).toBe(2);
   });
 
-  it("treats a departure from the default status as a filter, not just group and channel", () => {
-    // The list starts on `all`, so "enabled"/"disabled" hide rows the operator
-    // would otherwise see — the exact case that used to go unreported.
+  it("把启用或停用状态视为真实筛选", () => {
     expect(countActiveModelFilters({ ...idle, status: "enabled" })).toBe(1);
     expect(countActiveModelFilters({ ...idle, status: "disabled" })).toBe(1);
   });

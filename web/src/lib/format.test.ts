@@ -3,6 +3,7 @@ import { beforeEach, expect, it } from "vitest";
 import {
   formatGroupName,
   formatLatency,
+  formatSeconds,
   formatUnitPrice,
   setCurrency,
   useCurrency,
@@ -45,4 +46,8 @@ it("prints latency at the scale the number is actually at", () => {
   expect(formatLatency(0)).toBe("0 ms");
   expect(formatLatency(Number.NaN)).toBe("—");
   expect(formatLatency(-1)).toBe("—");
+});
+it("converts millisecond latency to seconds without losing precision", () => {
+  expect(formatSeconds(900)).toBe("0.900");
+  expect(formatSeconds(2362)).toBe("2.362");
 });

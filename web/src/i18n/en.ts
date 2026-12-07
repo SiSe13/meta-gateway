@@ -557,6 +557,7 @@ export const en: Dict = {
   "common.unnamedAccount": "Unnamed account",
   "common.unnamedPlugin": "Unnamed plugin",
   "common.ms": "{n} ms",
+  "common.seconds": "{n} s",
   "common.moreActions": "More actions",
   "actions.view": "Inspect and test",
   "actions.manage": "Configuration",
@@ -861,6 +862,8 @@ export const en: Dict = {
   "status.expired": "Expired",
   "status.revoked": "Revoked",
   "status.disabled": "Disabled",
+  "status.member_disabled": "Member disabled",
+  "status.channel_disabled": "Channel disabled",
   "status.auto_disabled": "Auto-disabled",
   "status.ready": "Ready",
   "status.unavailable": "Unavailable",
@@ -874,6 +877,14 @@ export const en: Dict = {
   "status.manual": "Manual",
   "status.manual_override": "Manual override",
   "status.cooling_down": "Cooling down",
+  "status.auto": "Automatic",
+  "status.single": "Single",
+  "status.latency": "Latency",
+  "status.weighted": "Weighted",
+  "status.adaptive": "Adaptive",
+  "status.already_attempted": "Already attempted",
+  "status.invalid_weight": "Invalid weight",
+  "status.single_mode_other_member": "Pinned to another member",
   "status.circuit_open": "Model breaker",
   "status.degraded": "Degraded",
   "status.token_invalid": "API key invalid",
@@ -1477,6 +1488,9 @@ export const en: Dict = {
   "channels.keyModelsNoSnapshot":
     "No model record for this key. Use Sync models to fetch each key's list. Only enabled keys with a secret are synced.",
   "channels.keyModelsUnknown": "No model record yet",
+  "channels.keyModelsEmptyResult":
+    "The upstream returned no models. Check the key group, model permissions, and site catalog. Existing channel models and routes are preserved until a usable key is synced.",
+  "channels.keyModelsSyncResult": "Synced {n} models.",
   "channels.keyImportHint": "Import API keys from the upstream account",
   "channels.keyImportUnsupported":
     "This site has no compatible account key-list API. You can manually add an API key.",
@@ -1491,7 +1505,12 @@ export const en: Dict = {
   "channels.apiKeyModelCount": "{count} synced models",
 
   "channels.apiKeyDelete": "Remove key",
-  "channels.apiKeyDeleteConfirm": "Remove {name}? This cannot be undone.",
+  "channels.apiKeyDeleteConfirm":
+    "Remove {name}? This cannot be undone. Its key-specific model record will be removed; existing channel models and routes are preserved. If the channel has no other working key, requests will fail until one is added.",
+  "channels.apiKeyRename": "Rename key",
+  "channels.apiKeyNameLabel": "Key name",
+  "channels.apiKeyRenameHint":
+    "Changes only the console label; the upstream key stays untouched. Clear it to restore the unnamed label.",
   "channels.apiKeyReveal": "View plaintext key",
   "channels.apiKeyRevealTitle": "API key secret",
   "channels.apiKeyRevealWarning":
@@ -4136,7 +4155,7 @@ export const en: Dict = {
   "channels.keyDeleteSelected": "Delete selected ({n})",
   "channels.keyDeleteSelectedTitle": "Delete the selected API keys",
   "channels.keyDeleteSelectedConfirm":
-    "This permanently deletes {n} API keys. They cannot be recovered.",
+    "This permanently deletes {n} API keys and cannot be undone. Their key-specific model records will be removed; existing channel models and routes are preserved.",
   "channels.keyDeleteDone": "Deleted {deleted}",
   "channels.keyDeletePartial": "Deleted {deleted}, {failed} failed",
   "availability.scope": "Group {group}",

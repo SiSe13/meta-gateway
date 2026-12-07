@@ -31,7 +31,13 @@ import { TelemetrySecondary, TelemetryStrip } from "../components/TelemetryStrip
 import { TimeRangePicker, describeRange, useUrlTimeRange } from "../components/TimeRangePicker";
 import { HourlyTrafficChart } from "../components/charts";
 import { Page, Panel } from "../components/ui";
-import { formatCost, formatLatency, formatTokens, relativeTime } from "../lib/format";
+import {
+  formatCost,
+  formatLatency,
+  formatSeconds,
+  formatTokens,
+  relativeTime,
+} from "../lib/format";
 import { channelHealthState } from "./channelHealth";
 import { SiteNewsPanel } from "./SiteNewsPanel";
 
@@ -728,7 +734,9 @@ export function DashboardView({
                           <span className="mono-value">{formatTokens(log.total_tokens ?? 0)}</span>
                         ) : null}
                         <span className={`badge badge-${tone}`}>{log.status}</span>
-                        <span className="mono-value">{log.latency_ms}ms</span>
+                        <span className="mono-value">
+                          {t("common.seconds", { n: formatSeconds(log.latency_ms) })}
+                        </span>
                         <span className="cockpit-log-time">{relativeTime(log.created_at, t)}</span>
                       </div>
                     </li>

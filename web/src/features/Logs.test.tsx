@@ -64,6 +64,32 @@ function renderLogs(initialEntry = "/logs", rows?: unknown[]) {
           { id: 9, name: "cli-token", enabled: true, created_at: "2026-09-01T00:00:00Z" },
           { id: 4, name: "web-app", enabled: true, created_at: "2026-09-01T00:00:00Z" },
         ];
+      } else if (url.pathname === "/admin/decision-snapshot") {
+        body = {
+          id: 1,
+          request_id: url.searchParams.get("request_id"),
+          model: "gpt-5",
+          route_id: 7,
+          selected_channel_id: 3,
+          attempt: 1,
+          payload: {
+            routing_mode: "latency",
+            sticky_reason: "cooling_down",
+            candidates: [
+              {
+                eligible: true,
+                score: 95,
+                candidate: { channel: { id: 3, name: "主线路" } },
+              },
+              {
+                eligible: false,
+                reasons: ["member_disabled"],
+                candidate: { channel: { id: 4, name: "备用线路" } },
+              },
+            ],
+          },
+          created_at: "2026-09-30T10:00:00Z",
+        };
       } else if (url.pathname.endsWith("/latency-histogram")) {
         histogramRequests.push(url.searchParams);
         body = {
@@ -354,6 +380,31 @@ describe("log row drill-down", () => {
     // The walk is numbered, so a screenshot-free bug report can cite a hop.
     expect(screen.getByText("attempt 1")).toBeInTheDocument();
     expect(screen.getByText("attempt 3")).toBeInTheDocument();
+  });
+
+  it("shows routing modes and decision reasons in Chinese", async () => {
+    localStorage.setItem("meta-gateway.locale", "zh-CN");
+    renderLogs("/logs", [
+      {
+        id: 12,
+        request_id: "req-decision",
+        model: "gpt-5",
+        status: 200,
+        latency_ms: 400,
+        attempt: 1,
+        channel_id: 3,
+        created_at: "2026-09-30T10:00:00Z",
+      },
+    ]);
+
+    fireEvent.click(await screen.findByText("gpt-5"));
+    expect(await screen.findByText("路由决策")).toBeInTheDocument();
+    expect(screen.getByText("延迟优先")).toBeInTheDocument();
+    expect(screen.getByText("粘性未中：冷却中")).toBeInTheDocument();
+    expect(screen.getByText("成员已停用")).toBeInTheDocument();
+    expect(screen.queryByText("latency")).not.toBeInTheDocument();
+    expect(screen.queryByText("cooling_down")).not.toBeInTheDocument();
+    expect(screen.queryByText("member_disabled")).not.toBeInTheDocument();
   });
 
   // A row answers "what happened"; the operator still has to ask "for whom,

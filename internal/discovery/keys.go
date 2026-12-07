@@ -9,6 +9,7 @@ import (
 
 	"github.com/lan/meta-gateway/internal/adapters"
 	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/meta-gateway/internal/outbound"
 )
 
 const (
@@ -83,6 +84,7 @@ func (s *Service) TestKeys(ctx context.Context, channelID int64, credentialIDs [
 	if baseURL == "" {
 		baseURL = site.BaseURL
 	}
+	ctx = outbound.WithChannelProxy(ctx, channel.ProxyURL)
 
 	// No ids means "every key this channel can use" — the operator's 测活全部.
 	if len(credentialIDs) == 0 {
