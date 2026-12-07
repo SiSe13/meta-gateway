@@ -4,6 +4,26 @@ All notable changes to Meta Gateway are documented here. Versions follow
 [SemVer](https://semver.org/); each entry lands together with its git tag and
 Docker image (`sise13/meta-gateway:<version>`).
 
+## [v1.2.11] - 2026-12-07
+
+### Fixed
+
+- 改进 Responses 容错：上游明确拒绝输入格式、端点、工具变体或语法约束 custom 工具时可安全切换渠道；无状态请求仍可通过 Chat 降级兼容，账号绑定请求继续保留重放保护。
+- 工具请求遇到额度/余额不足、明确限流或控制台配置的 `failover` 规则时按可重放拒绝处理；普通超时、断流和结果不确定的非幂等请求仍停止重放。
+- HTTP/2 等待响应头超时统一返回 `504 upstream response header timeout`，并允许自包含 Responses 请求切换渠道。
+- 最终出站前清理没有工具可选的悬空 `tool_choice`，避免严格上游以 HTTP 400 拒绝整单。
+- 模型同步沿用渠道代理，兼容标准 `/v1/models`、Base URL 下的 `models` 与站点根路径；New API 令牌接口成功返回空清单时，回退读取公开 `/api/pricing` 目录。
+- 删除 API Key 后只清理该 Key 的专属模型快照，渠道聚合模型和路由成员保留；绑定置空后可继续使用同站点新 Key，Key 弹框直接显示同步失败或空清单原因。
+
+### Improved
+
+- API Key 支持行内修改显示名称，且不会覆盖分组、上游令牌编号等其他元数据；没有账户同步能力的平台隐藏“同步 API Key”按钮。
+- 模型家族筛选移到模型搜索框右侧；首页与请求记录的耗时统一用秒显示，路由决策模式和原因使用中文展示。
+
+### Tests
+
+- 覆盖 Responses 输入与工具形状拒绝、额度不足和配置化故障转移、响应头超时、公开模型目录回退、换 Key 后重新同步、删除 Key 的模型保留边界，以及相关前端交互。
+
 ## [v1.2.10] - 2026-12-04
 
 ### Improved
