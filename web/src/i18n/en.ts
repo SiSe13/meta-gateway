@@ -171,7 +171,16 @@ export const en: Dict = {
   "keys.userOwnerLoading": "Loading user…",
   "keys.userOwnerUnknown": "User unavailable",
   "modelChanges.title": "Upstream model changes",
-  "modelChanges.summary": "Added {added} · Possibly removed {removed} · Affected routes {routes}",
+  "modelChanges.summaryLabel": "Model change overview",
+  "modelChanges.summaryAdded": "{count} additions to adopt",
+  "modelChanges.summaryAddedLabel": "Additions to adopt",
+  "modelChanges.summaryRemovals": "{count} pending removals",
+  "modelChanges.summaryRemovalsLabel": "Pending removals",
+  "modelChanges.summaryAffected": "{count} affected routes",
+  "modelChanges.summaryAffectedLabel": "Affected routes",
+  "modelChanges.summaryPartial": "Removals with unreachable keys: {count}",
+  "modelChanges.summaryPartialHint":
+    "These removals may come from silent API keys. Even with a high confirmation count, verify credentials before cleanup.",
   "modelChanges.open": "View changes",
   "modelChanges.history": "Change history",
   "modelChanges.collapse": "Collapse changes",
@@ -185,7 +194,7 @@ export const en: Dict = {
   "modelChanges.pending": "Pending",
   "modelChanges.ignored": "Ignored",
   "modelChanges.applied": "Handled",
-  "modelChanges.resolved": "Restored or superseded",
+  "modelChanges.resolved": "Reminder ended",
   "modelChanges.kind": "Change type",
   "modelChanges.status": "Handling status",
   "modelChanges.search": "Search model or channel",
@@ -196,8 +205,11 @@ export const en: Dict = {
     "No models were added in that sync. You can still choose from the current inventory.",
   "modelChanges.replace": "Choose replacement",
   "modelChanges.discard": "Delete binding",
+  "modelChanges.discardConfirmed": "Remove confirmed binding",
   "modelChanges.discardHint":
     "Deletes this channel's binding on the affected routes; a route left with no member is deleted with it.",
+  "modelChanges.discardConfirmedHint":
+    "This removal is confirmed. Clicking previews it again and refuses the action if the binding or route changed in the meantime.",
   "modelChanges.discardNoBinding":
     "Nothing is bound to this removal right now, so there is no binding to delete.",
   "modelChanges.discardWildcard":
@@ -252,7 +264,7 @@ export const en: Dict = {
     "The preview expired or deleting failed. Go back, check the selection and preview again.",
   "modelChanges.noTargets":
     "No models available on this channel. Successfully sync its inventory first.",
-  "modelChanges.summaryConfirmed": "{count} confirmed",
+  "modelChanges.summaryConfirmed": "{count} confirmed missing",
   "modelChanges.confirmedBadge": "Confirmed missing",
   "modelChanges.confirmedHint":
     "The model has been absent from {count} consecutive complete syncs — almost certainly retired upstream.",
@@ -264,7 +276,8 @@ export const en: Dict = {
   "modelChanges.runtimeBlocked": "Unavailable at request time",
   "modelChanges.blockedAtHint":
     "The upstream reported this model as not found during a real request at {time}.",
-  "modelChanges.ignoreHarmless": "Ignore harmless ({count})",
+  "modelChanges.wildcardImpact": "Pin the wildcard binding first",
+  "modelChanges.ignoreHarmless": "Ignore harmless removals ({count})",
   "modelChanges.ignoreHarmlessHint":
     "Bulk-ignore pending removals with no impacted route member; they stay inspectable in the history.",
   "modelChanges.adopt": "Adopt",
@@ -1234,10 +1247,11 @@ export const en: Dict = {
   "channels.customModelRemove": "Remove",
   "channels.syncMode": "Model sync",
   "channels.syncModeAuto": "Auto sync",
-  "channels.syncModeAutoHint": "Probed models are adopted as routes and enabled automatically.",
+  "channels.syncModeAutoHint":
+    "Newly discovered, unbound models are adopted and enabled; manually disabled models stay disabled.",
   "channels.syncModeManual": "Pick on demand",
   "channels.syncModeManualHint":
-    "New models only enter the candidate list; adopt them from the models page.",
+    "Only refreshes the candidate list; new and previously unchecked models stay unadopted.",
   "channels.syncModeAutoPro": "Callable right after a sync",
   "channels.syncModeAutoCon": "Models added upstream go live on their own",
   "channels.syncModeManualPro": "Only the models you check are exposed",
@@ -1251,6 +1265,8 @@ export const en: Dict = {
   "channels.modelsTotalHint": "Candidate models probed from upstream",
   "channels.modelsAdoptedStat": "Adopted",
   "channels.modelsAdoptedHint": "Models wired into routing (including manually disabled ones)",
+  "channels.modelsSummaryHint":
+    "The left number is currently enabled; the right is the channel model total. Click to manage models.",
   "channels.modelsNeverSyncedHint":
     "Models not synced yet; open the channel and click \u201cSync models\u201d to fetch the list.",
   "channels.modelsNoneAdoptedHint":
@@ -1258,7 +1274,7 @@ export const en: Dict = {
   "channels.modelsSelectedCol": "Selected",
   "channels.modelsSelectedHint": "Models adopted into routing (a subset of the synced candidates).",
   "channels.groupColumn": "Group",
-  "channels.modelsSummaryColumn": "Models / selected",
+  "channels.modelsSummaryColumn": "Enabled / total models",
   "channels.quickDetails": "Details",
   "channels.used": "Used",
   "channels.checkinColumn": "Check-in",
@@ -1268,9 +1284,9 @@ export const en: Dict = {
   "channels.quickRefresh": "Refresh",
   "channels.quickCheckin": "Check in",
   "channels.modelsSyncBannerAuto":
-    "Newly probed models are adopted automatically; uncheck one to disable it.",
+    "Newly discovered, unbound models are adopted automatically; manually disabled models stay disabled.",
   "channels.modelsSyncBannerManual":
-    "Sync refreshes the candidate list only; checking adopts a model, unchecking removes the binding (aliases stay, re-check rebuilds).",
+    "Sync refreshes the candidate list only; new and previously unchecked models stay unadopted until you select them.",
   "channels.modelsCleanup": "Clean parked ({n})",
   "channels.modelsCleanupHint":
     "Delete every parked model binding on this channel (alias bindings stay); routes left without any member are removed too.",
@@ -1278,7 +1294,8 @@ export const en: Dict = {
     "Delete {n} parked model bindings? Routes left without any member are removed as well. This cannot be undone.",
   "channels.modelsCleanupConfirmLabel": "Delete",
   "channels.modelsCleanupDone": "Cleaned {members} bindings and removed {routes} empty routes.",
-  "channels.adoptHint": "Checking a model adopts it; newly probed models start unchecked.",
+  "channels.adoptHint":
+    "Checking a model adopts it; in manual sync, new and previously unchecked models stay unchecked.",
   "channels.modelAdoptHint": "Not adopted yet; check to start serving this model",
   "channels.groupExpand": "Expand group",
   "channels.groupCollapse": "Collapse group",

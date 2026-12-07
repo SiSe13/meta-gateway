@@ -265,7 +265,7 @@ describe("upstream model maintenance", () => {
       );
       fireEvent.click(screen.getByRole("button", { name: "Delete selected bindings (2)" }));
     } else {
-      fireEvent.click(screen.getAllByRole("button", { name: "Delete binding" })[0]!);
+      fireEvent.click(screen.getAllByRole("button", { name: "Remove confirmed binding" })[0]!);
     }
     const request =
       mode === "bulk"
@@ -339,6 +339,7 @@ describe("upstream model maintenance", () => {
     const button = screen.getByRole("button", { name: "Delete binding" });
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute("title", expect.stringContaining("wildcard"));
+    expect(screen.getByText("Pin the wildcard binding first")).toBeInTheDocument();
   });
 });
 
@@ -461,7 +462,7 @@ describe("upstream model maintenance signals", () => {
   it("surfaces the confirmed count, badges, and missing duration", async () => {
     setupWithRouter();
     fireEvent.click(await screen.findByRole("button", { name: "查看变更" }));
-    expect(await screen.findByText("已确认 1")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "已确认缺失 1" })).toBeInTheDocument();
     const row = screen.getByText("gone-model").closest("article")!;
     expect(within(row).getByText("已确认缺失")).toBeInTheDocument();
     expect(within(row).getByText("部分 Key 未响应")).toBeInTheDocument();
@@ -474,6 +475,27 @@ describe("upstream model maintenance signals", () => {
     expect(within(impacted).queryByText("已确认缺失")).not.toBeInTheDocument();
   });
 
+  it("turns the change summary into actionable filters and keeps key risks visible", async () => {
+    setupWithRouter();
+    fireEvent.click(await screen.findByRole("button", { name: "查看变更" }));
+
+    expect(screen.getByRole("button", { name: "新增待接入 1" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "待处理移除 2" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "影响路由 1" })).toBeInTheDocument();
+    const partial = screen.getByRole("button", { name: "部分 Key 未响应 1" });
+    expect(partial).toHaveAttribute("title", expect.stringContaining("核对凭据"));
+
+    fireEvent.click(partial);
+    expect(partial).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("gone-model")).toBeInTheDocument();
+    expect(screen.queryByText("brand-new")).not.toBeInTheDocument();
+    expect(screen.queryByText("impacted-model")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "新增待接入 1" }));
+    expect(screen.getByText("brand-new")).toBeInTheDocument();
+    expect(screen.queryByText("gone-model")).not.toBeInTheDocument();
+  });
+
   // The delete action has to explain itself in both directions: a removal with
   // nothing bound has nothing to delete, and one with a binding gets the
   // preview-token flow it deserves.
@@ -481,7 +503,7 @@ describe("upstream model maintenance signals", () => {
     setupWithRouter();
     fireEvent.click(await screen.findByRole("button", { name: "查看变更" }));
     const empty = (await screen.findByText("gone-model")).closest("article")!;
-    const disabled = within(empty).getByRole("button", { name: "删除绑定" });
+    const disabled = within(empty).getByRole("button", { name: "清理已确认绑定" });
     expect(disabled).toBeDisabled();
     expect(disabled).toHaveAttribute(
       "title",
@@ -521,9 +543,9 @@ describe("upstream model maintenance signals", () => {
     const { ignoreCalls } = setupWithRouter();
     // Only the member-free removal counts as harmless.
     fireEvent.click(await screen.findByRole("button", { name: "查看变更" }));
-    fireEvent.click(await screen.findByRole("button", { name: "忽略无影响（2）" }));
+    fireEvent.click(await screen.findByRole("button", { name: "忽略无影响移除（1）" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "忽略" }));
-    await waitFor(() => expect(ignoreCalls).toEqual([[21, 22]]));
+    await waitFor(() => expect(ignoreCalls).toEqual([[21]]));
   });
 });

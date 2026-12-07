@@ -36,8 +36,23 @@ const INVALIDATE = [
   ["missing-models"],
   ["channel-overviews"],
 ];
-type Filters = { open: boolean; channel: string; kind: string; status: string; query: string };
-const INITIAL: Filters = { open: false, channel: "", kind: "", status: "pending", query: "" };
+type ChangePreset = "" | "additions" | "removals" | "confirmed" | "partial" | "impact";
+type Filters = {
+  open: boolean;
+  channel: string;
+  kind: string;
+  status: string;
+  query: string;
+  preset: ChangePreset;
+};
+const INITIAL: Filters = {
+  open: false,
+  channel: "",
+  kind: "",
+  status: "pending",
+  query: "",
+  preset: "",
+};
 function readFilters(): Filters {
   try {
     return { ...INITIAL, ...JSON.parse(sessionStorage.getItem("models.changes") || "{}") };
@@ -46,11 +61,20 @@ function readFilters(): Filters {
   }
 }
 
-// Additions are informational (adopting is optional); removals without any
-// route member bound to the model cannot break routing. All of these are
-// safe to bulk-ignore.
+// 只有没有路由成员受影响的移除可以批量忽略；新增模型仍需要操作员决定是否接入。
 function harmless(item: ModelChange): boolean {
-  return item.status === "pending" && (item.kind === "added" || item.members.length === 0);
+  return item.status === "pending" && item.kind === "removed" && item.members.length === 0;
+}
+
+function matchesPreset(item: ModelChange, preset: ChangePreset): boolean {
+  if (!preset) return true;
+  if (item.status !== "pending") return false;
+  if (preset === "additions") return item.kind === "added" && !item.adopted;
+  if (item.kind !== "removed") return false;
+  if (preset === "removals") return true;
+  if (preset === "confirmed") return item.confirmed === true;
+  if (preset === "partial") return item.partial_keys === true;
+  return item.members.length > 0;
 }
 
 // Bindings a removal may delete outright: a wildcard pattern with no constant
@@ -134,11 +158,23 @@ export function ModelChangesPanel({
   });
   const items = changes.data?.items ?? [];
   const summary = changes.data?.summary;
+  const pendingItems = items.filter((item) => item.status === "pending");
+  const pendingAdditions = pendingItems.filter(
+    (item) => item.kind === "added" && !item.adopted,
+  ).length;
+  const pendingRemovals = pendingItems.filter((item) => item.kind === "removed").length;
+  const confirmedRemovals = pendingItems.filter(
+    (item) => item.kind === "removed" && item.confirmed,
+  ).length;
+  const partialRemovals = pendingItems.filter(
+    (item) => item.kind === "removed" && item.partial_keys,
+  ).length;
   const visible = items.filter(
     (item) =>
       (!filters.channel || String(item.channel_id) === filters.channel) &&
       (!filters.kind || item.kind === filters.kind) &&
       (!filters.status || item.status === filters.status) &&
+      matchesPreset(item, filters.preset) &&
       `${item.model_name} ${item.channel_name}`
         .toLowerCase()
         .includes(filters.query.trim().toLowerCase()),
@@ -206,8 +242,24 @@ export function ModelChangesPanel({
     })),
   ];
   const setFilter = (patch: Partial<Filters>) => {
-    setFilters((current) => ({ ...current, ...patch }));
+    setFilters((current) => {
+      const changesSelection = ["channel", "kind", "status", "query"].some((key) => key in patch);
+      return {
+        ...current,
+        ...patch,
+        ...(changesSelection && !("preset" in patch) ? { preset: "" as const } : {}),
+      };
+    });
     setSelected([]);
+  };
+  const togglePreset = (preset: Exclude<ChangePreset, "">) => {
+    setFilter({
+      channel: "",
+      kind: "",
+      status: "pending",
+      query: "",
+      preset: filters.preset === preset ? "" : preset,
+    });
   };
   if (
     hideWhenQuiet &&
@@ -222,37 +274,102 @@ export function ModelChangesPanel({
   return (
     <section className="model-changes" aria-label={t("modelChanges.title")}>
       <div className="model-changes-summary">
-        <RefreshCw size={15} aria-hidden="true" />
-        <strong>{t("modelChanges.title")}</strong>
-        {summary && (summary.added > 0 || summary.removed > 0) ? (
-          <span>
-            {t("modelChanges.summary", {
-              added: summary.added,
-              removed: summary.removed,
-              routes: summary.affected_routes,
-            })}
-          </span>
+        <div className="model-changes-title-row">
+          <RefreshCw size={15} aria-hidden="true" />
+          <strong>{t("modelChanges.title")}</strong>
+          <Button
+            variant="secondary"
+            aria-expanded={filters.open}
+            aria-controls="model-change-history"
+            onClick={() => setFilter({ open: !filters.open })}
+            icon={filters.open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          >
+            {t(
+              filters.open
+                ? "modelChanges.collapse"
+                : summary && summary.added + summary.removed > 0
+                  ? "modelChanges.open"
+                  : "modelChanges.history",
+            )}
+          </Button>
+        </div>
+        {changes.data ? (
+          <div className="model-change-summary-metrics" aria-label={t("modelChanges.summaryLabel")}>
+            {pendingAdditions > 0 ? (
+              <button
+                type="button"
+                className={`model-change-summary-chip${
+                  filters.preset === "additions" ? " is-active" : ""
+                }`}
+                aria-label={t("modelChanges.summaryAdded", { count: pendingAdditions })}
+                aria-pressed={filters.preset === "additions"}
+                onClick={() => togglePreset("additions")}
+              >
+                <span>{t("modelChanges.summaryAddedLabel")}</span>
+                <strong>{pendingAdditions}</strong>
+              </button>
+            ) : null}
+            {pendingRemovals > 0 ? (
+              <button
+                type="button"
+                className={`model-change-summary-chip${
+                  filters.preset === "removals" ? " is-active" : ""
+                }`}
+                aria-label={t("modelChanges.summaryRemovals", { count: pendingRemovals })}
+                aria-pressed={filters.preset === "removals"}
+                onClick={() => togglePreset("removals")}
+              >
+                <span>{t("modelChanges.summaryRemovalsLabel")}</span>
+                <strong>{pendingRemovals}</strong>
+              </button>
+            ) : null}
+            {confirmedRemovals > 0 ? (
+              <button
+                type="button"
+                className={`model-change-summary-chip is-danger${
+                  filters.preset === "confirmed" ? " is-active" : ""
+                }`}
+                aria-label={t("modelChanges.summaryConfirmed", { count: confirmedRemovals })}
+                aria-pressed={filters.preset === "confirmed"}
+                onClick={() => togglePreset("confirmed")}
+              >
+                <span>{t("modelChanges.confirmedBadge")}</span>
+                <strong>{confirmedRemovals}</strong>
+              </button>
+            ) : null}
+            {summary && summary.affected_routes > 0 ? (
+              <button
+                type="button"
+                className={`model-change-summary-chip${
+                  filters.preset === "impact" ? " is-active" : ""
+                }`}
+                aria-label={t("modelChanges.summaryAffected", {
+                  count: summary.affected_routes,
+                })}
+                aria-pressed={filters.preset === "impact"}
+                onClick={() => togglePreset("impact")}
+              >
+                <span>{t("modelChanges.summaryAffectedLabel")}</span>
+                <strong>{summary.affected_routes}</strong>
+              </button>
+            ) : null}
+            {partialRemovals > 0 ? (
+              <button
+                type="button"
+                className={`model-change-summary-chip is-warning${
+                  filters.preset === "partial" ? " is-active" : ""
+                }`}
+                aria-label={t("modelChanges.summaryPartial", { count: partialRemovals })}
+                aria-pressed={filters.preset === "partial"}
+                title={t("modelChanges.summaryPartialHint")}
+                onClick={() => togglePreset("partial")}
+              >
+                <span>{t("modelChanges.partialKeys")}</span>
+                <strong>{partialRemovals}</strong>
+              </button>
+            ) : null}
+          </div>
         ) : null}
-        {summary && summary.confirmed > 0 ? (
-          <span className="model-change-warning">
-            {t("modelChanges.summaryConfirmed", { count: summary.confirmed })}
-          </span>
-        ) : null}
-        <Button
-          variant="secondary"
-          aria-expanded={filters.open}
-          aria-controls="model-change-history"
-          onClick={() => setFilter({ open: !filters.open })}
-          icon={filters.open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-        >
-          {t(
-            filters.open
-              ? "modelChanges.collapse"
-              : summary && summary.added + summary.removed > 0
-                ? "modelChanges.open"
-                : "modelChanges.history",
-          )}
-        </Button>
       </div>
       {message ? <p role="status">{message}</p> : null}
       {changes.isError ? (
@@ -418,22 +535,23 @@ export function ModelChangesPanel({
                   (item.confirmed ||
                     item.partial_keys ||
                     (item.flap_count ?? 0) > 0 ||
-                    item.runtime_blocked) ? (
+                    item.runtime_blocked ||
+                    item.members.some((member) => !member.deletable)) ? (
                     <div className="model-change-signals">
-                      {item.confirmed ? (
-                        <span
-                          className="model-change-signal is-confirmed"
-                          title={t("modelChanges.confirmedHint", { count: item.miss_count ?? 0 })}
-                        >
-                          {t("modelChanges.confirmedBadge")}
-                        </span>
-                      ) : null}
                       {item.partial_keys ? (
                         <span
                           className="model-change-signal is-partial"
                           title={t("modelChanges.partialKeysHint")}
                         >
                           {t("modelChanges.partialKeys")}
+                        </span>
+                      ) : null}
+                      {item.confirmed ? (
+                        <span
+                          className="model-change-signal is-confirmed"
+                          title={t("modelChanges.confirmedHint", { count: item.miss_count ?? 0 })}
+                        >
+                          {t("modelChanges.confirmedBadge")}
                         </span>
                       ) : null}
                       {(item.flap_count ?? 0) > 0 ? (
@@ -451,6 +569,14 @@ export function ModelChangesPanel({
                           })}
                         >
                           {t("modelChanges.runtimeBlocked")}
+                        </span>
+                      ) : null}
+                      {item.members.some((member) => !member.deletable) ? (
+                        <span
+                          className="model-change-signal is-wildcard"
+                          title={t("modelChanges.discardWildcard")}
+                        >
+                          {t("modelChanges.wildcardImpact")}
                         </span>
                       ) : null}
                     </div>
@@ -502,10 +628,20 @@ export function ModelChangesPanel({
                           <Button
                             variant="secondary"
                             disabled={!discardableMembers(item).length || directDiscard.isPending}
-                            title={discardHint(item)}
+                            title={
+                              !discardableMembers(item).length
+                                ? discardHint(item)
+                                : item.confirmed
+                                  ? t("modelChanges.discardConfirmedHint")
+                                  : discardHint(item)
+                            }
                             onClick={() => startDiscard([item])}
                           >
-                            {t("modelChanges.discard")}
+                            {t(
+                              item.confirmed
+                                ? "modelChanges.discardConfirmed"
+                                : "modelChanges.discard",
+                            )}
                           </Button>
                         </>
                       ) : null}

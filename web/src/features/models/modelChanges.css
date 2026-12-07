@@ -2,14 +2,59 @@
   min-width: 0;
 }
 .model-changes-summary {
+  display: grid;
+  gap: 10px;
+  font-size: 13px;
+}
+.model-changes-title-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
-  font-size: 13px;
 }
-.model-changes-summary > .button {
+.model-changes-title-row > .button {
   margin-left: auto;
+}
+.model-change-summary-metrics {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.model-change-summary-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+  color: var(--ink-soft);
+  font: inherit;
+  cursor: pointer;
+}
+.model-change-summary-chip:hover {
+  border-color: var(--line-strong);
+  background: var(--surface);
+}
+.model-change-summary-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.model-change-summary-chip.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.model-change-summary-chip.is-danger {
+  color: var(--danger);
+}
+.model-change-summary-chip.is-warning {
+  color: var(--warning);
+}
+.model-change-summary-chip strong {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 .model-change-history {
   margin-top: 16px;
@@ -225,9 +270,8 @@
   .model-change-filters > input {
     grid-column: 1 / -1;
   }
-  .model-changes-summary > span {
-    flex-basis: 100%;
-    order: 3;
+  .model-change-summary-chip {
+    flex: 1 1 145px;
   }
   .model-change-mapping {
     gap: 8px;
@@ -268,4 +312,9 @@
   border-color: color-mix(in srgb, var(--info) 40%, transparent);
   background: var(--info-soft);
   color: var(--info);
+}
+.model-change-signal.is-wildcard {
+  border-color: color-mix(in srgb, var(--warning) 35%, transparent);
+  background: var(--warning-soft);
+  color: var(--warning);
 }
