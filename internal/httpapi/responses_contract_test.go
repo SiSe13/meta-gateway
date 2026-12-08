@@ -107,6 +107,94 @@ func TestResponsesCodexShapeAndIdentityReachAChatOnlyUpstream(t *testing.T) {
 	}
 }
 
+// 验证 Codex 的会话头到达原生 Responses 上游，同一轮可以带回上游发出的状态值。
+func TestResponsesCodexHeadersAndTurnStateRoundTrip(t *testing.T) {
+	const turnState = "upstream-turn-state"
+	identityHeaders := map[string]string{
+		"User-Agent":               "codex_cli_rs/0.155.1",
+		"Originator":               "codex_cli_rs",
+		"Session-id":               "session-current",
+		"Thread-id":                "thread-current",
+		"X-Client-Request-Id":      "client-request",
+		"X-Codex-Parent-Thread-Id": "parent-thread",
+		"X-Codex-Window-Id":        "window",
+		"X-Codex-Turn-Metadata":    `{"thread_source":"user"}`,
+		"X-OpenAI-Subagent":        "collab_spawn",
+	}
+	privateHeaders := []string{"Cookie", "X-Api-Key", "X-Oai-Attestation", "X-OpenAI-Agent-Assertion", "X-Codex-Installation-Id", "X-Private"}
+	captured := make(chan http.Header, 2)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/responses" {
+			t.Errorf("upstream path = %q", r.URL.Path)
+		}
+		select {
+		case captured <- r.Header.Clone():
+		default:
+			t.Error("unexpected extra upstream call")
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("X-Codex-Turn-State", turnState)
+		_, _ = io.WriteString(w, "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"hi\"}\n\n"+
+			"event: response.completed\ndata: "+`{"type":"response.completed","response":{"id":"resp_1","object":"response","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hi"}]}]}}`+"\n\n")
+	}))
+	defer upstream.Close()
+	base, token, _, _ := setupImageRelayWithStore(t, upstream.URL, "public")
+
+	var state string
+	for attempt := range 2 {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, base+"/v1/responses",
+			strings.NewReader(`{"model":"public","stream":true,"store":false,"input":"hi"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		for name, value := range identityHeaders {
+			req.Header.Set(name, value)
+		}
+		for _, name := range privateHeaders {
+			req.Header.Set(name, "downstream-only")
+		}
+		if state != "" {
+			req.Header.Set("X-Codex-Turn-State", state)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "response.completed") {
+			t.Fatalf("request %d: status=%d body=%s err=%v", attempt+1, resp.StatusCode, body, err)
+		}
+		select {
+		case sent := <-captured:
+			for name, want := range identityHeaders {
+				if got := sent.Get(name); got != want {
+					t.Errorf("upstream %s = %q, want %q", name, got, want)
+				}
+			}
+			for _, name := range privateHeaders {
+				if sent.Get(name) != "" {
+					t.Errorf("upstream received private header %s", name)
+				}
+			}
+			if sent.Get("Authorization") != "Bearer test-image-key-abcdefgh" {
+				t.Error("upstream did not receive its own credential")
+			}
+			if got := sent.Get("X-Codex-Turn-State"); got != state {
+				t.Errorf("upstream turn state = %q, want %q", got, state)
+			}
+		default:
+			t.Fatal("no upstream request")
+		}
+		state = resp.Header.Get("X-Codex-Turn-State")
+		if state != turnState {
+			t.Fatalf("downstream turn state = %q, want %q", state, turnState)
+		}
+	}
+}
+
 func TestResponsesCompactPassesThroughNativeResultAndErrors(t *testing.T) {
 	for _, status := range []int{http.StatusOK, http.StatusBadRequest} {
 		t.Run(http.StatusText(status), func(t *testing.T) {

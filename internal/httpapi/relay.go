@@ -1530,6 +1530,10 @@ func copyResponseHeaders(dst, src http.Header, stream bool) {
 			dst.Set(key, value)
 		}
 	}
+	// Codex 会在同一轮的后续请求中带回上游发出的状态值。
+	if value := src.Get("X-Codex-Turn-State"); value != "" {
+		dst.Set("X-Codex-Turn-State", value)
+	}
 	// Surface the endpoint the gateway actually called. Custom-path passthrough
 	// (POST /v1/<anything>) forwards a path the client chose, and a channel's
 	// endpoint override can relocate it further; without this header an operator

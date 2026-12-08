@@ -645,7 +645,12 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 					if isWriteMethod(req.Method) && (!retrySafe || sendRisk != ordinaryRequest) {
 						sendCtx = relay.WithSingleSend(sendCtx)
 					}
-					sent := s.upstreamFor(req.OpenAIPath).ForwardWithHeaders(sendCtx, req.Method, targetURL, headers, body)
+					sendHeaders := headers
+					if (path == "responses" || path == "responses/compact") && registryTranslation == nil {
+						sendHeaders = headers.Clone()
+						applyCodexResponsesHeaders(sendHeaders, req.Headers)
+					}
+					sent := s.upstreamFor(req.OpenAIPath).ForwardWithHeaders(sendCtx, req.Method, targetURL, sendHeaders, body)
 					responsesTimeoutFailover = responsesTimeoutMayFailover(req.OpenAIPath, req.Body, sent) &&
 						responsesTimeoutMayFailover(path, body, sent)
 					replayDecisions = append(replayDecisions, newReplayDecision(sendRisk, sent, false))
@@ -1543,6 +1548,27 @@ var clientIdentityHeaderNames = []string{
 // 渠道的 header_override 在这之后应用，因此仍可显式覆盖上游要求的 UA 或 Originator。
 func applyClientIdentityHeaders(headers http.Header, client map[string]string) {
 	for _, name := range clientIdentityHeaderNames {
+		if value := requestHeader(client, name); value != "" {
+			headers.Set(name, value)
+		}
+	}
+}
+
+// applyCodexResponsesHeaders 补齐原生 Responses 请求的会话信息，保留显式配置的上游请求头。
+func applyCodexResponsesHeaders(headers http.Header, client map[string]string) {
+	for _, name := range [...]string{
+		"Session-Id",
+		"Thread-Id",
+		"X-Client-Request-Id",
+		"X-Codex-Parent-Thread-Id",
+		"X-Codex-Window-Id",
+		"X-Codex-Turn-Metadata",
+		"X-Codex-Turn-State",
+		"X-Openai-Subagent",
+	} {
+		if _, configured := headers[name]; configured {
+			continue
+		}
 		if value := requestHeader(client, name); value != "" {
 			headers.Set(name, value)
 		}
