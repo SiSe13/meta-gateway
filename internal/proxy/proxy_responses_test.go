@@ -24,6 +24,89 @@ const responsesBody = `{"model":"model","instructions":"sys","input":[{"type":"m
 const responsesInputRejection = `{"error":{"code":"json_parse_error","message":"Invalid JSON data: Failed to deserialize the JSON body into the target type: input: data did not match any variant of untagged enum ResponseInput at line 1 column 589460"}}`
 const responsesMissingCallIDRejection = `{"error":{"message":"function_call_output requires call_id on HTTP requests; continuation via previous_response_id is only supported on Responses WebSocket v2"}}`
 
+func TestResponsesOriginalImageDetailFallback(t *testing.T) {
+	const original = `{"model":"model","input":[{"role":"user","content":[{"type":"input_image","image_url":"https://img.test/p.png","detail":"original"},{"type":"input_image","file_id":"file_low","detail":"low"},{"type":"input_text","text":"original"}]},{"type":"function_call_output","call_id":"call_1","output":[{"type":"input_image","file_id":"file_original","detail":"original"}]},{"type":"function_call","call_id":"call_2","name":"f","arguments":"{\"detail\":\"original\"}"}]}`
+	wantRepair := strings.NewReplacer(
+		`"image_url":"https://img.test/p.png","detail":"original"`, `"image_url":"https://img.test/p.png","detail":"high"`,
+		`"file_id":"file_original","detail":"original"`, `"file_id":"file_original","detail":"high"`,
+	).Replace(original)
+	const rejection = `{"error":{"message":"input: Value error, 'original' is not a valid ImageDetail"}}`
+	const validation = `{"detail":[{"loc":["body","input",0,"content",0,"detail"],"msg":"Value error, 'original' is not a valid ImageDetail","type":"value_error"}]}`
+	const success = `{"object":"response","status":"completed","output":[]}`
+	for _, tc := range []struct {
+		name         string
+		path         string
+		firstStatus  int
+		firstBody    string
+		secondStatus int
+		secondBody   string
+		rule         string
+	}{
+		{name: "supported as sent", firstStatus: http.StatusOK, firstBody: success},
+		{name: "explicit rejection", firstStatus: http.StatusBadRequest, firstBody: rejection, secondStatus: http.StatusOK, secondBody: success},
+		{name: "structured rejection on compact", path: "responses/compact", firstStatus: http.StatusUnprocessableEntity, firstBody: validation, secondStatus: http.StatusOK, secondBody: success},
+		{name: "rejection after repair", firstStatus: http.StatusBadRequest, firstBody: rejection, secondStatus: http.StatusBadRequest, secondBody: rejection},
+		{name: "unrelated rejection", firstStatus: http.StatusBadRequest, firstBody: `{"error":{"message":"input: image is too large"}}`},
+		{name: "configured passthrough", firstStatus: http.StatusBadRequest, firstBody: rejection, rule: store.ErrorRulePassthrough},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := &queuedRelay{results: []*relay.Result{response(tc.firstStatus, tc.firstBody)}}
+			wantStatus, wantBody, wantCalls := tc.firstStatus, tc.firstBody, 1
+			if tc.secondStatus != 0 {
+				upstream.results = append(upstream.results, response(tc.secondStatus, tc.secondBody))
+				wantStatus, wantBody, wantCalls = tc.secondStatus, tc.secondBody, 2
+			}
+			service, db, _, _ := setupProxy(t, upstream)
+			service.SetAdapterRegistry(adapters.NewRegistry(nil))
+			if tc.rule != "" {
+				if _, err := db.ErrorRule.Create(&store.ErrorPassRule{
+					Name: "image detail passthrough", StatusCode: http.StatusBadRequest,
+					Keyword: "not a valid ImageDetail", Action: tc.rule, Enabled: true,
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			path := tc.path
+			if path == "" {
+				path = "responses"
+			}
+			result, _ := service.ForwardWithMeta(t.Context(), Request{
+				Method: http.MethodPost, Model: "model", OpenAIPath: path,
+				DownstreamProtocol: "responses", Body: []byte(original),
+			})
+			if got := string(bodyBytes(t, result)); result.StatusCode != wantStatus || got != wantBody {
+				t.Fatalf("status=%d body=%s", result.StatusCode, got)
+			}
+			if len(upstream.calls) != wantCalls || string(upstream.bodies[0]) != original {
+				t.Fatalf("calls=%v first body was changed=%t", upstream.calls, string(upstream.bodies[0]) != original)
+			}
+			if wantCalls == 2 {
+				if upstream.calls[0] != upstream.calls[1] || upstream.auths[0] == "" || upstream.auths[0] != upstream.auths[1] {
+					t.Fatal("image repair used a different endpoint or credential")
+				}
+				// 重新编码改变了对象键排序，用 RawMessage 保留数字等字段的精度进行比较。
+				canonical := func(body []byte) []byte {
+					t.Helper()
+					var doc any
+					decoder := json.NewDecoder(bytes.NewReader(body))
+					decoder.UseNumber()
+					if err := decoder.Decode(&doc); err != nil {
+						t.Fatal(err)
+					}
+					encoded, err := json.Marshal(doc)
+					if err != nil {
+						t.Fatal(err)
+					}
+					return encoded
+				}
+				if got := canonical(upstream.bodies[1]); !bytes.Equal(got, canonical([]byte(wantRepair))) {
+					t.Fatalf("unexpected repaired request: %s", got)
+				}
+			}
+		})
+	}
+}
+
 // Codex 的 store:false 历史可能跨渠道重放；移除上游专属 item id，保留推理密文。
 func TestResponsesStatelessHistoryDropsCrossUpstreamItemIDs(t *testing.T) {
 	const body = `{"model":"model","store":false,"input":[{"id":"msg_old","type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]},{"id":"rs_old","type":"reasoning","encrypted_content":"opaque","summary":[]}]}`

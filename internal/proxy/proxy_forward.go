@@ -681,22 +681,29 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 				} else {
 					result = sendUpstream(req.OpenAIPath, upstreamURL, requestBody)
 				}
-				if req.OpenAIPath == "responses" && !responsesRepairTried &&
-					isMissingResponsesCallIDRejection(result) {
-					terminalErrorRule := false
-					if result.Err == nil && result.StatusCode >= 400 && result.StatusCode < 500 {
+				if req.Method == http.MethodPost && !responsesRepairTried && fwdCtx.Err() == nil &&
+					registryTranslation == nil && (effectivePath == "responses" || effectivePath == "responses/compact") {
+					var repaired []byte
+					var repairReason string
+					switch {
+					case effectivePath == "responses" && isMissingResponsesCallIDRejection(result):
+						repaired, _ = normalizeCodexResponsesContext(requestBody)
+						repairReason = "codex_page_context_repair"
+					case isResponsesImageDetailRejection(result):
+						repaired = downgradeResponsesImageDetail(requestBody)
+						repairReason = "responses_image_detail_downgrade"
+					}
+					if repaired != nil {
 						errorText := modelNotFoundText(result)
 						rule, matchErr := s.db.ErrorRule.MatchErrorRule(result.StatusCode, errorText, req.Model, candidate.Channel.ID)
-						terminalErrorRule = matchErr == nil && rule != nil &&
+						terminalErrorRule := matchErr == nil && rule != nil &&
 							(rule.Action == store.ErrorRulePassthrough || rule.Action == store.ErrorRuleRewrite)
-					}
-					if !terminalErrorRule {
-						if repaired, ok := normalizeCodexResponsesContext(requestBody); ok {
+						if !terminalErrorRule {
 							responsesRepairTried = true
 							if len(replayDecisions) > 0 {
 								refusal := &replayDecisions[len(replayDecisions)-1]
 								refusal.AllowSameKeyRetry = true
-								refusal.ReasonCode = "codex_page_context_repair"
+								refusal.ReasonCode = repairReason
 							}
 							if result.Body != nil {
 								_ = result.Body.Close()

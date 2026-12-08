@@ -21,6 +21,112 @@ func isMissingResponsesCallIDRejection(result *relay.Result) bool {
 	return strings.Contains(message, "function_call_output requires call_id on http requests")
 }
 
+// 只有上游明确在校验 input 时拒绝 original，才能用相同凭据重新提交。
+func isResponsesImageDetailRejection(result *relay.Result) bool {
+	if result == nil || result.Err != nil ||
+		(result.StatusCode != http.StatusBadRequest && result.StatusCode != http.StatusUnprocessableEntity) {
+		return false
+	}
+	const invalidDetail = "value error, 'original' is not a valid imagedetail"
+	if strings.Contains(strings.ToLower(upstreamErrorText(result)), "input: "+invalidDetail) {
+		return true
+	}
+	// FastAPI 也可能把字段路径和校验消息放在不同的字段中。
+	var validation struct {
+		Detail []struct {
+			Location []json.RawMessage `json:"loc"`
+			Message  string            `json:"msg"`
+		} `json:"detail"`
+	}
+	if json.Unmarshal(bufferedErrorBody(result), &validation) != nil {
+		return false
+	}
+	for _, issue := range validation.Detail {
+		loc := issue.Location
+		if len(loc) > 0 && string(loc[0]) == `"body"` {
+			loc = loc[1:]
+		}
+		if len(loc) > 0 && string(loc[0]) == `"input"` && strings.EqualFold(issue.Message, invalidDetail) {
+			return true
+		}
+	}
+	return false
+}
+
+// 只替换 Responses 消息和工具输出的图片精度，保留原图和其他输入。
+func downgradeResponsesImageDetail(body []byte) []byte {
+	if jsonHasDuplicateKeys(body) {
+		return nil
+	}
+	var document map[string]json.RawMessage
+	if json.Unmarshal(body, &document) != nil {
+		return nil
+	}
+	input, changed := rewriteResponsesImageArray(document["input"], func(item map[string]json.RawMessage) bool {
+		switch string(item["type"]) {
+		case `"input_image"`:
+			return downgradeInputImage(item)
+		case `"message"`, "":
+			if len(item["role"]) == 0 {
+				return false
+			}
+			return downgradeImageParts(item, "content")
+		case `"function_call_output"`, `"custom_tool_call_output"`:
+			return downgradeImageParts(item, "output")
+		default:
+			return false
+		}
+	})
+	if !changed {
+		return nil
+	}
+	document["input"] = input
+	repaired, _ := json.Marshal(document)
+	return repaired
+}
+
+func downgradeImageParts(item map[string]json.RawMessage, field string) bool {
+	parts, changed := rewriteResponsesImageArray(item[field], downgradeInputImage)
+	if changed {
+		item[field] = parts
+	}
+	return changed
+}
+
+func downgradeInputImage(item map[string]json.RawMessage) bool {
+	if string(item["type"]) != `"input_image"` || string(item["detail"]) != `"original"` {
+		return false
+	}
+	item["detail"] = json.RawMessage(`"high"`)
+	return true
+}
+
+// 用 RawMessage 保留未修改的字段及其数字精度。
+func rewriteResponsesImageArray(raw json.RawMessage, rewrite func(map[string]json.RawMessage) bool) (json.RawMessage, bool) {
+	var items []json.RawMessage
+	if json.Unmarshal(raw, &items) != nil {
+		return nil, false
+	}
+	changed := false
+	for i, entry := range items {
+		var item map[string]json.RawMessage
+		if json.Unmarshal(entry, &item) != nil || !rewrite(item) {
+			continue
+		}
+		encoded, err := json.Marshal(item)
+		if err != nil {
+			return nil, false
+		}
+		items[i] = encoded
+		changed = true
+	}
+	if !changed {
+		return nil, false
+	}
+	encoded, err := json.Marshal(items)
+	return encoded, err == nil
+}
+
 // 在 HTTP Responses 请求中，把 Codex 自动附带的孤立上下文改成普通用户消息。
 func normalizeCodexResponsesContext(body []byte) ([]byte, bool) {
 	if !bytes.Contains(body, []byte(`"function_call_output"`)) || jsonHasDuplicateKeys(body) {
