@@ -4,6 +4,14 @@ All notable changes to Meta Gateway are documented here. Versions follow
 [SemVer](https://semver.org/); each entry lands together with its git tag and
 Docker image (`sise13/meta-gateway:<version>`).
 
+## [v1.2.13] - 2026-12-08
+
+### Fixed
+
+- 兼容不接受 `original` 图片精度的 Responses 上游。上游明确拒绝该值后，网关用同一渠道和凭据以 `high` 重发一次，保留原图。
+- 补齐 Codex Responses 会话、线程和轮次状态的请求头透传，并将上游返回的轮次状态传回客户端。
+- 渠道故障时撤销该会话的粘性绑定，让后续请求重新选路。
+
 ## [v1.2.12] - 2026-12-07
 
 ### Fixed
