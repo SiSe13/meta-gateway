@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { I18nProvider } from "../i18n";
-import { SessionProvider } from "../session";
+import { SessionProvider, useSession } from "../session";
 import { ToastProvider } from "../toast";
 import { Logs } from "./Logs";
 
@@ -18,8 +18,14 @@ function LocationProbe() {
       >
         Follow log link
       </button>
+      <button onClick={() => navigate(-1)}>Go back</button>
     </>
   );
+}
+
+function ConnectedLogs() {
+  const { client } = useSession();
+  return client ? <Logs /> : null;
 }
 
 function renderLogs(initialEntry = "/logs", rows?: unknown[]) {
@@ -156,6 +162,25 @@ describe("proxy log filters", () => {
     vi.unstubAllGlobals();
   });
 
+  it("navigates admin log views through links and restores the filters on back", async () => {
+    renderLogs("/logs?model=fast-model&channel_id=7&status=success");
+    const navigation = within(screen.getByRole("navigation", { name: "Logs" }));
+    const requestLogs = navigation.getByRole("link", { name: "Request Logs" });
+    const live = navigation.getByRole("link", { name: "Live Trace" });
+    const discovery = navigation.getByRole("link", { name: "Model Discovery" });
+    expect(requestLogs).toHaveAttribute("aria-current", "page");
+    expect(live).toHaveAttribute("href", "/logs?tab=live");
+    fireEvent.click(live);
+    expect(live).toHaveAttribute("aria-current", "page");
+    fireEvent.click(discovery);
+    expect(discovery).toHaveAttribute("aria-current", "page");
+    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+    expect(requestLogs).toHaveAttribute("aria-current", "page");
+    expect(screen.getByTestId("location")).toHaveTextContent("model=fast-model");
+    expect(await screen.findByText("fast-model")).toBeInTheDocument();
+  });
+
   it("displays target channel names from live events without interpreting them as IDs", async () => {
     const frame = {
       model: "sample",
@@ -175,12 +200,6 @@ describe("proxy log filters", () => {
 
   it("applies search, model and upstream request ID together", async () => {
     const { requests } = renderLogs();
-    const logTabs = document.querySelector(".logs-main-tabs");
-    expect(logTabs?.querySelectorAll('[role="tab"]')).toHaveLength(3);
-    expect(logTabs?.querySelector('[role="tablist"]')).toHaveAttribute(
-      "aria-orientation",
-      "horizontal",
-    );
     await screen.findByText("fast-model");
     expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
     fireEvent.change(
@@ -833,10 +852,13 @@ describe("logs refresh", () => {
  * they can actually act on.
  */
 function renderMemberLogs(initialEntry = "/logs") {
+  localStorage.setItem("meta-gateway.team-console", "1");
+  const paths: string[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input), "http://localhost");
+      paths.push(url.pathname);
       let body: unknown = [];
       if (url.pathname === "/me") {
         body = { user: { id: 7, role: "member" }, csrf: "member-csrf" };
@@ -858,17 +880,18 @@ function renderMemberLogs(initialEntry = "/logs") {
     }),
   );
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  render(
     <QueryClientProvider client={queryClient}>
       <I18nProvider>
         <SessionProvider>
           <MemoryRouter initialEntries={[initialEntry]}>
-            <Logs />
+            <ConnectedLogs />
           </MemoryRouter>
         </SessionProvider>
       </I18nProvider>
     </QueryClientProvider>,
   );
+  return { paths };
 }
 
 describe("log empty-state entry points", () => {
@@ -905,20 +928,28 @@ describe("log empty-state entry points", () => {
   it("shows the same plain hint for a member", async () => {
     // A team cookie session, no deployment token: SessionProvider restores the
     // member role from /me and Logs binds the member source.
-    localStorage.setItem("meta-gateway.team-console", "1");
     renderMemberLogs();
     expect(
       await screen.findByText("Send a /v1 request and its records will appear here."),
     ).toHaveClass("logs-empty-hint");
-    expect(document.querySelector(".logs-main-tabs")).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Logs" })).not.toBeInTheDocument();
     expect(document.querySelector(".empty-hero")).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Create a token" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Open workbench" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Go to connections" })).not.toBeInTheDocument();
   });
 
+  it.each(["live", "discovery", "audit"])(
+    "shows personal request logs without admin navigation for ?tab=%s",
+    async (tab) => {
+      const { paths } = renderMemberLogs(`/logs?tab=${tab}`);
+      await waitFor(() => expect(paths).toContain("/me/requests"));
+      expect(screen.queryByRole("navigation", { name: "Logs" })).not.toBeInTheDocument();
+      expect(paths.filter((path) => path.startsWith("/admin/"))).toEqual([]);
+    },
+  );
+
   it("keeps the filtered empty state on clearing filters, never on connections", async () => {
-    localStorage.setItem("meta-gateway.team-console", "1");
     renderMemberLogs("/logs?model=not-a-model");
     await screen.findByText("No log rows match this filter");
     // Both the filter bar and the empty hero offer the exit; what matters is

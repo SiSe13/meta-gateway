@@ -4,6 +4,12 @@ All notable changes to Meta Gateway are documented here. Versions follow
 [SemVer](https://semver.org/); each entry lands together with its git tag and
 Docker image (`sise13/meta-gateway:<version>`).
 
+## [v1.2.14] - 2026-12-08
+
+### Improved
+
+- 管理端请求记录改用紧凑的文字导航，可切换请求日志、实时轨迹和模型发现。个人端直接显示自己的请求记录。
+
 ## [v1.2.13] - 2026-12-08
 
 ### Fixed

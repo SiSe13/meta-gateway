@@ -1,4 +1,4 @@
-import { MessagesSquare, Timer, Download, RotateCcw } from "lucide-react";
+import { Timer, Download, RotateCcw } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Input as HeroInput, Switch as HeroSwitch } from "@heroui/react";
 import { Fragment, useMemo, useEffect, useState, type ReactNode } from "react";
@@ -20,7 +20,6 @@ import {
   Page,
   Panel,
   StatusBadge,
-  Tabs,
   formatDate,
 } from "../components/ui";
 import { useClientPagination } from "../hooks/useClientPagination";
@@ -1409,9 +1408,7 @@ export function Logs() {
   const { t } = useI18n();
   const member = role === "member";
   const service = useMemo(() => api(client!), [client]);
-  // One binding per role: staff see every upstream view, a member sees their
-  // own requests through the member source. The tab list below is filtered to
-  // match, because the discovery and audit panels are the gateway's business.
+  // 成员只通过账户接口读取自己的请求记录。
   const source = useMemo<LogsSource>(
     () =>
       member
@@ -1427,34 +1424,30 @@ export function Logs() {
           },
     [member, service],
   );
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const rawTab = params.get("tab");
-  const tabItems = [
+  const sections = [
     { value: "proxy", label: t("logsPage.tab.proxy") },
-    ...(member
-      ? []
-      : [
-          { value: "live", label: t("logsPage.tab.live"), icon: <MessagesSquare size={14} /> },
-          { value: "discovery", label: t("logsPage.tab.discovery") },
-        ]),
+    { value: "live", label: t("logsPage.tab.live") },
+    { value: "discovery", label: t("logsPage.tab.discovery") },
   ];
-  const active = tabItems.some((item) => item.value === rawTab) ? (rawTab as string) : "proxy";
+  const active = !member && (rawTab === "live" || rawTab === "discovery") ? rawTab : "proxy";
 
-  if (rawTab === "audit") {
+  if (!member && rawTab === "audit") {
     return <Navigate to="/system-logs" replace />;
   }
 
-  const changeTab = (value: string) => {
+  const sectionLink = (value: string) => {
     const next = new URLSearchParams(params);
     if (value === "proxy") next.delete("tab");
-    else next.set("tab", value);
-    // Keep channel/model filters only on proxy tab.
-    if (value !== "proxy") {
+    else {
+      next.set("tab", value);
+      // 渠道、模型与状态只用于筛选代理请求。
       next.delete("channel_id");
       next.delete("model");
       next.delete("status");
     }
-    setParams(next, { replace: true });
+    return { search: next.toString() };
   };
 
   return (
@@ -1465,8 +1458,18 @@ export function Logs() {
       className="logs-page"
     >
       <div className="ops-canvas">
-        {member ? null : (
-          <Tabs className="logs-main-tabs" items={tabItems} active={active} onChange={changeTab} />
+        {!member && (
+          <nav className="logs-section-nav" aria-label={t("logsPage.title")}>
+            {sections.map(({ value, label }) => (
+              <Link
+                key={value}
+                to={sectionLink(value)}
+                aria-current={active === value ? "page" : undefined}
+              >
+                {label}
+              </Link>
+            ))}
+          </nav>
         )}
         {active === "proxy" ? (
           <LogsView source={source} caps={member ? MEMBER_LOG_CAPS : ADMIN_LOG_CAPS} />
