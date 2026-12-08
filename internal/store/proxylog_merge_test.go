@@ -1,12 +1,40 @@
 package store_test
 
 import (
+	"regexp"
 	"testing"
 	"time"
 
 	"github.com/lan/meta-gateway/internal/domain"
 	"github.com/lan/meta-gateway/internal/store"
 )
+
+// 请求明细使用稳定的短编号，历史会话和不同令牌下的同名会话均可区分。
+func TestProxyLogDisplaySessionID(t *testing.T) {
+	db := openTestDB(t)
+	const session = "team:4:key:5:c:01a23fbc-6eda-7413-84aa-96e0b3c5549e"
+	const otherSession = "team:4:key:6:c:01a23fbc-6eda-7413-84aa-96e0b3c5549e"
+	for requestID, sessionKey := range map[string]string{
+		"first": session, "second": session, "other-key": otherSession, "no-session": "",
+	} {
+		recordAttempt(t, db, &domain.ProxyLog{
+			RequestID: requestID, SessionKey: sessionKey, Status: 200,
+		})
+	}
+	rows, err := db.ProxyLog.List(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := make(map[string]string, len(rows))
+	for _, row := range rows {
+		ids[row.RequestID] = row.SessionID
+	}
+	format := regexp.MustCompile(`^S-[0-9A-V]{13}$`)
+	if len(rows) != 4 || !format.MatchString(ids["first"]) || ids["first"] != ids["second"] ||
+		!format.MatchString(ids["other-key"]) || ids["other-key"] == ids["first"] || ids["no-session"] != "" {
+		t.Fatalf("unexpected session IDs: %v", ids)
+	}
+}
 
 // recordAttempt walks a request through three channels; every hop inserts its
 // own row and folds its predecessors into itself, which is exactly what the

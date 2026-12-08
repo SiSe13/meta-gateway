@@ -742,6 +742,8 @@ type ProxyLog struct {
 	// the attempt (never the plaintext). Empty when no key was used.
 	KeyFingerprint string `json:"key_fingerprint,omitempty"`
 	SessionKey     string `json:"session_key,omitempty"`
+	// SessionID 是请求明细使用的短会话编号，由完整会话键派生。
+	SessionID string `json:"session_id,omitempty"`
 	// UpstreamRequestID is the upstream x-request-id header echoed by the
 	// serving channel, enabling cross-referencing with the upstream's logs.
 	UpstreamRequestID string `json:"upstream_request_id,omitempty"`

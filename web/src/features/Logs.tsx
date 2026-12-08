@@ -606,10 +606,10 @@ function LogDetails({ log }: { log: ProxyLog }) {
       ),
     });
   }
-  if (log.session_key) {
+  if (log.session_id) {
     items.push({
       label: t("logsPage.detail.session"),
-      value: <code>{log.session_key}</code>,
+      value: <code>{log.session_id}</code>,
     });
   }
   // A failed attempt meters nothing; "0 / 0" would read like a model that

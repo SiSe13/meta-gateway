@@ -466,6 +466,7 @@ export interface ProxyLog {
   stream?: boolean;
   path?: string;
   session_key?: string;
+  session_id?: string;
   upstream_request_id?: string;
   /**
    * sha256 prefix of the upstream credential that served the attempt, never

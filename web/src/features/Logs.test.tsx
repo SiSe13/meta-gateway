@@ -428,7 +428,8 @@ describe("log row drill-down", () => {
         stream: true,
         first_byte_ms: 300,
         downstream_key_id: 9,
-        session_key: "sess-1",
+        session_key: "team:4:key:5:c:01a23fbc-6eda-7413-84aa-96e0b3c5549e",
+        session_id: "S-4E26GV4NT6R5C",
         upstream_url: "https://up.example.com/v1/chat/completions",
         upstream_model: "gpt-5-real",
         upstream_request_id: "up-777",
@@ -487,6 +488,8 @@ describe("log row drill-down", () => {
     );
     // Details: what the upstream called it, what it cost, which key served it.
     expect(within(details).getByText("up-777")).toBeInTheDocument();
+    expect(within(details).getByText("S-4E26GV4NT6R5C")).toBeInTheDocument();
+    expect(within(details).queryByText(/^team:4:key:5:/)).not.toBeInTheDocument();
     expect(within(details).getByText("42.5 tok/s")).toBeInTheDocument();
     expect(within(details).getByText("9f2c41ab77de0088")).toBeInTheDocument();
     expect(within(details).getByText("max → high")).toBeInTheDocument();

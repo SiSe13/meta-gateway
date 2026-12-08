@@ -1,7 +1,9 @@
 package store
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/base32"
 	"fmt"
 	"sort"
 	"strings"
@@ -15,6 +17,8 @@ type ProxyLogStore struct {
 	db  *sql.DB
 	fts LogFTSState
 }
+
+var sessionIDEncoding = base32.HexEncoding.WithPadding(base32.NoPadding)
 
 // ProxyLogFilter selects a page of proxy logs for Admin list views.
 // Zero-value fields are ignored. SiteID matches via channels.site_id.
@@ -398,6 +402,11 @@ LIMIT ?`
 			&r.CacheReadTokens, &r.CacheCreationTokens, &r.FirstByteMs, &r.ClientFamily, &r.ClientUA, &r.ReasoningEffort, &r.MappedReasoningEffort, &r.TokensPerSecond, &stream, &r.Path, &r.SessionKey, &r.UpstreamRequestID, &r.UpstreamModel, &r.UpstreamURL, &r.KeyFingerprint, &r.UpstreamKeyID, &r.MemberID, &r.RequestKind, &r.CompletionOutcome, &r.UpstreamKeyName, scanTime(&r.CreatedAt),
 		); err != nil {
 			return nil, fmt.Errorf("proxylog scan: %w", err)
+		}
+		if r.SessionKey != "" {
+			// 用完整会话键生成编号，让同一会话的历史记录也使用相同的短编号。
+			digest := sha256.Sum256([]byte(r.SessionKey))
+			r.SessionID = "S-" + sessionIDEncoding.EncodeToString(digest[:8])
 		}
 		r.Stream = stream != 0
 		result = append(result, r)

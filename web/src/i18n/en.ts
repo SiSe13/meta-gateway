@@ -2435,7 +2435,7 @@ export const en: Dict = {
   "logsPage.chainAttempt": "attempt {n}",
   "logsPage.chainKeyRetry": "same-key re-send #{n}",
   "logsPage.detailTitle": "Details",
-  "logsPage.detail.session": "Session",
+  "logsPage.detail.session": "Session ID",
   "logsPage.detail.tokenSplit": "Input / output",
   "logsPage.detail.keyFingerprint": "Upstream key fingerprint",
   "logsPage.detail.keyFingerprintHint":
