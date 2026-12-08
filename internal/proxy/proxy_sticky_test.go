@@ -171,6 +171,50 @@ func TestStickyBindsSuccessfulRelay(t *testing.T) {
 	}
 }
 
+func TestStickyUnbindsFailedChannelForNextRequest(t *testing.T) {
+	upstream := &queuedRelay{results: []*relay.Result{
+		response(http.StatusOK, `{"ok":true}`),
+		response(http.StatusServiceUnavailable, `{"error":"service closed"}`),
+		response(http.StatusOK, `{"ok":true}`),
+	}}
+	service, sticky, now := setupStickyProxy(t, upstream)
+	service.SetChannelRetryTimes(0)
+	body := []byte(`{"model":"model"}`)
+
+	first := service.ChatCompletions(context.Background(), Request{
+		RequestID: "r1", Model: "model", Body: body, SessionKey: "sess-1",
+	})
+	defer first.Body.Close()
+	if first.Err != nil || first.StatusCode != http.StatusOK {
+		t.Fatalf("首个请求应成功: %+v", first)
+	}
+	if bound, ok := sticky.Lookup("sess-1", now); !ok || bound != 1 {
+		t.Fatalf("首个成功请求应绑定渠道 A，got=%d ok=%v", bound, ok)
+	}
+
+	second := service.ChatCompletions(context.Background(), Request{
+		RequestID: "r2", Model: "model", Body: body, SessionKey: "sess-1",
+	})
+	defer second.Body.Close()
+	if second.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("第二个请求应命中 A 并返回 503，got=%+v", second)
+	}
+	if _, ok := sticky.Lookup("sess-1", now); ok {
+		t.Fatal("A 返回可重试故障后应立即撤销粘性绑定")
+	}
+
+	third := service.ChatCompletions(context.Background(), Request{
+		RequestID: "r3", Model: "model", Body: body, SessionKey: "sess-1",
+	})
+	defer third.Body.Close()
+	if third.Err != nil || third.StatusCode != http.StatusOK {
+		t.Fatalf("后续请求应改走健康渠道: %+v", third)
+	}
+	if len(upstream.calls) != 3 || !strings.Contains(upstream.calls[2], "b.example") {
+		t.Fatalf("撤销失败绑定后应选择渠道 B，calls=%#v", upstream.calls)
+	}
+}
+
 func TestStickyDoesNotBindFailedRelay(t *testing.T) {
 	// The 503 is retried on the same key (channel retry = 1) and succeeds, so
 	// the session binds to the channel that actually served it (a, id 1).

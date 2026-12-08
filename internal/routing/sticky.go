@@ -113,6 +113,31 @@ func (s *StickyStore) Bind(key string, channelID int64, now time.Time) {
 	s.binds.Add(1)
 }
 
+// UnbindIf 删除指定会话绑定的渠道；仅当当前绑定仍是该渠道时删除。
+//
+// 失败请求可能在并发期间已有新的成功请求改绑到其他渠道，因此不能直接
+// 无条件删除整个会话。返回值表示本次是否确实撤销了绑定。
+func (s *StickyStore) UnbindIf(key string, channelID int64, now time.Time) bool {
+	if key == "" || channelID <= 0 {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.entries[key]
+	if !ok {
+		return false
+	}
+	if !entry.ExpiresAt.After(now) {
+		delete(s.entries, key)
+		return false
+	}
+	if entry.ChannelID != channelID {
+		return false
+	}
+	delete(s.entries, key)
+	return true
+}
+
 // RecordHit counts a sticky hit; RecordEscape counts a bound session that had
 // to fail over (the bound channel was unavailable).
 func (s *StickyStore) RecordHit()    { s.hits.Add(1) }

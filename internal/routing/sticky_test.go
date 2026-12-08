@@ -66,6 +66,25 @@ func TestStickyStoreStatsAndSnapshot(t *testing.T) {
 	}
 }
 
+func TestStickyStoreUnbindIf(t *testing.T) {
+	now := time.Date(2026, 7, 14, 0, 0, 0, 0, time.UTC)
+	store := NewStickyStore(time.Minute, fakeClock{now: now})
+	store.Bind("sess-1", 12, now)
+
+	if store.UnbindIf("sess-1", 13, now) {
+		t.Fatal("绑定到渠道 12 时不应撤销渠道 13")
+	}
+	if got, ok := store.Lookup("sess-1", now); !ok || got != 12 {
+		t.Fatalf("错误渠道不应影响现有绑定，got=%d ok=%v", got, ok)
+	}
+	if !store.UnbindIf("sess-1", 12, now) {
+		t.Fatal("当前绑定应被撤销")
+	}
+	if _, ok := store.Lookup("sess-1", now); ok {
+		t.Fatal("撤销后不应再命中粘性会话")
+	}
+}
+
 func TestSelectStickyPrefersBoundChannel(t *testing.T) {
 	now := time.Date(2026, 7, 14, 0, 0, 0, 0, time.UTC)
 	repo := fakeRepo{route: &domain.Route{ID: 1}, candidates: []domain.RoutingCandidate{

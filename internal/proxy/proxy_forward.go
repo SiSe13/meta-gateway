@@ -1244,6 +1244,16 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 				canTryNextChannel = true
 			}
 		}
+		// 上游健康故障即使因请求重放安全而最终停止故障转移，也必须在
+		// 返回客户端前撤销粘性绑定。否则同一会话的下一次独立请求仍会
+		// 优先命中刚刚失败的渠道。本地适配错误和用户取消不算渠道故障。
+		channelFailure := !isLocalFailure(result.Err) &&
+			(result.Err != nil || result.StatusCode == http.StatusTooManyRequests || result.StatusCode >= 500)
+		if !monitorSkipped && !req.Probe && !req.Diagnostic && channelFailure &&
+			stickyStore != nil && decision.StickyActive &&
+			stickyStore.UnbindIf(sessionKey, candidate.Channel.ID, s.now()) {
+			stickyStore.RecordEscape()
+		}
 		if retryable {
 			// 429/5xx take the fixed cooldown (extended by Retry-After).
 			// Transport failures (refused/TLS/timeout) get the jitter
