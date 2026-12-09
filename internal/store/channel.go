@@ -195,6 +195,22 @@ func (s *ChannelStore) ListOverviews(now time.Time) ([]domain.ChannelOverview, e
 		   FROM route_members rm JOIN routes r ON r.id = rm.route_id
 		  WHERE rm.channel_id = c.id),
 		(SELECT COUNT(*) FROM discovered_models dm WHERE dm.channel_id = c.id AND dm.available = 1),
+		(SELECT COUNT(*) FROM (
+			SELECT dm.model_name
+			  FROM discovered_models dm
+			 WHERE dm.channel_id = c.id AND dm.available = 1
+			UNION
+			SELECT r.model_pattern
+			  FROM route_members rm JOIN routes r ON r.id = rm.route_id
+			 WHERE rm.channel_id = c.id
+			   AND COALESCE(r.mapping_json, '') = ''
+			   AND COALESCE(rm.mapping_json, '') = ''
+			   AND NOT EXISTS (
+				 SELECT 1 FROM discovered_models dm
+				  WHERE dm.channel_id = c.id AND dm.available = 1
+				    AND dm.model_name = r.model_pattern
+			   )
+		)),
 		-- 启用数同样按模型去重，和模型管理抽屉的“已启用”口径一致。
 		(SELECT COUNT(DISTINCT COALESCE(
 			NULLIF(CASE WHEN json_valid(rm.mapping_json) THEN json_extract(rm.mapping_json, '$.real') END, ''),
@@ -284,6 +300,7 @@ func (s *ChannelStore) ListOverviews(now time.Time) ([]domain.ChannelOverview, e
 			&credentialUsable,
 			&overview.ModelCount,
 			&overview.DiscoveredModelCount,
+			&overview.TotalModelCount,
 			&overview.EnabledModelCount,
 			scanNullTime(&overview.LastCheckedAt),
 			&overview.LastLatencyMs,

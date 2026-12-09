@@ -407,6 +407,8 @@ type ChannelOverview struct {
 	// upstream (available rows in discovered_models) — the full candidate
 	// list, of which ModelCount (adopted into routing) is the subset.
 	DiscoveredModelCount int `json:"discovered_model_count"`
+	// TotalModelCount also includes manually attached, non-aliased route models.
+	TotalModelCount int `json:"total_model_count"`
 	// EnabledModelCount 是当前启用的已接入模型去重数；即使多个别名共用
 	// 一个路由，也要与模型管理抽屉的“已启用”统计保持一致。
 	EnabledModelCount  int        `json:"enabled_model_count"`

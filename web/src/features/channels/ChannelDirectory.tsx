@@ -417,6 +417,8 @@ export function ChannelDirectory(props: ChannelDirectoryProps) {
                 const financeItem = financeByChannel.get(ch.id);
                 const caps = capabilityFlags(overview);
                 const enabledModelCount = overview.enabled_model_count ?? overview.model_count;
+                const totalModelCount =
+                  overview.total_model_count ?? overview.discovered_model_count;
                 const cachedCredentials = ch.site_id
                   ? (queryClient.getQueryData<Credential[]>(["credentials", ch.site_id]) ?? [])
                   : [];
@@ -538,7 +540,7 @@ export function ChannelDirectory(props: ChannelDirectoryProps) {
                         </span>
                         <strong>{enabledModelCount}</strong>
                         <span className="muted">/</span>
-                        <strong>{overview.model_count}</strong>
+                        <strong>{totalModelCount}</strong>
                       </Button>
                     </td>
                     <td className="channel-latency-cell">

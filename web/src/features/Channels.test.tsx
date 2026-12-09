@@ -1743,6 +1743,7 @@ describe("Channels key-pool deep-link", () => {
       credential_usable: true,
       model_count: 23,
       discovered_model_count: 23,
+      total_model_count: 39,
       enabled_model_count: 12,
       cooling_member_count: 0,
       failure_count: 0,
@@ -1863,7 +1864,7 @@ describe("Channels key-pool deep-link", () => {
     expect(row).not.toBeNull();
     expect(
       within(row as HTMLElement).getByRole("button", { name: /Manage models for WorkBuddy/ }),
-    ).toHaveTextContent("12/23");
+    ).toHaveTextContent("12/39");
     expect(screen.getByText("Enabled / total models")).toHaveAttribute(
       "title",
       "The left number is currently enabled; the right is the channel model total. Click to manage models.",
@@ -1991,6 +1992,7 @@ describe("Channels key-pool deep-link", () => {
         row.textContent?.includes("WorkBuddy"),
       );
     await waitFor(() => expect(workBuddyRow()).toHaveClass("is-selected"));
+    expect(workBuddyRow()?.querySelector(".channel-model-count-pair")).toHaveTextContent("12/39");
   });
 
   it("keeps the second key separate before and after syncing models", async () => {

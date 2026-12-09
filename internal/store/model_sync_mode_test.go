@@ -160,6 +160,7 @@ func TestListOverviewsCountsAdoptedModelsNotRoutes(t *testing.T) {
 	db := openTestDB(t)
 	channelID := syncModeFixture(t, db, "shared-alias-ch", domain.ModelSyncModeManual)
 	otherChannelID := syncModeFixture(t, db, "other-ch", domain.ModelSyncModeManual)
+	reconcile(t, db, channelID, "candidate-a", "candidate-b")
 
 	// One route named after the alias, four members from this channel (one per
 	// real model), plus one member from another channel which must not count.
@@ -201,6 +202,15 @@ func TestListOverviewsCountsAdoptedModelsNotRoutes(t *testing.T) {
 
 	if got := counts[channelID]; got != 5 {
 		t.Errorf("model_count = %d, want 5 (four alias-mapped reals + one plain pattern)", got)
+	}
+	var total int
+	for _, overview := range rows {
+		if overview.Channel.ID == channelID {
+			total = overview.TotalModelCount
+		}
+	}
+	if total != 3 {
+		t.Errorf("total_model_count = %d, want 3 (two discovered models + one custom route)", total)
 	}
 	if got := counts[otherChannelID]; got != 1 {
 		t.Errorf("other channel model_count = %d, want 1", got)
