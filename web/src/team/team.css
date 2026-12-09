@@ -9,11 +9,7 @@
      every button here look like a different product. */
   --team-accent: var(--primary, #275b85);
   color: var(--team-ink);
-  font:
-    400 14px/1.6 Inter,
-    "Segoe UI",
-    "Microsoft YaHei",
-    sans-serif;
+  font: 400 14px/1.6 var(--font);
   min-width: 0;
 }
 .team-surface *,
@@ -24,7 +20,7 @@
   font-size: 26px;
   font-weight: 600;
   margin: 0;
-  letter-spacing: -0.6px;
+  letter-spacing: 0;
 }
 .team-surface h2,
 .team-modal h2 {
@@ -93,7 +89,7 @@
   gap: 7px;
   padding: 8px 13px;
   border: 1px solid var(--team-line, #dde5ed);
-  border-radius: 5px;
+  border-radius: var(--radius-sm, 7px);
   background: var(--team-bg, #fff);
   color: var(--team-ink, #1c3043);
   text-decoration: none;
@@ -115,13 +111,6 @@
   border-color: transparent;
   background: transparent;
 }
-.team-section {
-  padding: 21px;
-  background: var(--team-bg);
-  border: 1px solid var(--team-line);
-  border-radius: 6px;
-  margin-bottom: 20px;
-}
 .team-field {
   display: grid;
   gap: 7px;
@@ -135,14 +124,13 @@
 }
 .team-field input:not([type="checkbox"]),
 .team-field select,
-.team-field textarea,
-.team-search {
+.team-field textarea {
   width: 100%;
   min-height: 39px;
   border: 1px solid var(--team-line, #dde5ed);
   background: var(--team-bg, #fff);
   color: var(--team-ink, #1c3043);
-  border-radius: 5px;
+  border-radius: var(--radius-sm, 7px);
   padding: 9px 11px;
 }
 .team-field textarea {
@@ -172,10 +160,6 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 24px;
-}
-.team-search {
-  max-width: 300px;
-  margin-bottom: 16px;
 }
 .team-actions {
   display: flex;
@@ -825,9 +809,6 @@
   .team-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .team-section {
-    padding: 15px;
-  }
   .team-actions {
     flex-wrap: wrap;
   }
@@ -895,8 +876,7 @@
     min-height: 44px;
   }
   .team-field input,
-  .team-field select,
-  .team-search {
+  .team-field select {
     font-size: 16px;
   }
 }

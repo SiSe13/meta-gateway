@@ -203,6 +203,7 @@ func (h *TryHandler) tryChat(w http.ResponseWriter, r *http.Request) {
 		Model:           model,
 		Body:            body,
 		Stream:          request.Stream,
+		ClientIP:        ClientIP(r).String(),
 		PreferChannelID: request.ChannelID,
 		PreferMemberID:  request.MemberID,
 		// 试调 is a diagnostic: it must not cool the channel down (which would
@@ -592,6 +593,7 @@ func (h *TryHandler) tryImage(w http.ResponseWriter, r *http.Request) {
 		Method:          http.MethodPost,
 		OpenAIPath:      plan.Endpoint,
 		ContentType:     contentType,
+		ClientIP:        ClientIP(r).String(),
 		PreferChannelID: request.ChannelID,
 		PreferMemberID:  request.MemberID,
 		Diagnostic:      true,

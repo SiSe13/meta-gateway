@@ -413,69 +413,107 @@ func (a *AnthropicModelAdapter) ListModels(ctx context.Context, baseURL, apiKey 
 	if err != nil {
 		return nil, &Error{Kind: ErrorInvalidURL}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil, &Error{Kind: ErrorInvalidURL}
-	}
-	req.Header.Set("x-api-key", apiKey)
-	req.Header.Set("anthropic-version", AnthropicAPIVersion)
-	req.Header.Set("Accept", "application/json")
-	resp, err := a.client.Do(req)
-	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return nil, err
+	unique := make(map[string]struct{})
+	seenCursors := make(map[string]struct{})
+	cursor := ""
+	totalBytes := 0
+	for page := 0; page < maxModelPages; page++ {
+		pageURL, err := anthropicModelsPageURL(endpoint, cursor)
+		if err != nil {
+			return nil, &Error{Kind: ErrorInvalidURL}
 		}
-		return nil, &Error{Kind: ErrorTransport}
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, &Error{Kind: ErrorStatus, Status: resp.StatusCode, RetryAfter: retryAfterFromHeader(resp.Header)}
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxModelResponseBytes+1))
-	if err != nil {
-		return nil, &Error{Kind: ErrorTransport}
-	}
-	if len(body) > maxModelResponseBytes {
-		return nil, &Error{Kind: ErrorTooLarge}
-	}
-	var payload struct {
-		Data []struct {
-			ID string `json:"id"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(body, &payload); err != nil {
-		// Some Anthropic-compatible hosts wrap differently; try models array.
-		var alt struct {
-			Models []struct {
-				ID string `json:"id"`
-			} `json:"models"`
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, pageURL, nil)
+		if err != nil {
+			return nil, &Error{Kind: ErrorInvalidURL}
 		}
-		if err2 := json.Unmarshal(body, &alt); err2 != nil || len(alt.Models) == 0 {
+		req.Header.Set("x-api-key", apiKey)
+		req.Header.Set("anthropic-version", AnthropicAPIVersion)
+		req.Header.Set("Accept", "application/json")
+		resp, err := a.client.Do(req)
+		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return nil, err
+			}
+			return nil, &Error{Kind: ErrorTransport}
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			resp.Body.Close()
+			return nil, &Error{Kind: ErrorStatus, Status: resp.StatusCode, RetryAfter: retryAfterFromHeader(resp.Header)}
+		}
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxModelResponseBytes+1))
+		resp.Body.Close()
+		if readErr != nil {
+			return nil, &Error{Kind: ErrorTransport}
+		}
+		if len(body) > maxModelResponseBytes {
+			return nil, &Error{Kind: ErrorTooLarge}
+		}
+		var payload struct {
+			Data    json.RawMessage `json:"data"`
+			Models  json.RawMessage `json:"models"`
+			HasMore bool            `json:"has_more"`
+			LastID  string          `json:"last_id"`
+		}
+		if err := json.Unmarshal(body, &payload); err != nil {
 			return nil, &Error{Kind: ErrorPayload}
 		}
-		unique := make(map[string]struct{}, len(alt.Models))
-		for _, item := range alt.Models {
-			id := strings.TrimSpace(item.ID)
-			if id != "" {
-				unique[id] = struct{}{}
+		rawItems := payload.Data
+		if len(rawItems) == 0 {
+			// 兼容只返回 models 数组的 Anthropic 兼容站。
+			rawItems = payload.Models
+		}
+		if len(rawItems) == 0 {
+			return nil, &Error{Kind: ErrorPayload}
+		}
+		var items []struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(rawItems, &items); err != nil {
+			return nil, &Error{Kind: ErrorPayload}
+		}
+		models := make([]string, 0, len(items))
+		for _, item := range items {
+			if id := strings.TrimSpace(item.ID); id != "" {
+				models = append(models, id)
 			}
 		}
-		return sortedKeys(unique), nil
-	}
-	if len(payload.Data) == 0 {
-		return nil, &Error{Kind: ErrorPayload}
-	}
-	unique := make(map[string]struct{}, len(payload.Data))
-	for _, item := range payload.Data {
-		id := strings.TrimSpace(item.ID)
-		if id != "" {
-			unique[id] = struct{}{}
+		var withinLimits bool
+		totalBytes, withinLimits = addModelPage(unique, models, totalBytes, len(body))
+		if !withinLimits {
+			return nil, &Error{Kind: ErrorTooLarge}
 		}
+		if !payload.HasMore {
+			if len(items) > 0 && len(unique) == 0 {
+				return nil, &Error{Kind: ErrorPayload}
+			}
+			return sortedKeys(unique), nil
+		}
+		nextCursor := strings.TrimSpace(payload.LastID)
+		if nextCursor == "" {
+			return nil, &Error{Kind: ErrorPayload}
+		}
+		if _, exists := seenCursors[nextCursor]; exists {
+			return nil, &Error{Kind: ErrorPayload}
+		}
+		seenCursors[nextCursor] = struct{}{}
+		cursor = nextCursor
 	}
-	if len(unique) == 0 {
-		return nil, &Error{Kind: ErrorPayload}
+	return nil, &Error{Kind: ErrorPayload}
+}
+
+// anthropicModelsPageURL 把 Anthropic 返回的末项游标接到下一页请求上。
+func anthropicModelsPageURL(endpoint, cursor string) (string, error) {
+	if cursor == "" {
+		return endpoint, nil
 	}
-	return sortedKeys(unique), nil
+	parsed, err := url.Parse(endpoint)
+	if err != nil {
+		return "", err
+	}
+	query := parsed.Query()
+	query.Set("after_id", cursor)
+	parsed.RawQuery = query.Encode()
+	return parsed.String(), nil
 }
 
 func sortedKeys(values map[string]struct{}) []string {

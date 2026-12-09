@@ -257,7 +257,7 @@ func peekStreamStartWithPolicyTimeout(body io.ReadCloser, timeout time.Duration,
 		// Closing the body unblocks the pending Read (http guarantees this),
 		// which releases the goroutine; the result is discarded.
 		_ = body.Close()
-		return nil, false, fmt.Errorf("first byte timeout after %s", timeout)
+		return nil, false, fmt.Errorf("%w after %s", errFirstByteTimeout, timeout)
 	}
 }
 

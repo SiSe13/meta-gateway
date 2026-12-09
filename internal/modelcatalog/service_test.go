@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lan/meta-gateway/internal/domain"
 	"github.com/lan/meta-gateway/internal/store"
@@ -367,6 +368,68 @@ func TestFetchKeepsWorkingWhenOneSourceIsDown(t *testing.T) {
 	})
 	if _, err := bothBroken.Sync(context.Background(), []string{"gpt-5"}, DefaultPolicy); err == nil {
 		t.Fatal("expected an error when every source fails")
+	}
+}
+
+func TestFetchDownloadsCatalogSourcesConcurrently(t *testing.T) {
+	db, err := store.OpenTest(t.TempDir())
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	slowStarted := make(chan struct{}, 1)
+	fastStarted := make(chan struct{}, 1)
+	releaseSlow := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		slowStarted <- struct{}{}
+		<-releaseSlow
+		_, _ = w.Write([]byte(litellmFixture))
+	}))
+	t.Cleanup(slow.Close)
+	fast := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fastStarted <- struct{}{}
+		_, _ = w.Write([]byte(modelsDevFixture))
+	}))
+	t.Cleanup(fast.Close)
+
+	service := New(db, Options{
+		Client: slow.Client(),
+		URLs: map[string]string{
+			SourceLiteLLM:   slow.URL,
+			SourceModelsDev: fast.URL,
+		},
+	})
+	type fetchResult struct {
+		entries  []Entry
+		problems []string
+		err      error
+	}
+	done := make(chan fetchResult, 1)
+	go func() {
+		entries, problems, fetchErr := service.Fetch(context.Background())
+		done <- fetchResult{entries: entries, problems: problems, err: fetchErr}
+	}()
+
+	for name, started := range map[string]<-chan struct{}{
+		"LiteLLM":    slowStarted,
+		"models.dev": fastStarted,
+	} {
+		select {
+		case <-started:
+		case <-time.After(2 * time.Second):
+			close(releaseSlow)
+			t.Fatalf("%s request did not start while the other source was pending", name)
+		}
+	}
+	close(releaseSlow)
+	select {
+	case result := <-done:
+		if result.err != nil || len(result.entries) == 0 || len(result.problems) != 0 {
+			t.Fatalf("fetch result: entries=%d problems=%v err=%v", len(result.entries), result.problems, result.err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("fetch did not finish after both sources were released")
 	}
 }
 

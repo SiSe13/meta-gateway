@@ -2,12 +2,16 @@
 package proxy
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/meta-gateway/internal/relay"
 )
 
 // upstreamKey is one entry of a channel's key pool: the plaintext secret to
@@ -30,10 +34,8 @@ type upstreamKey struct {
 // Credentials that cannot serve the requested model are skipped: a models_csv
 // allowlist that does not cover it, or — when no explicit allowlist exists — a
 // key whose recorded discovery set never listed it (empty model = no
-// filtering). Keys are only excluded through those filters and their own
-// status/kind; there is no per-key failure bookkeeping in the relay path, so a
-// key that is enabled but broken upstream stays in the pool (mark it disabled,
-// or demote it to the backup tier, to take it out of rotation).
+// filtering). Brief upstream failures only demote a key within this channel;
+// they never remove it from the pool or affect another channel sharing it.
 //
 // The discovered-set hint is best effort: when NOTHING claims the model (a
 // renamed/aliased/custom name no key ever listed), the pool fails open with
@@ -118,7 +120,7 @@ func (s *Service) filterAPIKeyPool(channel domain.Channel, model string) ([]upst
 			appendCredential(&pool[index])
 		}
 	}
-	return s.orderAndDecryptPool(usable)
+	return s.orderAndDecryptPool(usable, channel.ID)
 }
 
 // orderAndDecryptPool turns the usable credentials into the final try order:
@@ -126,7 +128,7 @@ func (s *Service) filterAPIKeyPool(channel domain.Channel, model string) ([]upst
 // so equal-priority keys share the load. Credentials whose secret cannot be
 // decrypted are dropped silently — that is local key material, not an upstream
 // signal — and an empty result is reported as an unavailable credential.
-func (s *Service) orderAndDecryptPool(usable []domain.Credential) ([]upstreamKey, error) {
+func (s *Service) orderAndDecryptPool(usable []domain.Credential, channelID int64) ([]upstreamKey, error) {
 	sort.SliceStable(usable, func(i, j int) bool {
 		if usable[i].Priority != usable[j].Priority {
 			return usable[i].Priority > usable[j].Priority
@@ -135,6 +137,10 @@ func (s *Service) orderAndDecryptPool(usable []domain.Credential) ([]upstreamKey
 	})
 	// One advance per resolution; every tier of this pool shares the offset.
 	offset := s.keyPoolCursor.Add(1) - 1
+	now := time.Now()
+	if s.now != nil {
+		now = s.now()
+	}
 	keys := make([]upstreamKey, 0, len(usable))
 	for start := 0; start < len(usable); {
 		end := start
@@ -142,17 +148,27 @@ func (s *Service) orderAndDecryptPool(usable []domain.Credential) ([]upstreamKey
 			end++
 		}
 		tier := usable[start:end]
-		shift := 0
-		if len(tier) > 1 {
-			shift = int(offset % uint64(len(tier)))
-		}
-		for index := range tier {
-			credential := tier[(shift+index)%len(tier)]
-			plaintext, err := s.enc.Decrypt(string(credential.SecretEnc))
-			if err != nil || len(plaintext) == 0 {
-				continue
+		var healthy, cooling []domain.Credential
+		for _, credential := range tier {
+			if s.upstreamKeyFailed(channelID, credential.ID, now) {
+				cooling = append(cooling, credential)
+			} else {
+				healthy = append(healthy, credential)
 			}
-			keys = append(keys, upstreamKey{Secret: string(plaintext), CredentialID: credential.ID})
+		}
+		for _, group := range [][]domain.Credential{healthy, cooling} {
+			shift := 0
+			if len(group) > 1 {
+				shift = int(offset % uint64(len(group)))
+			}
+			for index := range group {
+				credential := group[(shift+index)%len(group)]
+				plaintext, err := s.enc.Decrypt(string(credential.SecretEnc))
+				if err != nil || len(plaintext) == 0 {
+					continue
+				}
+				keys = append(keys, upstreamKey{Secret: string(plaintext), CredentialID: credential.ID})
+			}
 		}
 		start = end
 	}
@@ -160,6 +176,99 @@ func (s *Service) orderAndDecryptPool(usable []domain.Credential) ([]upstreamKey
 		return nil, ErrCredential
 	}
 	return keys, nil
+}
+
+// upstreamKeyFailed 返回 Key 是否仍处于短期失败窗口。
+func (s *Service) upstreamKeyFailed(channelID, credentialID int64, now time.Time) bool {
+	if channelID <= 0 || credentialID <= 0 {
+		return false
+	}
+	key := upstreamKeyFailureKey{channelID: channelID, credentialID: credentialID}
+	s.upstreamKeyMu.Lock()
+	defer s.upstreamKeyMu.Unlock()
+	failure, ok := s.upstreamKeyFailures[key]
+	if !ok {
+		return false
+	}
+	if !failure.Until.After(now) {
+		delete(s.upstreamKeyFailures, key)
+		return false
+	}
+	return true
+}
+
+// shouldDemoteUpstreamKey 判断这次失败是否该记到 Key 头上。
+//
+// 调用方自己断开、请求已过期、本地适配器报错，都不是上游 Key 的问题：
+// 把它们也算进失败窗口，会让一个健康 Key 因为客户端取消被排到队尾。
+// 只有真正打到上游之后才失败的请求才算（包括上游超时——那时 ctx 仍活着）。
+func shouldDemoteUpstreamKey(ctx context.Context, result *relay.Result) bool {
+	if result == nil || result.Err == nil {
+		return false
+	}
+	if errors.Is(result.Err, errFirstByteTimeout) {
+		return false
+	}
+	if isLocalFailure(result.Err) {
+		return false
+	}
+	if ctx != nil && ctx.Err() != nil {
+		return false
+	}
+	if errors.Is(result.Err, context.Canceled) {
+		return false
+	}
+	return true
+}
+
+// markUpstreamKeyFailure 把失败 Key 暂时排到同优先级末尾，窗口最多一分钟。
+func (s *Service) markUpstreamKeyFailure(channelID, credentialID int64) {
+	if channelID <= 0 || credentialID <= 0 {
+		return
+	}
+	now := time.Now()
+	if s.now != nil {
+		now = s.now()
+	}
+	s.upstreamKeyMu.Lock()
+	defer s.upstreamKeyMu.Unlock()
+	if s.upstreamKeyFailures == nil {
+		s.upstreamKeyFailures = make(map[upstreamKeyFailureKey]upstreamKeyFailure)
+	}
+	for key, failure := range s.upstreamKeyFailures {
+		if !failure.Until.After(now) {
+			delete(s.upstreamKeyFailures, key)
+		}
+	}
+	key := upstreamKeyFailureKey{channelID: channelID, credentialID: credentialID}
+	failure := s.upstreamKeyFailures[key]
+	failure.Streak++
+	delay := 15 * time.Second
+	if failure.Streak > 1 {
+		delay = time.Minute
+	}
+	failure.Until = now.Add(delay)
+	if _, exists := s.upstreamKeyFailures[key]; !exists && len(s.upstreamKeyFailures) >= 4096 {
+		var oldest upstreamKeyFailureKey
+		var oldestUntil time.Time
+		for candidate, state := range s.upstreamKeyFailures {
+			if oldestUntil.IsZero() || state.Until.Before(oldestUntil) {
+				oldest, oldestUntil = candidate, state.Until
+			}
+		}
+		delete(s.upstreamKeyFailures, oldest)
+	}
+	s.upstreamKeyFailures[key] = failure
+}
+
+// clearUpstreamKeyFailure 在成功请求后恢复 Key 的正常轮转。
+func (s *Service) clearUpstreamKeyFailure(channelID, credentialID int64) {
+	if channelID <= 0 || credentialID <= 0 {
+		return
+	}
+	s.upstreamKeyMu.Lock()
+	delete(s.upstreamKeyFailures, upstreamKeyFailureKey{channelID: channelID, credentialID: credentialID})
+	s.upstreamKeyMu.Unlock()
 }
 
 // modelAllowedByKey reports whether a key's model allowlist (models_csv)

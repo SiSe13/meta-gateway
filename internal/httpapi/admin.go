@@ -170,6 +170,7 @@ func (h *AdminHandler) Register(r chi.Router) {
 	r.Put("/route-members/{id}", h.updateRouteMember)
 	r.Post("/route-members/{id}/clear-health", h.clearRouteMemberHealth)
 	r.Delete("/route-members/{id}", h.deleteRouteMember)
+	r.Post("/route-members/{id}/empty-route", h.deleteRouteMemberAndEmptyRoute)
 	// Route member groups
 	r.Post("/routes/{routeId}/groups/rename", h.renameRouteMemberGroup)
 	r.Post("/routes/{routeId}/groups/copy", h.copyRouteMemberGroup)

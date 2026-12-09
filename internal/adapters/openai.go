@@ -15,6 +15,25 @@ import (
 )
 
 const maxModelResponseBytes = 2 << 20
+const maxModelTotalBytes = 16 << 20
+const maxModelCount = 50000
+const maxModelPages = 100
+
+func addModelPage(unique map[string]struct{}, page []string, totalBytes, pageBytes int) (int, bool) {
+	if pageBytes > maxModelTotalBytes-totalBytes {
+		return totalBytes, false
+	}
+	for _, model := range page {
+		if _, exists := unique[model]; exists {
+			continue
+		}
+		if len(unique) >= maxModelCount {
+			return totalBytes, false
+		}
+		unique[model] = struct{}{}
+	}
+	return totalBytes + pageBytes, true
+}
 
 type ErrorKind string
 
@@ -128,32 +147,90 @@ func (a *OpenAIModelAdapter) ListCatalogModels(ctx context.Context, baseURL stri
 }
 
 func (a *OpenAIModelAdapter) listModelsAt(ctx context.Context, endpoint, apiKey string) ([]string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil, &Error{Kind: ErrorInvalidURL}
-	}
-	req.Header.Set("Authorization", "Bearer "+apiKey)
-	req.Header.Set("Accept", "application/json")
-	resp, err := a.client.Do(req)
-	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	unique := make(map[string]struct{})
+	seenCursors := make(map[string]struct{})
+	cursor := ""
+	totalBytes := 0
+	for page := 0; page < maxModelPages; page++ {
+		pageURL, err := openAIModelsPageURL(endpoint, cursor)
+		if err != nil {
+			return nil, &Error{Kind: ErrorInvalidURL}
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, pageURL, nil)
+		if err != nil {
+			return nil, &Error{Kind: ErrorInvalidURL}
+		}
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+		req.Header.Set("Accept", "application/json")
+		resp, err := a.client.Do(req)
+		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return nil, err
+			}
+			return nil, &Error{Kind: ErrorTransport}
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			resp.Body.Close()
+			return nil, &Error{Kind: ErrorStatus, Status: resp.StatusCode, RetryAfter: retryAfterFromHeader(resp.Header)}
+		}
+		body, err := io.ReadAll(io.LimitReader(resp.Body, maxModelResponseBytes+1))
+		resp.Body.Close()
+		if err != nil {
+			return nil, &Error{Kind: ErrorTransport}
+		}
+		if len(body) > maxModelResponseBytes {
+			return nil, &Error{Kind: ErrorTooLarge}
+		}
+		models, err := parseModelList(body)
+		if err != nil {
 			return nil, err
 		}
-		return nil, &Error{Kind: ErrorTransport}
+		var withinLimits bool
+		totalBytes, withinLimits = addModelPage(unique, models, totalBytes, len(body))
+		if !withinLimits {
+			return nil, &Error{Kind: ErrorTooLarge}
+		}
+		var pageInfo struct {
+			Data []struct {
+				ID string `json:"id"`
+			} `json:"data"`
+			HasMore bool   `json:"has_more"`
+			LastID  string `json:"last_id"`
+		}
+		if err := json.Unmarshal(body, &pageInfo); err != nil || !pageInfo.HasMore {
+			return sortedKeys(unique), nil
+		}
+		nextCursor := strings.TrimSpace(pageInfo.LastID)
+		if nextCursor == "" && len(pageInfo.Data) > 0 {
+			if cursorFromData := strings.TrimSpace(pageInfo.Data[len(pageInfo.Data)-1].ID); cursorFromData != "" {
+				nextCursor = cursorFromData
+			}
+		}
+		if nextCursor == "" {
+			return nil, &Error{Kind: ErrorPayload}
+		}
+		if _, exists := seenCursors[nextCursor]; exists {
+			return nil, &Error{Kind: ErrorPayload}
+		}
+		seenCursors[nextCursor] = struct{}{}
+		cursor = nextCursor
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, &Error{Kind: ErrorStatus, Status: resp.StatusCode, RetryAfter: retryAfterFromHeader(resp.Header)}
+	return nil, &Error{Kind: ErrorPayload}
+}
+
+// openAIModelsPageURL 把上一页末尾模型 ID 编码为 OpenAI 风格的 after 游标。
+func openAIModelsPageURL(endpoint, cursor string) (string, error) {
+	if cursor == "" {
+		return endpoint, nil
 	}
-	limited := io.LimitReader(resp.Body, maxModelResponseBytes+1)
-	body, err := io.ReadAll(limited)
+	parsed, err := url.Parse(endpoint)
 	if err != nil {
-		return nil, &Error{Kind: ErrorTransport}
+		return "", err
 	}
-	if len(body) > maxModelResponseBytes {
-		return nil, &Error{Kind: ErrorTooLarge}
-	}
-	return parseModelList(body)
+	query := parsed.Query()
+	query.Set("after", cursor)
+	parsed.RawQuery = query.Encode()
+	return parsed.String(), nil
 }
 
 // modelEndpointFallbackAllowed limits retries to answers that can actually

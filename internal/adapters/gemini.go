@@ -486,49 +486,90 @@ func (a *GeminiModelAdapter) ListModels(ctx context.Context, baseURL, apiKey str
 	if err != nil {
 		return nil, &Error{Kind: ErrorInvalidURL}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil, &Error{Kind: ErrorInvalidURL}
-	}
-	req.Header.Set("x-goog-api-key", apiKey)
-	req.Header.Set("Accept", "application/json")
-	resp, err := a.client.Do(req)
-	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return nil, err
+	unique := make(map[string]struct{})
+	seenTokens := make(map[string]struct{})
+	pageToken := ""
+	totalBytes := 0
+	for page := 0; page < maxModelPages; page++ {
+		pageURL, err := geminiModelsPageURL(endpoint, pageToken)
+		if err != nil {
+			return nil, &Error{Kind: ErrorInvalidURL}
 		}
-		return nil, &Error{Kind: ErrorTransport}
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, &Error{Kind: ErrorStatus, Status: resp.StatusCode, RetryAfter: retryAfterFromHeader(resp.Header)}
-	}
-	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxModelResponseBytes+1))
-	if readErr != nil {
-		return nil, &Error{Kind: ErrorTransport}
-	}
-	if len(body) > maxModelResponseBytes {
-		return nil, &Error{Kind: ErrorTooLarge}
-	}
-	var payload struct {
-		Models []struct {
-			Name string `json:"name"`
-		} `json:"models"`
-	}
-	if err := json.Unmarshal(body, &payload); err != nil {
-		return nil, &Error{Kind: ErrorPayload}
-	}
-	unique := make(map[string]struct{}, len(payload.Models))
-	for _, model := range payload.Models {
-		name := strings.TrimSpace(strings.TrimPrefix(model.Name, "models/"))
-		if name != "" {
-			unique[name] = struct{}{}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, pageURL, nil)
+		if err != nil {
+			return nil, &Error{Kind: ErrorInvalidURL}
 		}
+		req.Header.Set("x-goog-api-key", apiKey)
+		req.Header.Set("Accept", "application/json")
+		resp, err := a.client.Do(req)
+		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return nil, err
+			}
+			return nil, &Error{Kind: ErrorTransport}
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			resp.Body.Close()
+			return nil, &Error{Kind: ErrorStatus, Status: resp.StatusCode, RetryAfter: retryAfterFromHeader(resp.Header)}
+		}
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxModelResponseBytes+1))
+		resp.Body.Close()
+		if readErr != nil {
+			return nil, &Error{Kind: ErrorTransport}
+		}
+		if len(body) > maxModelResponseBytes {
+			return nil, &Error{Kind: ErrorTooLarge}
+		}
+		var payload struct {
+			Models []struct {
+				Name string `json:"name"`
+			} `json:"models"`
+			NextPageToken string `json:"nextPageToken"`
+		}
+		if err := json.Unmarshal(body, &payload); err != nil {
+			return nil, &Error{Kind: ErrorPayload}
+		}
+		models := make([]string, 0, len(payload.Models))
+		for _, model := range payload.Models {
+			name := strings.TrimSpace(strings.TrimPrefix(model.Name, "models/"))
+			if name != "" {
+				models = append(models, name)
+			}
+		}
+		var withinLimits bool
+		totalBytes, withinLimits = addModelPage(unique, models, totalBytes, len(body))
+		if !withinLimits {
+			return nil, &Error{Kind: ErrorTooLarge}
+		}
+		nextToken := strings.TrimSpace(payload.NextPageToken)
+		if nextToken == "" {
+			models := make([]string, 0, len(unique))
+			for name := range unique {
+				models = append(models, name)
+			}
+			sort.Strings(models)
+			return models, nil
+		}
+		if _, exists := seenTokens[nextToken]; exists {
+			return nil, &Error{Kind: ErrorPayload}
+		}
+		seenTokens[nextToken] = struct{}{}
+		pageToken = nextToken
 	}
-	models := make([]string, 0, len(unique))
-	for name := range unique {
-		models = append(models, name)
+	return nil, &Error{Kind: ErrorPayload}
+}
+
+// geminiModelsPageURL 把 Gemini 返回的分页令牌编码进下一页地址。
+func geminiModelsPageURL(endpoint, pageToken string) (string, error) {
+	if pageToken == "" {
+		return endpoint, nil
 	}
-	sort.Strings(models)
-	return models, nil
+	parsed, err := url.Parse(endpoint)
+	if err != nil {
+		return "", err
+	}
+	query := parsed.Query()
+	query.Set("pageToken", pageToken)
+	parsed.RawQuery = query.Encode()
+	return parsed.String(), nil
 }

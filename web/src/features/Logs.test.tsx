@@ -53,6 +53,7 @@ function renderLogs(initialEntry = "/logs", rows?: unknown[]) {
             status: 200,
             latency_ms: 100,
             attempt: 1,
+            client_ip: "203.0.113.7",
           },
           {
             id: 1,
@@ -91,6 +92,14 @@ function renderLogs(initialEntry = "/logs", rows?: unknown[]) {
                 eligible: false,
                 reasons: ["member_disabled"],
                 candidate: { channel: { id: 4, name: "备用线路" } },
+              },
+            ],
+            replay_decisions: [
+              {
+                stage: "no_response",
+                error_class: "replay_stopped_upstream_accepted_stream_failed",
+                allow_cross_channel_failover: false,
+                reason_code: "upstream_accepted_stream_failed",
               },
             ],
           },
@@ -318,6 +327,13 @@ describe("proxy log filters", () => {
 });
 
 describe("log row drill-down", () => {
+  it("shows the resolved client IP in request records", async () => {
+    renderLogs();
+
+    expect(await screen.findByText("fast-model")).toBeInTheDocument();
+    expect(screen.getByText("203.0.113.7")).toBeInTheDocument();
+  });
+
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
@@ -401,6 +417,49 @@ describe("log row drill-down", () => {
     expect(screen.getByText("attempt 3")).toBeInTheDocument();
   });
 
+  it("labels a failed final hop as the last attempt, not the final answer", async () => {
+    renderLogs("/logs", [
+      {
+        id: 10,
+        request_id: "req-failed-final-hop",
+        model: "gpt-5",
+        status: 502,
+        latency_ms: 500,
+        attempt: 2,
+        channel_id: 3,
+        created_at: "2026-09-30T10:00:00Z",
+        attempts: [
+          {
+            log_id: 9,
+            attempt: 1,
+            channel_id: 2,
+            model: "gpt-5",
+            status: 502,
+            latency_ms: 300,
+            error_detail: "upstream timeout",
+            created_at: "2026-09-30T10:00:00Z",
+          },
+          {
+            log_id: 10,
+            attempt: 2,
+            channel_id: 3,
+            model: "gpt-5",
+            status: 502,
+            latency_ms: 500,
+            error_detail: "context canceled",
+            created_at: "2026-09-30T10:00:00Z",
+            final: true,
+          },
+        ],
+      },
+    ]);
+
+    fireEvent.click(await screen.findByText("gpt-5"));
+    expect(await screen.findByText("Failover chain")).toBeInTheDocument();
+    expect(screen.getByText("last attempt")).toBeInTheDocument();
+    expect(screen.queryByText("final")).not.toBeInTheDocument();
+  });
+
   it("shows routing modes and decision reasons in Chinese", async () => {
     localStorage.setItem("meta-gateway.locale", "zh-CN");
     renderLogs("/logs", [
@@ -420,6 +479,10 @@ describe("log row drill-down", () => {
     expect(await screen.findByText("路由决策")).toBeInTheDocument();
     expect(screen.getByText("延迟优先")).toBeInTheDocument();
     expect(screen.getByText("粘性未中：冷却中")).toBeInTheDocument();
+    expect(screen.getByText("未切换渠道")).toBeInTheDocument();
+    expect(
+      screen.getByText("上游已返回 2xx，但流首字节超时；为避免重复执行和重复计费，已停止切换"),
+    ).toBeInTheDocument();
     expect(screen.getByText("成员已停用")).toBeInTheDocument();
     expect(screen.queryByText("latency")).not.toBeInTheDocument();
     expect(screen.queryByText("cooling_down")).not.toBeInTheDocument();
@@ -828,6 +891,38 @@ describe("logs refresh", () => {
     expect(requests.at(-1)?.get("since")).toBe("2026-10-08T12:05:00.000Z");
     // The re-anchor is the refresh, so it is one request per query — not two.
     expect(requests).toHaveLength(2);
+  });
+
+  it("keeps the current rows visible while the rolling window refreshes", async () => {
+    renderLogs();
+    await screen.findByText("fast-model");
+
+    const fetchMock = vi.mocked(globalThis.fetch);
+    const originalFetch = fetchMock.getMockImplementation();
+    if (!originalFetch) throw new Error("Expected the logs fetch mock to be installed");
+    const callsBeforeRefresh = fetchMock.mock.calls.length;
+    let releaseRefresh!: () => void;
+    const refreshGate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    fetchMock.mockImplementation(async (input) => {
+      const path = new URL(String(input), "http://localhost").pathname;
+      if (path === "/admin/proxy-logs" || path.endsWith("/latency-histogram")) {
+        await refreshGate;
+      }
+      return originalFetch(input);
+    });
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(callsBeforeRefresh + 2),
+    );
+
+    expect(screen.getByText("fast-model")).toBeInTheDocument();
+    expect(screen.queryByText("Loading")).not.toBeInTheDocument();
+
+    releaseRefresh();
+    await waitFor(() => expect(screen.getByText("slow-model")).toBeInTheDocument());
   });
 
   it("still refreshes an absolute window, which cannot re-anchor", async () => {

@@ -144,6 +144,10 @@ function stubPanelEndpoints(deletions: string[] = [], puts: string[] = []) {
         deletions.push(path);
         return jsonResponse({ ok: true });
       }
+      if (method === "POST" && path.includes("/empty-route")) {
+        deletions.push(path);
+        return jsonResponse({ status: "deleted", route_deleted: !path.includes("/23/") });
+      }
       if (path.includes("/admin/channels")) return jsonResponse([CHANNEL, AUTO_CHANNEL]);
       if (path.includes("/admin/discovery/models")) return jsonResponse(MODELS);
       if (path.includes("/admin/routes/overview")) return jsonResponse(ROUTE_OVERVIEWS);
@@ -351,18 +355,16 @@ describe("ChannelModelsPanel", () => {
     const gptRow = screen.getByText("gpt-4o").closest("li")!;
     fireEvent.click(within(gptRow).getByRole("checkbox"));
     await waitFor(() => {
-      expect(deletions.some((d) => /\/admin\/route-members\/21$/.test(d))).toBe(true);
+      expect(deletions.some((d) => /\/admin\/route-members\/21\/empty-route$/.test(d))).toBe(true);
     });
-    expect(deletions.some((d) => /\/admin\/routes\/11$/.test(d))).toBe(true);
 
     // shared-model has another channel's live member: binding removed,
     // route stays.
     const sharedRow = screen.getByText("shared-model").closest("li")!;
     fireEvent.click(within(sharedRow).getByRole("checkbox"));
     await waitFor(() => {
-      expect(deletions.some((d) => /\/admin\/route-members\/23$/.test(d))).toBe(true);
+      expect(deletions.some((d) => /\/admin\/route-members\/23\/empty-route$/.test(d))).toBe(true);
     });
-    expect(deletions.some((d) => /\/admin\/routes\/13$/.test(d))).toBe(false);
     expect(deletions.filter((d) => d.includes("/admin/route-members/")).length).toBe(2);
   });
 
@@ -382,6 +384,166 @@ describe("ChannelModelsPanel", () => {
       expect(puts.some((p) => /\/admin\/route-members\/24$/.test(p))).toBe(true);
     });
     expect(deletions.length).toBe(0);
+  });
+
+  it("updates the model switch immediately while the server request is pending", async () => {
+    let gptEnabled = true;
+    let completeUpdate!: () => void;
+    let routeOverviewReads = 0;
+    const updateGate = new Promise<void>((resolve) => {
+      completeUpdate = resolve;
+    });
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path.includes("/admin/route-members/21/empty-route") && init?.method === "POST") {
+        await updateGate;
+        gptEnabled = false;
+        return jsonResponse({ status: "deleted", route_deleted: true });
+      }
+      if (path.includes("/admin/routes/overview")) {
+        routeOverviewReads += 1;
+        const snapshot = structuredClone(ROUTE_OVERVIEWS);
+        snapshot[0]!.members[0]!.member.enabled = gptEnabled;
+        return jsonResponse(snapshot);
+      }
+      if (path.includes("/admin/channels")) return jsonResponse([CHANNEL, AUTO_CHANNEL]);
+      if (path.includes("/admin/discovery/models")) return jsonResponse(MODELS);
+      return jsonResponse({ error: "unexpected" }, 500);
+    });
+    renderPanel();
+    await expandAllGroups();
+
+    const row = screen.getByText("gpt-4o").closest("li")!;
+    const toggle = within(row).getByRole("checkbox");
+    expect(toggle).toBeChecked();
+    fireEvent.click(toggle);
+
+    expect(toggle).not.toBeChecked();
+    expect(toggle).toBeDisabled();
+
+    completeUpdate();
+    await waitFor(() => {
+      expect(within(row).getByRole("checkbox")).not.toBeDisabled();
+      expect(within(row).getByRole("checkbox")).not.toBeChecked();
+    });
+    expect(routeOverviewReads).toBe(1);
+    const filter = screen.getByRole("radiogroup", { name: "按启用状态筛选" });
+    expect(within(filter).getAllByRole("button")[1]).toHaveTextContent("1");
+  });
+
+  it("refreshes credential availability after adopting a model", async () => {
+    let routeOverviewReads = 0;
+    let createdRouteId = 0;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (path === "/admin/routes/overview") {
+        routeOverviewReads += 1;
+        const snapshot = structuredClone(ROUTE_OVERVIEWS);
+        if (createdRouteId) {
+          snapshot.push({
+            route: { id: createdRouteId, model_pattern: "grok-2", enabled: true },
+            members: [
+              {
+                member: {
+                  id: 42,
+                  route_id: createdRouteId,
+                  channel_id: 5,
+                  enabled: true,
+                  auto: true,
+                  manual_override: false,
+                },
+                channel: CHANNEL,
+                credential_usable: true,
+              },
+            ],
+          } as unknown as (typeof snapshot)[number]);
+        }
+        return jsonResponse(snapshot);
+      }
+      if (path === "/admin/routes" && method === "POST") {
+        createdRouteId = 41;
+        return jsonResponse({
+          id: createdRouteId,
+          model_pattern: "grok-2",
+          enabled: true,
+          routing_mode: "auto",
+          created_at: "2026-09-11T00:00:00Z",
+          updated_at: "2026-09-11T00:00:00Z",
+        });
+      }
+      if (path === `/admin/routes/${createdRouteId}/members` && method === "POST") {
+        return jsonResponse({
+          id: 42,
+          route_id: createdRouteId,
+          channel_id: 5,
+          enabled: true,
+          auto: true,
+          manual_override: false,
+          priority: 0,
+          weight: 100,
+          fail_count: 0,
+          created_at: "2026-09-11T00:00:00Z",
+          updated_at: "2026-09-11T00:00:00Z",
+        });
+      }
+      if (path.includes("/admin/channels")) return jsonResponse([CHANNEL, AUTO_CHANNEL]);
+      if (path.includes("/admin/discovery/models")) return jsonResponse(MODELS);
+      return jsonResponse({ error: "unexpected" }, 500);
+    });
+    renderPanel();
+    await expandAllGroups();
+
+    const row = screen.getByText("grok-2").closest("li")!;
+    const toggle = within(row).getByRole("checkbox");
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+
+    await waitFor(() => {
+      expect(within(row).getByRole("checkbox")).not.toBeDisabled();
+      expect(within(row).getByRole("checkbox")).toBeChecked();
+    });
+    expect(routeOverviewReads).toBe(2);
+  });
+
+  it("shows alias-mapped upstream models that are missing from discovery", async () => {
+    const aliasRoute = {
+      route: {
+        id: 14,
+        model_pattern: "outward-alias",
+        enabled: true,
+        mapping_json: JSON.stringify({ real: "hidden-real" }),
+      },
+      members: [
+        {
+          member: {
+            id: 25,
+            route_id: 14,
+            channel_id: 5,
+            enabled: true,
+            auto: true,
+            manual_override: false,
+          },
+        },
+      ],
+    };
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path.includes("/admin/channels")) return jsonResponse([CHANNEL, AUTO_CHANNEL]);
+      if (path.includes("/admin/discovery/models")) return jsonResponse(MODELS);
+      if (path.includes("/admin/routes/overview"))
+        return jsonResponse([...structuredClone(ROUTE_OVERVIEWS), aliasRoute]);
+      return jsonResponse({ error: "unexpected" }, 500);
+    });
+    renderPanel();
+    await expandAllGroups();
+
+    expect(screen.getByText("hidden-real")).toBeInTheDocument();
+    expect(
+      within(screen.getByText("hidden-real").closest("li")!).getByRole("checkbox"),
+    ).toBeChecked();
+    const filter = screen.getByRole("radiogroup", { name: "按启用状态筛选" });
+    expect(within(filter).getAllByRole("button")[0]).toHaveTextContent("5");
   });
 
   it("shows the empty-state line when nothing matches", async () => {
@@ -433,5 +595,37 @@ describe("ChannelModelsPanel", () => {
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0]).toBe("/admin/route-members/22");
     expect(deletes).toEqual([]);
+  });
+
+  it("updates a batch selection locally without refetching route overviews", async () => {
+    let routeOverviewReads = 0;
+    const puts: string[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (path.includes("/admin/route-members/22") && method === "PUT") {
+        puts.push(path);
+        return jsonResponse({ ok: true });
+      }
+      if (path.includes("/admin/channels")) return jsonResponse([CHANNEL, AUTO_CHANNEL]);
+      if (path.includes("/admin/discovery/models")) return jsonResponse(MODELS);
+      if (path.includes("/admin/routes/overview")) {
+        routeOverviewReads += 1;
+        return jsonResponse(ROUTE_OVERVIEWS);
+      }
+      return jsonResponse({ error: "unexpected" }, 500);
+    });
+    renderPanel();
+    await expandAllGroups();
+    fireEvent.click(screen.getByRole("button", { name: "批量选择" }));
+    const row = screen.getByText("deepseek-chat").closest("li")!;
+    fireEvent.click(within(row).getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "启用选中" }));
+
+    await waitFor(() => {
+      expect(puts).toEqual(["/admin/route-members/22"]);
+      expect(within(row).getByRole("checkbox")).toBeChecked();
+    });
+    expect(routeOverviewReads).toBe(1);
   });
 });

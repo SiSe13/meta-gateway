@@ -105,6 +105,7 @@ export function MembersPanel() {
   const visibleUsers = (users.data ?? []).filter((u) =>
     `${u.name} ${u.username}`.toLowerCase().includes(search.toLowerCase()),
   );
+  const selectableVisibleUsers = visibleUsers.filter((u) => u.role !== "owner");
   const queryError = users.error || policies.error;
   const policyNames = (ids: number[]) =>
     ids.map((id) => ({
@@ -200,14 +201,19 @@ export function MembersPanel() {
               <CheckboxControl
                 key="all"
                 aria-label={t("selectAll")}
-                checked={visibleUsers.length > 0 && visibleUsers.every((u) => checked.has(u.id))}
-                onChange={(e) =>
-                  setChecked(
-                    e.target.checked
-                      ? new Set(visibleUsers.filter((u) => u.role !== "owner").map((u) => u.id))
-                      : new Set(),
-                  )
+                checked={
+                  selectableVisibleUsers.length > 0 &&
+                  selectableVisibleUsers.every((u) => checked.has(u.id))
                 }
+                onChange={(e) => {
+                  const visibleIDs = new Set(selectableVisibleUsers.map((u) => u.id));
+                  setChecked((current) => {
+                    const next = new Set(current);
+                    if (e.target.checked) visibleIDs.forEach((id) => next.add(id));
+                    else visibleIDs.forEach((id) => next.delete(id));
+                    return next;
+                  });
+                }}
               />,
               t("name"),
               t("role"),
@@ -654,15 +660,6 @@ function BulkBar({
   );
 }
 
-/**
- * One member in full: their account fields, the keys they own, and the
- * third-party identities bound to the account.
- *
- * The credit fields live in the account form (see the quota section) because
- * granting credit is part of creating or editing a member — it was previously
- * only reachable from a small button back on the list, which is why operators
- * reported that quotas could not be changed from user management at all.
- */
 /**
  * One member's whole record, edited in a centered dialog with a fixed action bar.
  */

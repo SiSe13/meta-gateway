@@ -873,6 +873,7 @@ func TestStreamCacheUsageMetering(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "pi (win32 10.0.26300; x64)")
+	req.Header.Set("X-Forwarded-For", "198.51.100.99")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -928,5 +929,8 @@ func TestStreamCacheUsageMetering(t *testing.T) {
 	}
 	if ua, _ := entry["client_ua"].(string); ua != "pi (win32 10.0.26300; x64)" {
 		t.Fatalf("client_ua=%q; entry=%#v", ua, entry)
+	}
+	if ip, _ := entry["client_ip"].(string); ip != "127.0.0.1" {
+		t.Fatalf("client_ip=%q want trusted peer address, not untrusted forwarding header: %#v", ip, entry)
 	}
 }

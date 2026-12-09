@@ -206,6 +206,7 @@ const CATEGORY_TO_CLASS: Record<string, ErrorClass> = {
 
   // — Stream broke mid-flight (network-shaped, retried when possible) —
   stream_interrupted: "network",
+  replay_stopped_upstream_accepted_stream_failed: "network",
 
   // — 2xx with no usable content: silent upstream failure, failed over —
   empty_response: "empty_response",

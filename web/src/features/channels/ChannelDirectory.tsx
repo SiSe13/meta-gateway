@@ -468,18 +468,8 @@ export function ChannelDirectory(props: ChannelDirectoryProps) {
                   <tr
                     key={ch.id}
                     tabIndex={0}
-                    className={`is-clickable${active ? " is-selected" : ""}`}
-                    onClick={(event) => {
-                      // 操作控件即使没有拦住冒泡，也不能触发行级详情抽屉。
-                      if (
-                        event.target instanceof Element &&
-                        event.target.closest("button, a, input, select, textarea, [role='button']")
-                      ) {
-                        return;
-                      }
-                      selectRow(ch.id);
-                      setInspectorOpen(true);
-                    }}
+                    className={active ? "is-selected" : undefined}
+                    onClick={() => selectRow(ch.id)}
                     onContextMenu={(event) => {
                       const point = rowContextPoint(event);
                       if (!point) return;
@@ -488,10 +478,7 @@ export function ChannelDirectory(props: ChannelDirectoryProps) {
                     }}
                     onKeyDown={(event) => {
                       const point = rowKeyboardContextPoint(event);
-                      if (point) {
-                        selectRow(ch.id);
-                        setContextMenu({ channelId: ch.id, ...point });
-                      }
+                      if (point) setContextMenu({ channelId: ch.id, ...point });
                     }}
                   >
                     {bulkMode ? (

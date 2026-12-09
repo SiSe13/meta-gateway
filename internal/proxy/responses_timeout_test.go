@@ -184,3 +184,63 @@ func TestResponsesTimeoutRetainsReplayBoundaries(t *testing.T) {
 		})
 	}
 }
+
+func TestAcceptedStreamFailureCoolsMemberWithoutReplaying(t *testing.T) {
+	deadStream := response(http.StatusOK, "")
+	backupStream := response(http.StatusOK, "data: {\"chunk\":1}\n\n")
+	upstream := &queuedRelay{results: []*relay.Result{deadStream, backupStream}}
+	service, sticky, now := setupStickyProxyWithRetries(t, upstream, 1)
+	service.SetAdapterRegistry(adapters.NewRegistry(nil))
+
+	route, err := service.db.Route.GetByModel("model")
+	if err != nil || route == nil {
+		t.Fatalf("route=%+v err=%v", route, err)
+	}
+	members, err := service.db.RouteMember.ListByRoute(route.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var primaryID, backupID, primaryMemberID int64
+	for _, member := range members {
+		channel, err := service.db.Channel.GetByID(member.ChannelID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if channel.Name == "a" {
+			primaryID, primaryMemberID = channel.ID, member.ID
+		} else {
+			backupID = channel.ID
+		}
+	}
+	sticky.Bind("stream-session", primaryID, now)
+
+	req := Request{
+		RequestID: "accepted-stream-failure", Model: "model", Method: http.MethodPost,
+		OpenAIPath: "chat/completions", DownstreamProtocol: "openai", Stream: true,
+		SessionKey: "stream-session", Body: []byte(`{"model":"model","stream":true,"messages":[{"role":"user","content":"hi"}]}`),
+	}
+	result, meta := service.ForwardWithMeta(t.Context(), req)
+	if result == nil || result.Err == nil || meta == nil || meta.ChannelID != primaryID || len(upstream.calls) != 1 {
+		t.Fatalf("result=%+v meta=%+v calls=%v; accepted stream failure must not replay", result, meta, upstream.calls)
+	}
+	if _, ok := sticky.Lookup(req.SessionKey, now); ok {
+		t.Fatal("failed sticky channel should be unbound")
+	}
+	primary, err := service.db.RouteMember.GetByID(primaryMemberID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if primary.CooldownUntil == nil {
+		t.Fatalf("failed member should be cooled down: %+v", primary)
+	}
+
+	req.RequestID += "-next"
+	result, meta = service.ForwardWithMeta(t.Context(), req)
+	if result == nil || result.Err != nil || meta == nil || meta.ChannelID != backupID ||
+		len(upstream.calls) != 2 || !strings.Contains(upstream.calls[1], "b.example") {
+		t.Fatalf("next request did not leave the failed channel: result=%+v meta=%+v calls=%v", result, meta, upstream.calls)
+	}
+	if result.Body != nil {
+		_ = result.Body.Close()
+	}
+}

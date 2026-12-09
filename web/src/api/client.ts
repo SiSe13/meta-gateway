@@ -538,6 +538,11 @@ export const api = (client: ApiClient) => ({
   clearMemberHealth: (id: number) =>
     client.post<RouteMember>(`/admin/route-members/${id}/clear-health`),
   deleteMember: (id: number) => client.delete(`/admin/route-members/${id}`),
+  deleteMemberAndEmptyRoute: (id: number) =>
+    client.post<{ status: string; route_deleted: boolean }>(
+      `/admin/route-members/${id}/empty-route`,
+      {},
+    ),
   renameMemberGroup: (routeId: number, from: string, to: string) =>
     client.post<{ renamed: number }>(`/admin/routes/${routeId}/groups/rename`, { from, to }),
   copyMemberGroup: (routeId: number, from: string, to: string) =>
@@ -1173,6 +1178,14 @@ export const api = (client: ApiClient) => ({
           reasons?: string[];
           score?: number;
           candidate?: { channel?: { id?: number; name?: string } };
+        }>;
+        replay_decisions?: Array<{
+          stage?: string;
+          error_class?: string;
+          allow_same_key_retry?: boolean;
+          allow_key_rotation?: boolean;
+          allow_cross_channel_failover?: boolean;
+          reason_code?: string;
         }>;
       };
       created_at: string;

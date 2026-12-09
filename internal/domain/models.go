@@ -407,7 +407,8 @@ type ChannelOverview struct {
 	// upstream (available rows in discovered_models) — the full candidate
 	// list, of which ModelCount (adopted into routing) is the subset.
 	DiscoveredModelCount int `json:"discovered_model_count"`
-	// TotalModelCount also includes manually attached, non-aliased route models.
+	// TotalModelCount is the union of discovered models and every attached real
+	// upstream model, including names reached through member/route aliases.
 	TotalModelCount int `json:"total_model_count"`
 	// EnabledModelCount 是当前启用的已接入模型去重数；即使多个别名共用
 	// 一个路由，也要与模型管理抽屉的“已启用”统计保持一致。
@@ -729,6 +730,8 @@ type ProxyLog struct {
 	// identifiable: no family list can name every client, but the string
 	// always says who it was.
 	ClientUA string `json:"client_ua,omitempty"`
+	// ClientIP is resolved from the peer and trusted proxy chain at the gateway.
+	ClientIP string `json:"client_ip,omitempty"`
 	// ReasoningEffort is the client-requested reasoning effort (OpenAI style,
 	// e.g. low / medium / high / max / xhigh) when present in the request body.
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`

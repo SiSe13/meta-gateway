@@ -60,6 +60,8 @@ func TestReplayRiskStopReasonMatrix(t *testing.T) {
 		{"account-bound cancellation cannot migrate", accountRequest, &relay.Result{Err: context.Canceled}, false, "account_bound"},
 		{"tool 500 ambiguity", toolRequest, response(http.StatusInternalServerError, ""), false, "tool_execution_uncertain"},
 		{"tool timeout ambiguity", toolRequest, response(http.StatusGatewayTimeout, ""), false, "tool_execution_uncertain"},
+		{"accepted stream timed out before first byte", ordinaryRequest, &relay.Result{StatusCode: http.StatusOK, Err: errFirstByteTimeout}, false, "upstream_accepted_stream_failed"},
+		{"accepted stream ended empty", ordinaryRequest, &relay.Result{StatusCode: http.StatusOK, Err: ErrEmptyCompletion}, false, "upstream_accepted_stream_failed"},
 		{"tool 429 refusal", toolRequest, response(http.StatusTooManyRequests, ""), false, ""},
 		{"tool auth refusal", toolRequest, response(http.StatusUnauthorized, ""), false, ""},
 		{"tool structured overload refusal", toolRequest, response(http.StatusServiceUnavailable, `{"error":{"type":"overloaded_error"}}`), false, ""},

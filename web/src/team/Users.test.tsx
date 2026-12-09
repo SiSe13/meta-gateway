@@ -79,11 +79,15 @@ function renderUsers({
   mode = "team",
   entry = "/users",
   memberOverride,
+  includeOwner = false,
+  includeSecondMember = false,
 }: {
   role?: string;
   mode?: "personal" | "team";
   entry?: string;
   memberOverride?: Partial<typeof member>;
+  includeOwner?: boolean;
+  includeSecondMember?: boolean;
 } = {}) {
   const calls: Call[] = [];
   const request: TeamRequest = async <T,>(path: string, init?: RequestInit) => {
@@ -96,7 +100,14 @@ function renderUsers({
     if (path === "/admin/mode") return { mode, has_owner: true, role } as T;
     if (path === "/admin/team/settings")
       return { settings: { mode, branding }, has_owner: true, role } as T;
-    if (path === "/admin/team/users") return [{ ...member, ...memberOverride }] as T;
+    if (path === "/admin/team/users")
+      return [
+        ...(includeOwner
+          ? [{ ...member, id: 1, name: "Owner", username: "owner", role: "owner" }]
+          : []),
+        { ...member, ...memberOverride },
+        ...(includeSecondMember ? [{ ...member, id: 3, name: "Bob", username: "bob" }] : []),
+      ] as T;
     if (path === "/admin/team/policies") return [policy, policyDS] as T;
     if (path === "/admin/team/candidates") return candidates as T;
     return [] as T;
@@ -156,6 +167,36 @@ describe("user management module", () => {
     expect(screen.queryByText(/Manage members, access and quotas/)).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Overview" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Member interface" })).not.toBeInTheDocument();
+  });
+
+  it("marks select-all checked when every selectable visible member is selected", async () => {
+    renderUsers({ includeOwner: true });
+    await screen.findByText("Alice");
+
+    const selectAll = screen.getByRole("checkbox", { name: "Select all" });
+    fireEvent.click(selectAll);
+
+    expect(selectAll).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Select Alice" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Select Owner" })).toBeDisabled();
+  });
+
+  it("preserves selections outside the current filter when selecting visible members", async () => {
+    renderUsers({ includeSecondMember: true });
+    await screen.findByText("Alice");
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Alice" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search members" }), {
+      target: { value: "Bob" },
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search members" }), {
+      target: { value: "" },
+    });
+
+    expect(screen.getByRole("checkbox", { name: "Select Alice" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Select Bob" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Select all" })).toBeChecked();
   });
 
   it("confirms ending a member's sessions in the shared UI dialog", async () => {

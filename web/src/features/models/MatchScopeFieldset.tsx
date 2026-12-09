@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { useI18n } from "../../i18n";
 import { Radio, RadioGroup } from "@heroui/react";
 import type { ModelChannelMatch, ModelMatchMode } from "../../api/types";
@@ -26,6 +27,7 @@ export function MatchScopeFieldset({
   onChange: (mode: ModelMatchMode) => void;
 }) {
   const { t } = useI18n();
+  const labelID = useId();
   const options: Array<{ mode: ModelMatchMode; label: string }> = [
     { mode: "exact", label: t("modelsPage.autoMatch.modeExact") },
     { mode: "related", label: t("modelsPage.autoMatch.modeRelated", { name: pattern }) },
@@ -33,9 +35,12 @@ export function MatchScopeFieldset({
   ];
   return (
     <fieldset className="match-mode">
-      <legend className="ops-panel-context">{t("modelsPage.autoMatch.modeLabel")}</legend>
+      <legend className="ops-panel-context" id={labelID}>
+        {t("modelsPage.autoMatch.modeLabel")}
+      </legend>
       <RadioGroup
         className="match-mode-options"
+        aria-labelledby={labelID}
         name={radioName}
         value={value}
         onChange={(next) => onChange(next as ModelMatchMode)}

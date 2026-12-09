@@ -405,6 +405,22 @@ func (h *AdminHandler) deleteRouteMember(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
+func (h *AdminHandler) deleteRouteMemberAndEmptyRoute(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	deletedRoute, err := h.db.RouteMember.DeleteAndDeleteRouteIfEmpty(id)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	if deletedRoute {
+		h.modelsCache.Invalidate()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "deleted", "route_deleted": deletedRoute})
+}
+
 // renameRouteMemberGroup moves every member of one group to another name.
 func (h *AdminHandler) renameRouteMemberGroup(w http.ResponseWriter, r *http.Request) {
 	routeID, ok := pathID(w, r, "routeId")

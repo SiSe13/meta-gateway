@@ -26,7 +26,7 @@ import { useToast } from "../toast";
 import { formatErrorMessage } from "../formatError";
 import { useSession } from "../session";
 
-import { channelNeedsAttention, isChannelReady } from "./channelHealth";
+import { channelHealthState, channelNeedsAttention, isChannelReady } from "./channelHealth";
 import { ChannelDetail } from "./channels/ChannelDetail";
 import {
   isMissingAPIKey,
@@ -653,14 +653,37 @@ export function Channels() {
         ch.name.toLowerCase().includes(term) || base.includes(term) || String(ch.id).includes(term)
       );
     });
-    // 展示顺序独立于转发优先级；旧数据没有站点时间时用渠道时间，同一时间按 ID 倒序。
+    // 健康状态优先，状态组内按创建时间倒序；健康状态相同时仍稳定按 ID 排序。
     const createdAt = ({ channel }: ChannelOverview) =>
       Date.parse(siteById.get(channel.site_id ?? 0)?.created_at ?? "") ||
       Date.parse(channel.created_at) ||
       0;
-    filtered.sort((a, b) => createdAt(b) - createdAt(a) || b.channel.id - a.channel.id);
-    return sortChannelsByPin(filtered, (overview) => String(overview.channel.id));
-  }, [overviews.data, query, siteById, passesFilters, sortChannelsByPin]);
+    const healthRank = (overview: ChannelOverview) => {
+      switch (channelHealthState(overview)) {
+        case "healthy":
+          return 0;
+        case "unknown":
+          return 1;
+        case "degraded":
+          return 2;
+        case "unhealthy":
+          return 3;
+        case "disabled":
+          return 4;
+      }
+    };
+    filtered.sort(
+      (a, b) =>
+        healthRank(a) - healthRank(b) || createdAt(b) - createdAt(a) || b.channel.id - a.channel.id,
+    );
+    const ordered = sortChannelsByPin(filtered, (overview) => String(overview.channel.id));
+    return stageMessage
+      ? [
+          ...ordered.filter((overview) => overview.channel.id === stageMessage.channelId),
+          ...ordered.filter((overview) => overview.channel.id !== stageMessage.channelId),
+        ]
+      : ordered;
+  }, [overviews.data, query, siteById, passesFilters, sortChannelsByPin, stageMessage]);
 
   // The same term also searches MODELS, and that answer needs the catalog rather
   // than the loaded page: it arrives debounced and lands in its own group below

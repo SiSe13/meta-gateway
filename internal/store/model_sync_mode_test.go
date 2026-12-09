@@ -209,8 +209,8 @@ func TestListOverviewsCountsAdoptedModelsNotRoutes(t *testing.T) {
 			total = overview.TotalModelCount
 		}
 	}
-	if total != 3 {
-		t.Errorf("total_model_count = %d, want 3 (two discovered models + one custom route)", total)
+	if total != 7 {
+		t.Errorf("total_model_count = %d, want 7 (two discovered models + four alias reals + one custom route)", total)
 	}
 	if got := counts[otherChannelID]; got != 1 {
 		t.Errorf("other channel model_count = %d, want 1", got)

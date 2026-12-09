@@ -41,7 +41,8 @@ var (
 	// (empty choices, empty message, or a 2xx-wrapped error object). The
 	// upstream answered, so the failure is variant-scoped, and the request
 	// fails over instead of handing the client an empty reply.
-	ErrEmptyCompletion = errors.New("proxy: upstream answered 200 with an empty completion")
+	ErrEmptyCompletion  = errors.New("proxy: upstream answered 200 with an empty completion")
+	errFirstByteTimeout = errors.New("proxy: stream first byte timeout")
 	// ErrPluginRejected marks a request a sidecar plugin's hook refused before
 	// it reached an upstream. It is a deliberate local decision, not an
 	// upstream fault: the request must not fail over to another channel.
@@ -134,9 +135,13 @@ type Service struct {
 	// per-site cursor would need lifecycle management for no observable gain,
 	// since the offset only has to vary between requests.
 	keyPoolCursor atomic.Uint64
-	cooldownNs    atomic.Int64
-	now           func() time.Time
-	registry      *adapters.Registry
+	// upstreamKeyFailures 记录上游 Key 的短期失败状态，仅用于调整同一优先级的尝试顺序。
+	// 失败 Key 不会被剔除，成功后会立即恢复到正常轮转。
+	upstreamKeyMu       sync.Mutex
+	upstreamKeyFailures map[upstreamKeyFailureKey]upstreamKeyFailure
+	cooldownNs          atomic.Int64
+	now                 func() time.Time
+	registry            *adapters.Registry
 	// autoDisableThreshold: consecutive member failures before a channel is
 	// auto-disabled (0 = feature off).
 	autoDisableThreshold   atomic.Int64
@@ -197,6 +202,16 @@ type channelModel struct {
 	model     string
 }
 
+type upstreamKeyFailure struct {
+	Until  time.Time
+	Streak int
+}
+
+type upstreamKeyFailureKey struct {
+	channelID    int64
+	credentialID int64
+}
+
 type BillingSnapshot struct {
 	Layer domain.PriceLayer
 	Ratio float64
@@ -216,6 +231,8 @@ type Request struct {
 	// or "anthropic" (native /v1/messages clients). Non-anthropic channels
 	// translate the request/response when "anthropic" is set.
 	DownstreamProtocol string
+	// ClientIP is resolved by the HTTP layer from the peer and trusted proxies.
+	ClientIP string
 	// Headers carries the client request headers (canonical keys) for payload-rule
 	// conditions and the allowlisted client identity headers sent upstream. Nil
 	// when the relay did not supply them (admin try / internal callers), so header

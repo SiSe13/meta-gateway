@@ -1068,6 +1068,40 @@ func (s *RouteMemberStore) Delete(id int64) error {
 	return deleteRouteMember(s.db, id)
 }
 
+// DeleteAndDeleteRouteIfEmpty 原子删除成员，并在路由已无其他成员时一并删除路由。
+func (s *RouteMemberStore) DeleteAndDeleteRouteIfEmpty(id int64) (bool, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, fmt.Errorf("route member delete begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var routeID int64
+	if err := tx.QueryRow(`SELECT route_id FROM route_members WHERE id = ?`, id).Scan(&routeID); err != nil {
+		if err == sql.ErrNoRows {
+			return false, nil
+		}
+		return false, fmt.Errorf("route member delete lookup: %w", err)
+	}
+	if err := deleteRouteMember(tx, id); err != nil {
+		return false, err
+	}
+	var remaining int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM route_members WHERE route_id = ?`, routeID).Scan(&remaining); err != nil {
+		return false, fmt.Errorf("route member delete count: %w", err)
+	}
+	deletedRoute := remaining == 0
+	if deletedRoute {
+		if err := (&RouteStore{db: s.db}).DeleteTx(tx, routeID); err != nil {
+			return false, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("route member delete commit: %w", err)
+	}
+	return deletedRoute, nil
+}
+
 // DeleteTx is Delete inside a caller-owned transaction.
 func (s *RouteMemberStore) DeleteTx(tx *sql.Tx, id int64) error {
 	return deleteRouteMember(tx, id)

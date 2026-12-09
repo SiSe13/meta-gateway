@@ -918,35 +918,17 @@ func TestCancellationDoesNotRetry(t *testing.T) {
 	}
 }
 
-func TestStreamFirstByteFailureResendsSameKey(t *testing.T) {
-	// First channel returns 200 and then dies before emitting any SSE data; the
-	// gateway must re-send on the same key (channel retry = 1) instead of
-	// surfacing a silent truncated 200 to the client.
+func TestStreamFirstByteFailureDoesNotReplayAcceptedRequest(t *testing.T) {
 	deadStream := response(http.StatusOK, "")
 	okStream := response(http.StatusOK, "data: {\"chunk\":1}\n\n")
 	upstream := &queuedRelay{results: []*relay.Result{deadStream, okStream}}
-	service, db, highMember, _ := setupProxy(t, upstream)
+	service, _, _, _ := setupProxy(t, upstream)
 
 	result := service.ChatCompletions(context.Background(), Request{
 		RequestID: "req-stream", Model: "model", Body: []byte(`{"model":"model","stream":true}`), Stream: true,
 	})
-	if result.Err != nil {
-		t.Fatalf("unexpected error: %v", result.Err)
-	}
-	defer result.Body.Close()
-	if len(upstream.calls) != 2 || !strings.Contains(upstream.calls[0], "high.example") || !strings.Contains(upstream.calls[1], "high.example") {
-		t.Fatalf("unexpected calls: %#v", upstream.calls)
-	}
-	body, err := io.ReadAll(result.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(body) != "data: {\"chunk\":1}\n\n" {
-		t.Fatalf("unexpected body: %q", body)
-	}
-	high, _ := db.RouteMember.GetByID(highMember)
-	if high.FailCount != 0 || high.CooldownUntil != nil {
-		t.Fatalf("same-key retry success must keep the channel healthy: %+v", high)
+	if result.Err == nil || len(upstream.calls) != 1 {
+		t.Fatalf("result=%+v calls=%d; accepted stream failure must not replay", result, len(upstream.calls))
 	}
 }
 

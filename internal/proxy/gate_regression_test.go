@@ -65,9 +65,8 @@ func TestGateRetryNoSelfDeadlock(t *testing.T) {
 	}
 }
 
-// TestGateRetryNoSelfDeadlockStream covers the stream-interrupted retry path
-// (200 then silent first byte → stream_interrupted → same-key retry).
-func TestGateRetryNoSelfDeadlockStream(t *testing.T) {
+// An accepted 2xx stream that fails before content must not be replayed.
+func TestGateDoesNotReplayAcceptedStreamFailure(t *testing.T) {
 	upstream := &queuedRelay{results: []*relay.Result{
 		{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(errorReader{err: errors.New("stream closed before first byte")})},
 		{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("data: ok\n\n"))},
@@ -94,21 +93,14 @@ func TestGateRetryNoSelfDeadlockStream(t *testing.T) {
 		Model: "model", Method: http.MethodPost, OpenAIPath: "chat/completions",
 		Body: body, ContentType: "application/json", Stream: true,
 	})
-	if result == nil || result.Err != nil {
-		t.Fatalf("stream retry did not succeed: %+v", result)
+	if result == nil || result.Err == nil {
+		t.Fatalf("accepted stream failure should reach the caller: %+v", result)
 	}
-	if len(upstream.calls) != 2 {
-		t.Fatalf("calls = %d, want 2", len(upstream.calls))
-	}
-	// The slot is handed to the body: held until the handler closes it.
-	if service.gate.InFlight(channel.ID) != 1 {
-		t.Fatalf("slot not held for stream lifetime: in-flight = %d", service.gate.InFlight(channel.ID))
-	}
-	if err := result.Body.Close(); err != nil {
-		t.Fatal(err)
+	if len(upstream.calls) != 1 {
+		t.Fatalf("calls = %d, want 1 to avoid duplicate upstream execution", len(upstream.calls))
 	}
 	if service.gate.InFlight(channel.ID) != 0 {
-		t.Fatalf("slot leaked: in-flight = %d after body close", service.gate.InFlight(channel.ID))
+		t.Fatalf("slot leaked: in-flight = %d after failed stream", service.gate.InFlight(channel.ID))
 	}
 }
 

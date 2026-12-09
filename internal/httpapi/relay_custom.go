@@ -151,6 +151,7 @@ func (h *RelayHandler) customPath(w http.ResponseWriter, r *http.Request) {
 		Method:             http.MethodPost,
 		OpenAIPath:         path,
 		DownstreamKeyID:    keyID,
+		ClientIP:           ClientIP(r).String(),
 		UserID:             downstreamUser(r),
 		TeamAccess:         downstreamTeam(r),
 		DownstreamProtocol: "openai",

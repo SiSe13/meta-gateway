@@ -1018,6 +1018,12 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 					result != nil && result.Err == nil &&
 					(result.StatusCode == http.StatusNotFound || result.StatusCode == http.StatusMethodNotAllowed)
 				replayStopReason := attemptRisk.stopReason(result, responsesInputMismatch || responsesToolShapeRefused || responsesEndpointRejected)
+				if streamInterrupted && result != nil && result.StatusCode >= 200 && result.StatusCode < 300 {
+					replayStopReason = "upstream_accepted_stream_failed"
+				}
+				if imageMutation(req) && imagesReplayUncertain {
+					replayStopReason = ""
+				}
 				if responsesTimeoutFailover {
 					replayStopReason = ""
 				}
@@ -1033,6 +1039,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 				if replayStopReason != "" && !(result.Err == nil && result.StatusCode >= 200 && result.StatusCode < 300) {
 					stopWalk = true
 					retryable = false
+					canTryNextChannel = false
 					category = "replay_stopped_" + replayStopReason
 				}
 				toolKeyFailover = attemptRisk == toolRequest && replayStopReason == "" &&
@@ -1045,6 +1052,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 				}
 				if len(replayDecisions) > 0 {
 					audit := &replayDecisions[len(replayDecisions)-1]
+					audit.Stage = replayStage(result)
 					audit.ErrorClass = category
 					imageSameKeyAllowed := !imageMutation(req) || !imagesReplayOnReject || imagesReplayUncertain ||
 						(imagesReplayAmbiguous && result.Err == nil && result.StatusCode >= 500)
@@ -1135,6 +1143,11 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 			// A successful post-refresh replay keeps the refresh_retry attribution.
 			if refreshed && result.Err == nil && result.StatusCode >= 200 && result.StatusCode < 300 {
 				category = "refresh_retry"
+			}
+			if result.Err == nil && result.StatusCode >= 200 && result.StatusCode < 300 {
+				s.clearUpstreamKeyFailure(candidate.Channel.ID, apiKey.CredentialID)
+			} else if shouldDemoteUpstreamKey(ctx, result) || (result.Err == nil && (retryable || toolKeyFailover)) {
+				s.markUpstreamKeyFailure(candidate.Channel.ID, apiKey.CredentialID)
 			}
 			if keyIndex == len(apiKeys)-1 || stopWalk || errorRulePassthrough || responsesTimeoutFailover || (result.Err == nil && !retryable) ||
 				(attemptRisk == toolRequest && (retryable || toolKeyFailover) && keyIndex+1 < len(apiKeys)) {
@@ -1265,6 +1278,10 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 			stickyStore != nil && decision.StickyActive &&
 			stickyStore.UnbindIf(sessionKey, candidate.Channel.ID, s.now()) {
 			stickyStore.RecordEscape()
+		}
+		if category == "replay_stopped_upstream_accepted_stream_failed" {
+			s.recordMemberFailure(req, candidate.Member.ID, candidate.Channel.ID, req.UpstreamModel, cooldown, category)
+			memberScopedFailure = true
 		}
 		if retryable {
 			// 429/5xx take the fixed cooldown (extended by Retry-After).

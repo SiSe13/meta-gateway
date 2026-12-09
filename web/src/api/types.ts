@@ -125,7 +125,7 @@ export interface ChannelOverview {
   model_count: number;
   /** Models the last sync discovered upstream (candidate list; model_count is the adopted subset). */
   discovered_model_count: number;
-  /** Discovered candidates plus manually attached non-aliased models. */
+  /** 发现模型与所有已接入真实上游模型的并集（含成员/路由别名指向的真实模型）。 */
   total_model_count?: number;
   /** 当前启用的已接入模型去重数；与模型管理抽屉的“已启用”统计一致。 */
   enabled_model_count?: number;
@@ -457,6 +457,8 @@ export interface ProxyLog {
   client_family?: string;
   /** The caller's raw User-Agent, the evidence behind client_family. */
   client_ua?: string;
+  /** Resolved client IP, honoring only configured trusted proxies. */
+  client_ip?: string;
   reasoning_effort?: string;
   /**
    * Set when a capability downgrade rewrote the requested effort before

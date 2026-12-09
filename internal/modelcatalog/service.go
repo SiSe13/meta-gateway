@@ -76,21 +76,38 @@ func (s *Service) Sources() []string {
 // reported but does not abort the others: a gateway whose network reaches only
 // one index should still get that index.
 func (s *Service) Fetch(ctx context.Context) ([]Entry, []string, error) {
+	type sourceResult struct {
+		raw []byte
+		err error
+	}
+	sources := s.Sources()
+	results := make([]sourceResult, len(sources))
+	var wait sync.WaitGroup
+	for index, source := range sources {
+		wait.Add(1)
+		go func(index int, source string) {
+			defer wait.Done()
+			results[index].raw, results[index].err = s.download(ctx, s.urls[source])
+		}(index, source)
+	}
+	wait.Wait()
+
 	merged := map[string]Entry{}
 	var problems []string
 	succeeded := 0
-	for _, source := range s.Sources() {
-		raw, err := s.download(ctx, s.urls[source])
-		if err != nil {
-			problems = append(problems, fmt.Sprintf("%s: %v", source, err))
+	for index, source := range sources {
+		result := results[index]
+		if result.err != nil {
+			problems = append(problems, fmt.Sprintf("%s: %v", source, result.err))
 			continue
 		}
 		var parsed ParseResult
+		var err error
 		switch source {
 		case SourceLiteLLM:
-			parsed, err = ParseLiteLLM(raw)
+			parsed, err = ParseLiteLLM(result.raw)
 		case SourceModelsDev:
-			parsed, err = ParseModelsDev(raw)
+			parsed, err = ParseModelsDev(result.raw)
 		default:
 			err = fmt.Errorf("unknown catalog source")
 		}

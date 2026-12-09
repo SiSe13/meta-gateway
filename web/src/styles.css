@@ -5047,6 +5047,25 @@ td.actions {
   color: var(--info);
   font-size: 11px;
 }
+.log-decision-replay {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border-left: 2px solid var(--warning, #b45309);
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.log-decision-replay li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.log-decision-replay strong {
+  color: var(--warning, #b45309);
+}
 .log-decision-candidates {
   list-style: none;
   margin: 0;

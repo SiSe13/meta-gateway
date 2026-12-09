@@ -2,10 +2,12 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
 
+	"github.com/lan/meta-gateway/internal/adapters"
 	"github.com/lan/meta-gateway/internal/crypto"
 	"github.com/lan/meta-gateway/internal/domain"
 	"github.com/lan/meta-gateway/internal/relay"
@@ -270,6 +272,113 @@ func TestKeyPoolPriorityTiersAndRotation(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertPool("after demote", poolAt(0), []string{"sk-second", "sk-first", "sk-balanced", "sk-backup"})
+}
+
+// 失败 Key 仍保留在池里作为兜底，但同优先级内应先走健康 Key；窗口过期后恢复轮转。
+func TestKeyPoolDemotesRecentlyFailedKey(t *testing.T) {
+	db, err := store.OpenTest(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	enc, _ := crypto.New("pool-failure-test")
+	siteID, _ := db.Site.Create(&domain.Site{Name: "site", Status: domain.StatusEnabled})
+	create := func(secret string) int64 {
+		t.Helper()
+		cipher, err := enc.Encrypt([]byte(secret))
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := db.Credential.Create(&domain.Credential{
+			SiteID: siteID, Kind: "api_key", SecretEnc: []byte(cipher),
+			Status: domain.StatusEnabled, Priority: domain.CredentialPriorityBalanced,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	firstID := create("sk-first")
+	create("sk-second")
+	channel := &domain.Channel{ID: 1, SiteID: &siteID, Name: "channel", Status: domain.StatusEnabled}
+
+	service, err := buildPoolService(db, enc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC)
+	service.now = func() time.Time { return now }
+	service.keyPoolCursor.Store(0)
+	service.markUpstreamKeyFailure(channel.ID, firstID)
+
+	otherChannel := *channel
+	otherChannel.ID++
+	otherKeys, err := service.resolveAPIKeyPool(otherChannel, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := secretsOf(otherKeys); len(got) != 2 || got[0] != "sk-first" {
+		t.Fatalf("failure on another channel must not demote a shared key, got %v", got)
+	}
+
+	keys, err := service.resolveAPIKeyPool(*channel, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := secretsOf(keys); len(got) != 2 || got[0] != "sk-second" || got[1] != "sk-first" {
+		t.Fatalf("failed key should be demoted, got %v", got)
+	}
+
+	// 成功会清除失败标记，下一次轮转不再把该 Key 当成冷却项。
+	service.clearUpstreamKeyFailure(channel.ID, firstID)
+	service.keyPoolCursor.Store(0)
+	keys, err = service.resolveAPIKeyPool(*channel, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := secretsOf(keys); len(got) != 2 || got[0] != "sk-first" {
+		t.Fatalf("successful key should return to rotation, got %v", got)
+	}
+
+	// 窗口自然过期后也恢复正常顺序，避免健康状态永久粘住。
+	service.markUpstreamKeyFailure(channel.ID, firstID)
+	service.keyPoolCursor.Store(0)
+	now = now.Add(2 * time.Minute)
+	keys, err = service.resolveAPIKeyPool(*channel, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := secretsOf(keys); len(got) != 2 || got[0] != "sk-first" {
+		t.Fatalf("expired failure should return to rotation, got %v", got)
+	}
+}
+
+// Key 健康状态只记录真实上游失败，不能被调用方取消或本地配置错误污染。
+func TestShouldDemoteUpstreamKey(t *testing.T) {
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	tests := []struct {
+		name string
+		ctx  context.Context
+		err  error
+		want bool
+	}{
+		{name: "upstream transport error", ctx: context.Background(), err: errors.New("connection reset"), want: true},
+		{name: "upstream timeout", ctx: context.Background(), err: context.DeadlineExceeded, want: true},
+		{name: "caller canceled", ctx: canceledCtx, err: errors.New("connection reset"), want: false},
+		{name: "canceled request", ctx: context.Background(), err: context.Canceled, want: false},
+		{name: "local invalid url", ctx: context.Background(), err: adapters.ErrInvalidURL, want: false},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := shouldDemoteUpstreamKey(test.ctx, &relay.Result{Err: test.err})
+			if got != test.want {
+				t.Fatalf("shouldDemoteUpstreamKey() = %v, want %v", got, test.want)
+			}
+		})
+	}
 }
 
 // End-to-end: a request for a model only served by one group-scoped key must

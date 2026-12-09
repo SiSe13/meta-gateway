@@ -154,13 +154,19 @@ func responsesToolsMayReplay(tools []responsesReplayTool) bool {
 	return true
 }
 
-// 响应头超时可迁移自包含的 Responses 推理；客户端尚未拿到内容，不会重复执行函数。
-// 有副作用的服务端工具、未知输入和账号引用仍保留保护，不能凭超时推断它们未执行。
+// 响应头超时发生在上游接受请求之前，可迁移自包含的 Responses 推理。
 func responsesTimeoutMayFailover(path string, body []byte, result *relay.Result) bool {
 	var timeout net.Error
 	if normalizedRelayPath(path) != "responses" || result == nil || result.StatusCode != 0 ||
 		!errors.As(result.Err, &timeout) || !timeout.Timeout() || isLocalFailure(result.Err) ||
-		requestReplayRisk(path, body) == accountRequest {
+		!responsesBodyMayReplay(path, body) {
+		return false
+	}
+	return true
+}
+
+func responsesBodyMayReplay(path string, body []byte) bool {
+	if requestReplayRisk(path, body) == accountRequest {
 		return false
 	}
 	var doc struct {
@@ -229,6 +235,10 @@ func responsesTimeoutMayFailover(path string, body []byte, result *relay.Result)
 func (risk replayRisk) stopReason(result *relay.Result, inputMismatch bool) string {
 	if result == nil {
 		return "missing_result"
+	}
+	if result.StatusCode >= 200 && result.StatusCode < 300 &&
+		(errors.Is(result.Err, errFirstByteTimeout) || errors.Is(result.Err, ErrEmptyCompletion)) {
+		return "upstream_accepted_stream_failed"
 	}
 	if result.Err == nil && result.StatusCode >= 200 && result.StatusCode < 300 {
 		return ""

@@ -190,7 +190,7 @@ func TestMigrationsAreTrackedAndIdempotent(t *testing.T) {
 	db := openTestDB(t)
 	// Keep this in step with the newest NNN_*.sql file: it is the tripwire that
 	// catches a migration that silently failed to apply (or applied twice).
-	const wantMigrations = 160
+	const wantMigrations = 161
 	var count int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil {
 		t.Fatal(err)
@@ -898,6 +898,56 @@ func TestCopyMemberGroupAndListNames(t *testing.T) {
 	}
 	if names, err = db.RouteMember.ListRouteGroupNames(); err != nil || fmt.Sprint(names) != fmt.Sprint(want) {
 		t.Fatalf("group names with a blank member = %v err=%v, want %v", names, err, want)
+	}
+}
+
+func TestDeleteMemberAndDeleteRouteIfEmpty(t *testing.T) {
+	db := openTestDB(t)
+	routeID, err := db.Route.Create(&domain.Route{ModelPattern: "atomic-delete", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	channelID, err := db.Channel.Create(&domain.Channel{Name: "atomic-delete-channel", Status: domain.StatusEnabled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	memberID, err := db.RouteMember.Create(&domain.RouteMember{
+		RouteID: routeID, ChannelID: channelID, Priority: 0, Weight: 1, Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deleted, err := db.RouteMember.DeleteAndDeleteRouteIfEmpty(memberID); err != nil || !deleted {
+		t.Fatalf("delete last member: deletedRoute=%v err=%v", deleted, err)
+	}
+	if route, err := db.Route.GetByID(routeID); err != nil || route != nil {
+		t.Fatalf("route after last member delete = %+v err=%v", route, err)
+	}
+
+	routeID, err = db.Route.Create(&domain.Route{ModelPattern: "atomic-keep", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstChannel, err := db.Channel.Create(&domain.Channel{Name: "atomic-keep-1", Status: domain.StatusEnabled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondChannel, err := db.Channel.Create(&domain.Channel{Name: "atomic-keep-2", Status: domain.StatusEnabled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstMember, err := db.RouteMember.Create(&domain.RouteMember{RouteID: routeID, ChannelID: firstChannel, Weight: 1, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.RouteMember.Create(&domain.RouteMember{RouteID: routeID, ChannelID: secondChannel, Weight: 1, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if deleted, err := db.RouteMember.DeleteAndDeleteRouteIfEmpty(firstMember); err != nil || deleted {
+		t.Fatalf("delete non-last member: deletedRoute=%v err=%v", deleted, err)
+	}
+	if route, err := db.Route.GetByID(routeID); err != nil || route == nil {
+		t.Fatalf("route with remaining member = %+v err=%v", route, err)
 	}
 }
 
@@ -1736,7 +1786,7 @@ func TestProxyLogObservabilityMeta(t *testing.T) {
 	}
 	if _, err := db.ProxyLog.Insert(&domain.ProxyLog{
 		RequestID: "req-meta", ChannelID: ch, Model: "m", Status: 200,
-		LatencyMs: 10, Attempt: 1, Stream: true,
+		LatencyMs: 10, Attempt: 1, Stream: true, ClientIP: "203.0.113.7",
 	}); err != nil {
 		t.Fatalf("insert: %v", err)
 	}
@@ -1747,7 +1797,7 @@ func TestProxyLogObservabilityMeta(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(logs) != 1 || logs[0].FirstByteMs != 42 || logs[0].ClientFamily != "cli" || logs[0].ClientUA != "pi (win32 10.0.26300; x64)" {
+	if len(logs) != 1 || logs[0].FirstByteMs != 42 || logs[0].ClientFamily != "cli" || logs[0].ClientUA != "pi (win32 10.0.26300; x64)" || logs[0].ClientIP != "203.0.113.7" {
 		t.Fatalf("observability meta not persisted: %+v", logs)
 	}
 }

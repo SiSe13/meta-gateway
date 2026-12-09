@@ -1938,11 +1938,11 @@ describe("Channels key-pool deep-link", () => {
     expect(within(button).getByText("0.00")).toBeInTheDocument();
   });
 
-  it("orders sites newest first regardless of channel priority or insertion order", async () => {
+  it("orders healthy sites first, newest first within each health state", async () => {
     const entries = [
-      overview(21, "New site", 1),
-      overview(22, "Old site", 2),
-      overview(23, "Middle site", 3),
+      { ...overview(21, "New healthy", 1), health_state: "healthy" as const },
+      { ...overview(22, "Old healthy", 2), health_state: "healthy" as const },
+      { ...overview(23, "New unhealthy", 3), health_state: "unhealthy" as const },
     ];
     vi.stubGlobal(
       "fetch",
@@ -1951,22 +1951,33 @@ describe("Channels key-pool deep-link", () => {
         if (path === "/admin/channels/overview")
           return jsonResponse([entries[1], entries[2], entries[0]]);
         if (path === "/admin/sites")
-          return jsonResponse(
-            [3, 1, 2].map((day, index) => ({
-              id: index + 1,
-              created_at: `2026-12-0${day}T00:00:00Z`,
-            })),
-          );
+          return jsonResponse([
+            { id: 1, created_at: "2026-12-01T00:00:00Z" },
+            { id: 2, created_at: "2026-12-02T00:00:00Z" },
+            { id: 3, created_at: "2026-12-03T00:00:00Z" },
+          ]);
         return jsonResponse([]);
       }),
     );
     renderChannels();
     await waitFor(() => {
       const rows = document.querySelectorAll(".channels-directory tbody tr");
-      expect(rows[0]).toHaveTextContent("New site");
-      expect(rows[1]).toHaveTextContent("Middle site");
-      expect(rows[2]).toHaveTextContent("Old site");
+      expect(rows[0]).toHaveTextContent("Old healthy");
+      expect(rows[1]).toHaveTextContent("New healthy");
+      expect(rows[2]).toHaveTextContent("New unhealthy");
     });
+  });
+
+  it("opens details only from the details button, not a regular table cell", async () => {
+    stubTwoSites();
+    renderChannels();
+
+    const row = await screen.findByText("WorkBuddy").then((name) => name.closest("tr")!);
+    fireEvent.click(within(row).getByText("WorkBuddy"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    fireEvent.click(within(row).getByRole("button", { name: "Details: WorkBuddy" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
 
   // The log chain's key hop links to /channels?keys=<channel>, and that channel
@@ -2049,7 +2060,7 @@ describe("Channels key-pool deep-link", () => {
     );
     expect(screen.getByTestId("current-search")).toBeEmptyDOMElement();
 
-    fireEvent.click(workBuddyRow()!);
+    fireEvent.click(screen.getByRole("button", { name: "Details: WorkBuddy" }));
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
     expect(screen.getByTestId("current-search")).toBeEmptyDOMElement();
     firstRender.unmount();

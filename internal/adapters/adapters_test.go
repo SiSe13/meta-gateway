@@ -98,6 +98,50 @@ func TestOpenAIModelAdapterNormalizesAndAuthenticates(t *testing.T) {
 	}
 }
 
+func TestOpenAIModelAdapterFollowsPagination(t *testing.T) {
+	var pages int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pages++
+		if r.URL.Path != "/v1/models" {
+			t.Fatalf("path = %q", r.URL.Path)
+		}
+		switch r.URL.Query().Get("after") {
+		case "":
+			_, _ = io.WriteString(w, `{"data":[{"id":"first"}],"has_more":true,"last_id":"server-cursor"}`)
+		case "server-cursor":
+			_, _ = io.WriteString(w, `{"data":[{"id":"second"}],"has_more":false}`)
+		default:
+			t.Fatalf("unexpected cursor %q", r.URL.Query().Get("after"))
+		}
+	}))
+	defer server.Close()
+
+	adapter := adapters.NewOpenAIModelAdapter("openai-compatible", server.Client())
+	models, err := adapter.ListModels(t.Context(), server.URL, "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(models, ",") != "first,second" || pages != 2 {
+		t.Fatalf("models=%v pages=%d", models, pages)
+	}
+}
+
+func TestAnthropicModelAdapterAcceptsEmptyCatalogue(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"data":[],"has_more":false}`)
+	}))
+	defer server.Close()
+
+	adapter := adapters.NewAnthropicModelAdapter("anthropic", server.Client())
+	models, err := adapter.ListModels(t.Context(), server.URL, "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(models) != 0 {
+		t.Fatalf("models = %v, want empty", models)
+	}
+}
+
 func TestGeminiModelAdapterNormalizesAndAuthenticates(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/prefix/v1beta/models" || r.Header.Get("x-goog-api-key") != "gemini-secret" {
@@ -113,6 +157,62 @@ func TestGeminiModelAdapterNormalizesAndAuthenticates(t *testing.T) {
 	}
 	if strings.Join(models, ",") != "a-model,z-model" {
 		t.Fatalf("models=%v", models)
+	}
+}
+
+func TestGeminiModelAdapterFollowsPagination(t *testing.T) {
+	var pages int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pages++
+		if r.URL.Path != "/v1beta/models" {
+			t.Fatalf("path = %q", r.URL.Path)
+		}
+		switch r.URL.Query().Get("pageToken") {
+		case "":
+			_, _ = io.WriteString(w, `{"models":[{"name":"models/first"}],"nextPageToken":"next-page"}`)
+		case "next-page":
+			_, _ = io.WriteString(w, `{"models":[{"name":"second"}]}`)
+		default:
+			t.Fatalf("unexpected page token %q", r.URL.Query().Get("pageToken"))
+		}
+	}))
+	defer server.Close()
+
+	adapter := adapters.NewGeminiModelAdapter("gemini", server.Client())
+	models, err := adapter.ListModels(t.Context(), server.URL+"/v1beta", "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(models, ",") != "first,second" || pages != 2 {
+		t.Fatalf("models=%v pages=%d", models, pages)
+	}
+}
+
+func TestAnthropicModelAdapterFollowsPagination(t *testing.T) {
+	var pages int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pages++
+		if r.URL.Path != "/v1/models" {
+			t.Fatalf("path = %q", r.URL.Path)
+		}
+		switch r.URL.Query().Get("after_id") {
+		case "":
+			_, _ = io.WriteString(w, `{"data":[{"id":"first"}],"has_more":true,"last_id":"cursor-1"}`)
+		case "cursor-1":
+			_, _ = io.WriteString(w, `{"data":[{"id":"second"}],"has_more":false,"last_id":"second"}`)
+		default:
+			t.Fatalf("unexpected cursor %q", r.URL.Query().Get("after_id"))
+		}
+	}))
+	defer server.Close()
+
+	adapter := adapters.NewAnthropicModelAdapter("anthropic", server.Client())
+	models, err := adapter.ListModels(t.Context(), server.URL, "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(models, ",") != "first,second" || pages != 2 {
+		t.Fatalf("models=%v pages=%d", models, pages)
 	}
 }
 

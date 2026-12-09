@@ -1262,7 +1262,7 @@ export const en: Dict = {
   "channels.syncModeGuideSwitch":
     "Switching never touches already adopted models. Auto → on demand keeps what is adopted and stops adopting new ones; on demand → auto adopts whatever the list is missing on the next sync.",
   "channels.modelsTotalStat": "Models",
-  "channels.modelsTotalHint": "Candidate models probed from upstream",
+  "channels.modelsTotalHint": "Union of models discovered upstream and every attached real model",
   "channels.modelsAdoptedStat": "Adopted",
   "channels.modelsAdoptedHint": "Models wired into routing (including manually disabled ones)",
   "channels.modelsSummaryHint":
@@ -1272,7 +1272,8 @@ export const en: Dict = {
   "channels.modelsNoneAdoptedHint":
     "Synced, but no model is wired into routing yet; adopt them on the models page or switch to auto sync.",
   "channels.modelsSelectedCol": "Selected",
-  "channels.modelsSelectedHint": "Models adopted into routing (a subset of the synced candidates).",
+  "channels.modelsSelectedHint":
+    "Models attached to routing, including manual additions and real names behind aliases.",
   "channels.groupColumn": "Group",
   "channels.modelsSummaryColumn": "Enabled / total models",
   "channels.quickDetails": "Details",
@@ -2369,11 +2370,13 @@ export const en: Dict = {
   "logsPage.failoverCount": "{n} hops",
   "logsPage.failoverHop": "attempt {n}",
   "logsPage.failoverFinal": "final",
+  "logsPage.failoverLastAttempt": "last attempt",
   "logsPage.failoverTruncated":
     "More attempts than the display cap; middle hops omitted. The raw per-attempt rows are still kept, keyed by request id.",
   "logsPage.slowOnly": "Slow only (≥5s)",
   "logsPage.timeWindow": "Time range",
   "logsPage.memberDescription": "Your requests, token usage, costs and client details.",
+  "logsPage.requestIp": "Request IP",
   "logsPage.histogram": "Duration distribution",
   "logsPage.histogramStats":
     "total {total} · slow {slow} · 50% finish within {p50}s · 95% finish within {p95}s · 99% finish within {p99}s",
@@ -2406,6 +2409,21 @@ export const en: Dict = {
   "logsPage.decisionUnavailable":
     "The channel actually selected was not recorded for this attempt.",
   "logsPage.decisionSkipped": "skipped",
+  "logsPage.replayWillFailover": "Will try another channel",
+  "logsPage.replayStopped": "Channel failover stopped",
+  "logsPage.replayReason.cross_channel_retry_allowed": "Cross-channel failover is allowed",
+  "logsPage.replayReason.tool_execution_uncertain":
+    "Tool execution is uncertain; retries stopped to avoid running it twice",
+  "logsPage.replayReason.upstream_accepted_stream_failed":
+    "The upstream returned 2xx but the stream never started; failover stopped to avoid duplicate execution and billing",
+  "logsPage.replayReason.account_bound":
+    "The request is bound to session or account state and cannot be replayed across channels",
+  "logsPage.replayReason.retry_policy_terminal": "The retry policy does not allow another attempt",
+  "logsPage.replayReason.error_rule_passthrough":
+    "An error rule matched; the upstream error was returned directly",
+  "logsPage.replayReason.image_failover_disabled": "Image failover is disabled",
+  "logsPage.replayReason.image_failure_not_replayable":
+    "The image result is uncertain and cannot be safely replayed",
   "logsPage.errorClass.network": "Network error",
   "logsPage.errorClass.auth": "Auth failed",
   "logsPage.errorClass.config": "Config error",

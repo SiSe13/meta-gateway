@@ -6,7 +6,7 @@ import { api } from "../api/client";
 import { Button, Field, TextInput } from "../components/ui";
 import { formatErrorMessage } from "../formatError";
 import { setCurrency } from "../lib/format";
-import { useOptionalSession } from "../session";
+import { useOptionalSession, type ConsoleRole } from "../session";
 import {
   useAppearance,
   type BackgroundStyle,
@@ -302,7 +302,7 @@ export function AppearancePanel({
         <details className="appearance-currency-section">
           <summary>{t("appearance.currency")}</summary>
           <p className="appearance-description">{t("appearance.currencyHint")}</p>
-          <CurrencySettings />
+          <CurrencySettings role={session?.role ?? null} />
         </details>
       ) : null}
       <div className="appearance-panel-footer">
@@ -323,7 +323,7 @@ export function AppearancePanel({
  * preview line shows the effect on a real number instead of asking the
  * operator to imagine it.
  */
-function CurrencySettings() {
+function CurrencySettings({ role }: { role: ConsoleRole | null }) {
   const { t } = useI18n();
   const { client } = useOptionalSession() ?? { client: null };
   // The console's API surface is built from the live session client; without
@@ -331,8 +331,9 @@ function CurrencySettings() {
   // disabled rather than crashing the panel.
   const service = useMemo(() => (client ? api(client) : null), [client]);
   const queryClient = useQueryClient();
+  const settingsKey = ["display-settings", role ?? "staff"] as const;
   const settings = useQuery({
-    queryKey: ["display-settings"],
+    queryKey: settingsKey,
     queryFn: ({ signal }) => service!.displaySettings(signal),
     enabled: Boolean(service),
   });
@@ -352,13 +353,11 @@ function CurrencySettings() {
 
   const save = useMutation({
     mutationFn: () => service!.saveDisplaySettings({ symbol, rate: Number(rate) || 1 }),
-    onSuccess: async (next) => {
-      if (next) setCurrency(next);
+    onSuccess: (next) => {
+      setCurrency(next);
+      queryClient.setQueryData(settingsKey, next);
       setSaved(true);
       setError(null);
-      // Amounts live in list caches; refetching them re-renders with the new
-      // symbol without a page reload.
-      await queryClient.invalidateQueries();
     },
     onError: (err) => {
       setError(err);

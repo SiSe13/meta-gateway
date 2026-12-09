@@ -1,13 +1,20 @@
 import { ArrowLeft, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { Button as HeroButton, Checkbox as HeroCheckbox, Input as HeroInput } from "@heroui/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useAvailability } from "../hooks/useAvailability";
 import { AvailabilityIndicator } from "../components/AvailabilityIndicator";
 import { api } from "../api/client";
 import { useToast } from "../toast";
-import type { Channel, DiscoveredModel, RouteMember, RouteOverview } from "../api/types";
+import type {
+  Channel,
+  ChannelOverview,
+  DiscoveredModel,
+  Route,
+  RouteMember,
+  RouteOverview,
+} from "../api/types";
 import { EntityState } from "../components/EntityState";
 import { TelemetrySecondary, TelemetryStrip } from "../components/TelemetryStrip";
 import { Button, ConfirmDialog, ErrorState, Loading, Page, Panel } from "../components/ui";
@@ -30,6 +37,16 @@ const INVALIDATE = [
   ["models"],
 ] as const;
 
+type ModelBinding = { overview: RouteOverview; member: RouteMember };
+
+function bindingRealModel(binding: ModelBinding): string {
+  return (
+    mappingReal(binding.member.mapping_json) ||
+    mappingReal(binding.overview.route.mapping_json) ||
+    binding.overview.route.model_pattern
+  );
+}
+
 /**
  * Per-channel model management UI: enable/disable + outward aliases.
  * Reusable inside the edit drawer or on a standalone page.
@@ -50,6 +67,7 @@ export function ChannelModelsPanel({
   const { client } = useSession();
   const { t } = useI18n();
   const service = api(client!);
+  const queryClient = useQueryClient();
 
   // 弹框独立处理同步及反馈，避免结果被写到遮罩后的渠道列表。
   const refresh = useAdminMutation({
@@ -77,6 +95,14 @@ export function ChannelModelsPanel({
 
   const availability = useAvailability({ channelId });
   const models = useMemo<DiscoveredModel[]>(() => discovered.data ?? [], [discovered.data]);
+  const modelByName = useMemo(
+    () => new Map(models.map((model) => [model.model_name, model])),
+    [models],
+  );
+  const availabilityByName = useMemo(
+    () => new Map((availability.data?.models ?? []).map((model) => [model.model, model])),
+    [availability.data],
+  );
   const [customName, setCustomName] = useState("");
   const [aliasInputs, setAliasInputs] = useState<Record<number, string>>({});
   const [query, setQuery] = useState(initialQuery ?? "");
@@ -85,6 +111,7 @@ export function ChannelModelsPanel({
   const [statusFilter, setStatusFilter] = useState<"all" | "enabled" | "disabled">("all");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [bulkMode, setBulkMode] = useState(false);
+  const [optimisticEnabled, setOptimisticEnabled] = useState<Record<string, boolean>>({});
 
   // Vendor groups start collapsed so a long candidate list stays scannable.
   // Search or bulk mode forces them open, otherwise hidden rows would read
@@ -101,69 +128,157 @@ export function ChannelModelsPanel({
     });
   const forcedOpen = query.trim() !== "" || bulkMode;
 
-  // aliasFor returns the alias binding for a real model on this channel:
-  // the (route, member) pair whose member carries {"real": realModel}. New
-  // aliases store the mapping on the member (shared aliases: several models/
-  // channels may reuse one route name and rewrite to their own real model);
-  // legacy aliases stored it on the route, so that form is read as a fallback.
-  const aliasFor = (
-    realModel: string,
-  ): { overview: RouteOverview; member: RouteMember } | undefined => {
+  // Resolve the model → member relation once per route snapshot. The previous
+  // implementation scanned every route and member for every row, which made a
+  // checkbox click do the same work dozens of times.
+  const bindings = useMemo(() => {
+    const aliases = new Map<string, ModelBinding>();
+    const plain = new Map<string, ModelBinding>();
     for (const overview of routeOverviews.data ?? []) {
-      if (overview.route.model_pattern === realModel) continue;
-      const mapped = (overview.members ?? []).find(
-        (candidate) =>
-          candidate.member.channel_id === channelId &&
-          mappingReal(candidate.member.mapping_json) === realModel,
-      );
-      if (mapped) return { overview, member: mapped.member };
-      if (
-        mappingReal(overview.route.mapping_json) === realModel &&
-        (overview.members ?? []).some((candidate) => candidate.member.channel_id === channelId)
-      ) {
-        const legacy = (overview.members ?? []).find(
-          (candidate) => candidate.member.channel_id === channelId,
-        );
-        if (legacy) return { overview, member: legacy.member };
+      const routeReal = mappingReal(overview.route.mapping_json);
+      for (const candidate of overview.members ?? []) {
+        if (candidate.member.channel_id !== channelId) continue;
+        const binding = { overview, member: candidate.member };
+        const memberReal = mappingReal(candidate.member.mapping_json);
+        const real = memberReal || routeReal;
+        if (real && real !== overview.route.model_pattern) {
+          aliases.set(`${channelId}:${real}`, binding);
+        }
+        if (!real || real === overview.route.model_pattern) {
+          plain.set(overview.route.model_pattern, binding);
+        }
       }
     }
-    return undefined;
+    return { aliases, plain };
+  }, [routeOverviews.data, channelId]);
+
+  const aliasFor = (realModel: string): ModelBinding | undefined =>
+    bindings.aliases.get(`${channelId}:${realModel}`);
+
+  const memberFor = (realModel: string): RouteMember | undefined =>
+    aliasFor(realModel)?.member ?? bindings.plain.get(realModel)?.member;
+
+  const isModelEnabled = (realModel: string, member = memberFor(realModel)) =>
+    optimisticEnabled[`${channelId}:${realModel}`] ?? member?.enabled ?? false;
+
+  const refreshLocalCounts = (routes: RouteOverview[]) => {
+    const adopted = new Set<string>();
+    const enabled = new Set<string>();
+    for (const overview of routes) {
+      for (const candidate of overview.members ?? []) {
+        if (candidate.member.channel_id !== channelId) continue;
+        const real = bindingRealModel({ overview, member: candidate.member });
+        adopted.add(real);
+        if (candidate.member.enabled) enabled.add(real);
+      }
+    }
+    const discovered = queryClient.getQueryData<DiscoveredModel[]>([
+      "discovered-models",
+      channelId,
+    ]);
+    const discoveredNames = discovered
+      ? new Set(discovered.filter((model) => model.available).map((model) => model.model_name))
+      : null;
+    queryClient.setQueryData<ChannelOverview[]>(["channel-overviews"], (previous) =>
+      previous?.map((overview) => {
+        if (overview.channel.id !== channelId) return overview;
+        const total = discoveredNames
+          ? new Set([...discoveredNames, ...adopted]).size
+          : Math.max(overview.total_model_count ?? overview.discovered_model_count, adopted.size);
+        return {
+          ...overview,
+          model_count: adopted.size,
+          enabled_model_count: enabled.size,
+          total_model_count: total,
+        };
+      }),
+    );
   };
 
-  const memberFor = (realModel: string): RouteMember | undefined => {
-    // When an alias is active the channel's binding lives on the alias
-    // route (the original-name member was retired when the alias was
-    // saved), so the toggle must control that member.
-    const alias = aliasFor(realModel);
-    if (alias) {
-      return alias.member;
+  const patchRouteOverviews = (updater: (routes: RouteOverview[]) => RouteOverview[]) => {
+    const previous = queryClient.getQueryData<RouteOverview[]>(["route-overviews"]);
+    if (!previous) return false;
+    const next = updater(previous);
+    queryClient.setQueryData(["route-overviews"], next);
+    refreshLocalCounts(next);
+    return true;
+  };
+
+  // 本地更新已经覆盖的查询；其余依赖查询只标脏，避免当前页面马上全量重拉。
+  const markRelatedCachesStale = () => {
+    for (const queryKey of INVALIDATE) {
+      if (queryKey[0] === "route-overviews" || queryKey[0] === "channel-overviews") continue;
+      void queryClient.invalidateQueries({ queryKey, refetchType: "none" });
     }
-    const route = (routeOverviews.data ?? []).find(
-      (overview) => overview.route.model_pattern === realModel,
+  };
+
+  const refetchRelatedCaches = () => {
+    void Promise.all(INVALIDATE.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+  };
+
+  const refreshRouteOverview = () => {
+    void queryClient.invalidateQueries({ queryKey: ["route-overviews"] });
+  };
+
+  const patchMemberToggle = (
+    routes: RouteOverview[],
+    member: RouteMember,
+    enabled: boolean,
+    remove: boolean,
+  ): RouteOverview[] => {
+    return routes.flatMap((overview) => {
+      if (!(overview.members ?? []).some((candidate) => candidate.member.id === member.id)) {
+        return [overview];
+      }
+      const members = (overview.members ?? []).filter(
+        (candidate) => candidate.member.id !== member.id,
+      );
+      if (remove) return members.length > 0 ? [{ ...overview, members }] : [];
+      return [
+        {
+          ...overview,
+          members: (overview.members ?? []).map((candidate) =>
+            candidate.member.id === member.id
+              ? { ...candidate, member: { ...candidate.member, enabled } }
+              : candidate,
+          ),
+        },
+      ];
+    });
+  };
+
+  const patchAdoptedMember = (
+    routes: RouteOverview[],
+    route: Route,
+    member: RouteMember,
+  ): RouteOverview[] => {
+    if (!channel) return routes;
+    const candidate = {
+      member,
+      channel,
+      credential_usable: false,
+    } as RouteOverview["members"][number];
+    const existing = routes.find((overview) => overview.route.id === route.id);
+    if (!existing) return [...routes, { route, members: [candidate] }];
+    if (existing.members.some((item) => item.member.id === member.id)) return routes;
+    return routes.map((overview) =>
+      overview.route.id === route.id
+        ? { ...overview, members: [...overview.members, candidate] }
+        : overview,
     );
-    return route?.members.find(
-      (candidate) =>
-        candidate.member.channel_id === channelId &&
-        (!mappingReal(candidate.member.mapping_json) ||
-          mappingReal(candidate.member.mapping_json) === realModel),
-    )?.member;
   };
 
   // Shared route cleanup after a binding removal: a route only disappears
-  // when the deleted member was its last one.
+  // when the deleted member was its last one. The backend performs both
+  // changes in one transaction so a concurrent attach cannot be cascaded away.
   const deleteMemberAndEmptyRoute = async (member: RouteMember) => {
-    await service.deleteMember(member.id);
-    const overview = (routeOverviews.data ?? []).find((e) =>
-      (e.members ?? []).some((c) => c.member.id === member.id),
-    );
-    const remaining = (overview?.members ?? []).filter((c) => c.member.id !== member.id);
-    if ((overview?.members ?? []).length > 0 && remaining.length === 0) {
-      await service.deleteRoute(overview!.route.id);
-    }
+    await service.deleteMemberAndEmptyRoute(member.id);
   };
 
   const toggleMember = useAdminMutation({
-    mutationFn: async (member: RouteMember) => {
+    mutationFn: async (
+      member: RouteMember,
+    ): Promise<{ member: RouteMember; enabled: boolean; remove: boolean }> => {
       // Manual-sync channels: unchecking removes the binding outright —
       // the checklist IS the routing state, and parking would pile up
       // disabled rows forever. Plain bindings only: alias mappings are
@@ -172,13 +287,21 @@ export function ChannelModelsPanel({
       // re-adopted on the next sync anyway).
       if (channel?.model_sync_mode === "manual" && member.enabled && !member.mapping_json) {
         await deleteMemberAndEmptyRoute(member);
+        return { member, enabled: false, remove: true };
+      }
+      const enabled = !member.enabled;
+      await service.updateMember(member.id, {
+        enabled,
+      });
+      return { member, enabled, remove: false };
+    },
+    onSuccess: ({ member, enabled, remove }) => {
+      if (!patchRouteOverviews((routes) => patchMemberToggle(routes, member, enabled, remove))) {
+        refetchRelatedCaches();
         return;
       }
-      await service.updateMember(member.id, {
-        enabled: !member.enabled,
-      });
+      markRelatedCachesStale();
     },
-    invalidateKeys: [...INVALIDATE],
     pendingIdOf: (member) => member.id,
   });
 
@@ -188,14 +311,16 @@ export function ChannelModelsPanel({
   // Reconcile-created ones (auto=1, manual_override=0), so upstream removals
   // recycle them through the same stale cleanup as auto-sync members.
   const adoptModel = async (realModel: string) => {
-    if (channelId == null) return;
     const target = (routeOverviews.data ?? []).find(
       (entry) => entry.route.model_pattern === realModel,
     );
-    const routeId =
-      target?.route.id ??
-      (await service.createRoute({ model_pattern: realModel, enabled: true })).id;
-    await service.createMember(routeId, {
+    const route =
+      target?.route ??
+      (await service.createRoute({
+        model_pattern: realModel,
+        enabled: true,
+      }));
+    const member = await service.createMember(route.id, {
       channel_id: channelId,
       priority: 0,
       weight: 100,
@@ -203,6 +328,7 @@ export function ChannelModelsPanel({
       auto: true,
       manual_override: false,
     });
+    return { route, member };
   };
 
   const bulkToggle = useAdminMutation({
@@ -211,25 +337,98 @@ export function ChannelModelsPanel({
       removals?: RouteMember[];
       adoptions?: string[];
     }) => {
-      await Promise.all([
-        ...input.updates.map(({ member, enabled }) =>
-          service.updateMember(member.id, {
-            enabled,
-          }),
-        ),
-        ...(input.removals ?? []).map((member) => deleteMemberAndEmptyRoute(member)),
-      ]);
-      for (const name of input.adoptions ?? []) {
-        await adoptModel(name);
+      const applied: {
+        member: RouteMember;
+        enabled: boolean;
+        remove: boolean;
+      }[] = [];
+      const failures: unknown[] = [];
+      const updateTasks = input.updates.map(
+        ({ member, enabled }) =>
+          () =>
+            service.updateMember(member.id, { enabled }).then(() => {
+              applied.push({ member, enabled, remove: false });
+            }),
+      );
+      for (let index = 0; index < updateTasks.length; index += 6) {
+        const settled = await Promise.allSettled(
+          updateTasks.slice(index, index + 6).map((run) => run()),
+        );
+        failures.push(
+          ...settled
+            .filter((result): result is PromiseRejectedResult => result.status === "rejected")
+            .map((result) => result.reason),
+        );
       }
+      // Atomic delete-and-cleanup operations on one route are serialized to
+      // avoid racing SQLite write transactions during large cleanup batches.
+      for (const member of input.removals ?? []) {
+        try {
+          await deleteMemberAndEmptyRoute(member);
+          applied.push({ member, enabled: false, remove: true });
+        } catch (error) {
+          failures.push(error);
+        }
+      }
+      if (failures.length > 0) throw failures[0];
+      const adopted: { route: Route; member: RouteMember }[] = [];
+      for (const name of input.adoptions ?? []) {
+        adopted.push(await adoptModel(name));
+      }
+      return { applied, adopted };
     },
-    invalidateKeys: [...INVALIDATE],
+    onSuccess: ({ applied, adopted }) => {
+      const patched = patchRouteOverviews((routes) => {
+        let next = routes;
+        for (const { member, enabled, remove } of applied) {
+          next = patchMemberToggle(next, member, enabled, remove);
+        }
+        for (const { route, member } of adopted) {
+          next = patchAdoptedMember(next, route, member);
+        }
+        return next;
+      });
+      if (!patched) {
+        refetchRelatedCaches();
+        return;
+      }
+      markRelatedCachesStale();
+      if (adopted.length > 0) refreshRouteOverview();
+    },
+    // 批量请求是并发的，失败时可能已经有一部分写成功；本地缓存没有覆盖这部分，
+    // 必须重拉一次，避免界面停在乐观状态而服务端已经变了。
+    onError: refetchRelatedCaches,
   });
 
   const adopt = useAdminMutation({
     mutationFn: adoptModel,
-    invalidateKeys: [...INVALIDATE],
+    onSuccess: ({ route, member }) => {
+      if (!patchRouteOverviews((routes) => patchAdoptedMember(routes, route, member))) {
+        refetchRelatedCaches();
+        return;
+      }
+      markRelatedCachesStale();
+      refreshRouteOverview();
+    },
+    pendingIdOf: (realModel) => realModel,
   });
+
+  const toggleModel = (name: string, member?: RouteMember) => {
+    const enabled = !isModelEnabled(name, member);
+    const key = `${channelId}:${name}`;
+    setOptimisticEnabled((current) => ({ ...current, [key]: enabled }));
+    // 请求期间先显示目标状态，结束后清除覆盖并以服务端数据为准。
+    const settle = () =>
+      setOptimisticEnabled((current) => {
+        if (!(key in current)) return current;
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
+
+    if (member) toggleMember.mutate(member, { onSettled: settle });
+    else adopt.mutate(name, { onSettled: settle });
+  };
 
   // Parked bindings: disabled members on this channel that carry no alias
   // mapping. Cleanup removes them (and routes that become empty); alias
@@ -298,27 +497,25 @@ export function ChannelModelsPanel({
     invalidateKeys: [...INVALIDATE],
   });
 
-  // Custom models: routes with a member on this channel that are not in the
-  // discovered list (manually added names, or upstream models the channel
-  // does not advertise). Members that carry an alias mapping are excluded
-  // (they are the alias bindings rendered on the real-model rows).
+  // Custom models: real upstream names attached to this channel that are not in
+  // the discovered list. This includes alias-mapped names, since the route's
+  // outward alias is not what reaches the upstream.
   const customModels = useMemo(() => {
     const discoveredNames = new Set(models.map((m) => m.model_name));
-    const out: { name: string; routeId: number; member: RouteMember }[] = [];
+    const out = new Map<string, { name: string; routeId: number; member: RouteMember }>();
     for (const overview of routeOverviews.data ?? []) {
-      if (overview.route.mapping_json) continue;
-      if (discoveredNames.has(overview.route.model_pattern)) continue;
       for (const candidate of overview.members ?? []) {
         if (candidate.member.channel_id !== channelId) continue;
-        if (candidate.member.mapping_json) continue;
-        out.push({
-          name: overview.route.model_pattern,
+        const name = bindingRealModel({ overview, member: candidate.member });
+        if (!name || discoveredNames.has(name) || out.has(name)) continue;
+        out.set(name, {
+          name,
           routeId: overview.route.id,
           member: candidate.member,
         });
       }
     }
-    return out;
+    return [...out.values()];
   }, [models, routeOverviews.data, channelId]);
 
   const addCustom = useAdminMutation({
@@ -401,11 +598,11 @@ export function ChannelModelsPanel({
     if (statusFilter === "all") return byNeedle;
     return byNeedle.filter((item) => {
       const member = memberFor(item.name);
-      const enabled = member ? member.enabled : false;
+      const enabled = isModelEnabled(item.name, member);
       return statusFilter === "enabled" ? enabled : !enabled;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [models, customModels, query, routeOverviews.data, statusFilter]);
+  }, [models, customModels, query, routeOverviews.data, statusFilter, optimisticEnabled]);
 
   const selectable = filtered;
   const allSelected = selectable.length > 0 && selectable.every((m) => selectedIds.has(m.key));
@@ -470,8 +667,8 @@ export function ChannelModelsPanel({
   const selectedCount = selectable.filter((item) => selectedIds.has(item.key)).length;
 
   const enabledCount =
-    models.filter((model) => memberFor(model.model_name)?.enabled ?? false).length +
-    customModels.filter((custom) => custom.member.enabled).length;
+    models.filter((model) => isModelEnabled(model.model_name)).length +
+    customModels.filter((custom) => isModelEnabled(custom.name, custom.member)).length;
   const aliasedCount = models.filter((model) => Boolean(aliasFor(model.model_name))).length;
   // "Adopted" = wired into routing (enabled or parked); "enabled" = currently
   // serving. Splitting them is what makes manual mode readable: a fresh
@@ -795,9 +992,9 @@ export function ChannelModelsPanel({
                         </li>
                         {!isCollapsed &&
                           items.map((item) => {
-                            const discoveredModel = models.find((m) => m.model_name === item.name);
+                            const discoveredModel = modelByName.get(item.name);
                             const member = memberFor(item.name);
-                            const enabled = member ? member.enabled : false;
+                            const enabled = isModelEnabled(item.name, member);
                             const aliasInfo = aliasFor(item.name);
                             const alias = aliasInfo?.overview.route.model_pattern ?? "";
                             const inputValue = discoveredModel
@@ -834,11 +1031,10 @@ export function ChannelModelsPanel({
                                     isDisabled={
                                       member
                                         ? toggleMember.pendingId === member.id
-                                        : adopt.isPending
+                                        : adopt.pendingId === item.name
                                     }
                                     onChange={() => {
-                                      if (member) toggleMember.mutate(member);
-                                      else adopt.mutate(item.name);
+                                      toggleModel(item.name, member);
                                     }}
                                   >
                                     <HeroCheckbox.Content>
@@ -852,9 +1048,7 @@ export function ChannelModelsPanel({
                                   {item.name}
                                 </span>
                                 <AvailabilityIndicator
-                                  item={availability.data?.models.find(
-                                    (model) => model.model === item.name,
-                                  )}
+                                  item={availabilityByName.get(item.name)}
                                   loading={availability.isPending}
                                   error={availability.isError}
                                 />

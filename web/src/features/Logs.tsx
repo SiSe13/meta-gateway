@@ -1,5 +1,5 @@
 import { Timer, Download, RotateCcw } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Input as HeroInput, Switch as HeroSwitch } from "@heroui/react";
 import { Fragment, useMemo, useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
@@ -93,6 +93,7 @@ function DecisionSnapshotView({ requestId, attempt }: { requestId: string; attem
     return <p className="log-decision-empty">{t("logsPage.decisionEmpty")}</p>;
   }
   const candidates = payload.candidates ?? [];
+  const replayDecisions = payload.replay_decisions ?? [];
   const selectedID = snap.data?.selected_channel_id;
   // "Served by" must name the channel this attempt actually picked, not the
   // highest-priority eligible candidate.
@@ -127,6 +128,27 @@ function DecisionSnapshotView({ requestId, attempt }: { requestId: string; attem
           </span>
         ) : null}
       </div>
+      {replayDecisions.length > 0 ? (
+        <ul className="log-decision-replay">
+          {replayDecisions.map((decision, index) => {
+            const reason = decision.reason_code || decision.error_class || decision.stage || "";
+            const reasonKey = `logsPage.replayReason.${reason}`;
+            const translatedReason = t(reasonKey);
+            return (
+              <li key={index}>
+                <strong>
+                  {decision.allow_cross_channel_failover
+                    ? t("logsPage.replayWillFailover")
+                    : t("logsPage.replayStopped")}
+                </strong>
+                {reason ? (
+                  <span>{translatedReason === reasonKey ? reason : translatedReason}</span>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
       <ul className="log-decision-candidates">
         {candidates.map((candidate, index) => {
           const isPicked =
@@ -396,7 +418,9 @@ function FailoverDetail({
                 ) : null}
                 <StatusBadge value={failed ? "failed" : String(hop.status)} />
                 {hop.final ? (
-                  <span className="log-failover-final">{t("logsPage.failoverFinal")}</span>
+                  <span className="log-failover-final">
+                    {t(failed ? "logsPage.failoverLastAttempt" : "logsPage.failoverFinal")}
+                  </span>
                 ) : null}
                 <span className="log-failover-latency">
                   {t("logsPage.seconds", { n: formatSeconds(hop.latency_ms) })}
@@ -728,6 +752,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
   const logs = useQuery({
     queryKey: ["proxy-logs", filters, caps.upstream ? "admin" : "member"],
     queryFn: ({ signal }) => source.logs(filters, signal),
+    placeholderData: keepPreviousData,
   });
   // The distribution follows the same window as the list, so "what happened
   // just now" and "what is slow" can never disagree about the time span.
@@ -739,6 +764,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
     // Sources provide the same histogram contract. A source without it
     // retains time filters, but must not fabricate a distribution.
     enabled: Boolean(source.latencyHistogram),
+    placeholderData: keepPreviousData,
     queryFn: ({ signal }) =>
       source.latencyHistogram!(sample, signal, {
         since: range.since,
@@ -859,6 +885,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
       t("common.firstByte"),
       t("common.cost"),
       t("common.clientFamily"),
+      t("logsPage.requestIp"),
       ...(caps.upstream ? [t("logsPage.upstreamRequestId")] : []),
       "request_id",
       ...(caps.upstream ? [t("logsPage.errorDetail")] : []),
@@ -877,6 +904,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
       log.first_byte_ms ? t("logsPage.seconds", { n: formatSeconds(log.first_byte_ms) }) : "",
       log.cost ?? "",
       clientLabel(log),
+      log.client_ip ?? "",
       ...(caps.upstream ? [log.upstream_request_id ?? ""] : []),
       log.request_id,
       ...(caps.upstream
@@ -1186,6 +1214,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                   t("common.firstByte"),
                   ...(caps.pricing ? [t("common.cost")] : []),
                   t("common.clientFamily"),
+                  t("logsPage.requestIp"),
                 ]}
               >
                 {pageRows.map((log) => {
@@ -1347,10 +1376,11 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                             {clientLabel(log) || "—"}
                           </span>
                         </td>
+                        <td>{log.client_ip ? <code>{log.client_ip}</code> : "—"}</td>
                       </tr>
                       {expandedRequest === log.request_id ? (
                         <tr className="log-decision-row">
-                          <td colSpan={8 + (caps.upstream ? 2 : 0) + (caps.pricing ? 1 : 0)}>
+                          <td colSpan={9 + (caps.upstream ? 2 : 0) + (caps.pricing ? 1 : 0)}>
                             <div className="log-expand">
                               {/* The failover walk first: when a request was retried across
 													    channels, "what happened" is a sequence, and the per-hop

@@ -441,7 +441,12 @@ export function KeysView({
     queryKey: ["key-activity", caps.upstream ? "admin" : "member"],
     queryFn: ({ signal }) => source.keyActivity!(signal),
     enabled: caps.upstream && !!source.keyActivity,
-    refetchInterval: caps.upstream ? 2000 : false,
+    refetchInterval: (activity) =>
+      caps.upstream
+        ? activity.state.data?.some((item) => item.current_concurrent > 0)
+          ? 2000
+          : 15000
+        : false,
   });
   const ownerUsers = useQuery({
     queryKey: ["key-owner-users"],
