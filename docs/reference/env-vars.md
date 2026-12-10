@@ -7,7 +7,7 @@
 默认值列来自 `internal/config/config.go` 里的字面量。显示为空表示该变量没有字面量默认值（例如 `MASTER_KEY` 必须显式提供）；显示为包限定名（如 `time.Minute`）表示默认值在代码里是计算得出的。
 `MASTER_KEY` 必须显式配置。新部署不需要 `ADMIN_TOKEN`，首次访问控制台时创建管理员账号；旧部署仍可保留该配置以完成登录迁移。
 
-共 **105** 个环境变量。
+共 **107** 个环境变量。
 
 | 变量 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
@@ -70,6 +70,7 @@
 | `PLUGINS_DIR` | 字符串 | — | — |
 | `PLUGIN_CATALOG_URL` | 字符串 | "" | — |
 | `PLUGIN_MARKET_URLS` | 逗号分隔列表 | — | PluginMarketURLs appends extra plugin market registry URLs (comma-separated; the built-in official registry is always included). |
+| `PROXY_LOG_RETENTION_DAYS` | 整数 | 30 | 请求日志 proxy_logs 保留天数，每日后台按 created_at 分批清理；0 表示不清理。 |
 | `READINESS_TIMEOUT_SECONDS` | 整数（秒） | 2 | — |
 | `RECOVERY_PROBE_ENABLED` | 布尔 | true | RecoveryProbeEnabled enables the passive-recovery loop for auto-disabled channels. |
 | `RECOVERY_PROBE_INTERVAL_SECONDS` | 整数 | 600 | RecoveryProbeIntervalSeconds is the recovery-loop cadence. |
@@ -93,8 +94,6 @@
 | `SITE_PROBE_INTERVAL_SECONDS` | 整数 | 900 | SiteProbeIntervalSeconds / SiteProbeJitterSeconds are the external site-probe collection cadence (defaults 900 + 120). They are the env bootstrap for a hot-reloadable runtime setting, so an operator can speed the round up for sites that publish heartbeats every minute without a restart. |
 | `SITE_PROBE_JITTER_SECONDS` | 整数 | 120 | — |
 | `SITE_PROBE_RETENTION_DAYS` | 整数 | 7 | SiteProbeRetentionDays bounds external site-probe rounds and their samples (default 7): one row per monitored model per site per round. |
-| `PROXY_LOG_RETENTION_DAYS` | 整数 | 30 | 请求日志 proxy_logs 保留天数，每日后台按 created_at 分批清理；0 表示不清理。 |
-| `USAGE_RETENTION_DAYS` | 整数 | 365 | 计费记录 usage_records 保留天数，每日后台按 created_at 分批清理；0 表示不清理。 |
 | `SQLITE_MAX_OPEN_CONNS` | 整数 | 4 | SQLiteMaxOpenConns is the SQLite connection-pool ceiling (WAL allows concurrent readers). Default 4; 1 restores the fully serialized behavior. |
 | `STABLE_FIRST_DENOMINATOR` | 整数 | 25 | StableFirstDenominator is the draw base (25 = grayscale gets 1/25). |
 | `STABLE_FIRST_ENABLED` | 布尔 | false | StableFirstEnabled gates the 1/N grayscale pool. |
@@ -104,6 +103,7 @@
 | `TRUSTED_PROXY_CIDRS` | 逗号分隔 CIDR | — | — |
 | `TRUSTED_SCRAPER_CIDRS` | 逗号分隔 CIDR | — | — |
 | `UPDATE_CHECK_ENABLED` | 布尔 | true | UpdateCheckEnabled lets the gateway query GitHub for newer releases to power the console update badge. |
+| `USAGE_RETENTION_DAYS` | 整数 | 365 | 计费记录 usage_records 保留天数，每日后台按 created_at 分批清理；0 表示不清理。 |
 | `WEBDAV_BACKUP_PASSWORD` | 字符串 | "" | — |
 | `WEBDAV_CRON` | 字符串 | 0 */6 * * * | — |
 | `WEBDAV_MAX_BYTES` | 整数 | — | — |
@@ -122,6 +122,6 @@
 ## 怎么读这张表
 
 - **类型** 列决定值的写法：`逗号分隔列表` 不是 JSON 数组，`整数（秒）` 是秒数而不是 Go duration 字符串。
-- **说明** 列取自 `Config` 结构体字段的文档注释。本表共 105 个变量，47 个在代码里带注释，其余 58 个显示为 `—`——那是代码里的文档缺口，不是生成器失败。
+- **说明** 列取自 `Config` 结构体字段的文档注释。本表共 107 个变量，49 个在代码里带注释，其余 58 个显示为 `—`——那是代码里的文档缺口，不是生成器失败。
 - `0` 在多数保留期与阈值项里表示「关闭该功能」，具体见各项说明。
 

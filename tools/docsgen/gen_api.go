@@ -117,11 +117,15 @@ func collectRoutes(root string, public bool) ([]apiRow, error) {
 			return true
 		})
 	}
+	// 同路径同方法可能分别注册在公开组和鉴权组，按 handler 兜底排序保证生成结果稳定。
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].path != rows[j].path {
 			return rows[i].path < rows[j].path
 		}
-		return rows[i].method < rows[j].method
+		if rows[i].method != rows[j].method {
+			return rows[i].method < rows[j].method
+		}
+		return rows[i].handler < rows[j].handler
 	})
 	return rows, nil
 }

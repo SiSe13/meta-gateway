@@ -182,9 +182,9 @@ type Config struct {
 	// SiteProbeRetentionDays bounds external site-probe rounds and their
 	// samples (default 7): one row per monitored model per site per round.
 	SiteProbeRetentionDays int `env:"SITE_PROBE_RETENTION_DAYS"`
-	// ProxyLogRetentionDays 请求日志 proxy_logs 保留天数（默认 30，0 表示不清理）。
+	// 请求日志 proxy_logs 保留天数，每日后台按 created_at 分批清理；0 表示不清理。
 	ProxyLogRetentionDays int `env:"PROXY_LOG_RETENTION_DAYS"`
-	// UsageRetentionDays 计费记录 usage_records 保留天数（默认 365，0 表示不清理）。
+	// 计费记录 usage_records 保留天数，每日后台按 created_at 分批清理；0 表示不清理。
 	UsageRetentionDays int `env:"USAGE_RETENTION_DAYS"`
 	// SiteProbeIntervalSeconds / SiteProbeJitterSeconds are the external
 	// site-probe collection cadence (defaults 900 + 120). They are the env
