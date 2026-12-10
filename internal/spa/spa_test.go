@@ -1,12 +1,55 @@
 package spa
 
 import (
+	"bytes"
+	"compress/gzip"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"testing/fstest"
 )
+
+// 大于阈值的文本资源：在客户端支持时返回 gzip，否则原文；两种情况都带 Vary。
+func TestHandlerGzipsLargeTextAssets(t *testing.T) {
+	big := strings.Repeat("body{color:red}", 200)
+	fsys := fstest.MapFS{
+		"index.html":         &fstest.MapFile{Data: []byte(`<div id="root"></div>`)},
+		"assets/big-abc.css": &fstest.MapFile{Data: []byte(big)},
+	}
+	h := Handler(fsys, "/console/", "index.html")
+	for _, tc := range []struct {
+		accept string
+		gzip   bool
+	}{{"gzip, br", true}, {"", false}, {"gzip;q=0", false}, {"br", false}} {
+		req := httptest.NewRequest(http.MethodGet, "/console/assets/big-abc.css", nil)
+		if tc.accept != "" {
+			req.Header.Set("Accept-Encoding", tc.accept)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if got := rec.Header().Get("Vary"); got != "Accept-Encoding" {
+			t.Fatalf("%q: vary=%q", tc.accept, got)
+		}
+		body := rec.Body.Bytes()
+		if tc.gzip {
+			if rec.Header().Get("Content-Encoding") != "gzip" {
+				t.Fatalf("%q: want gzip", tc.accept)
+			}
+			zr, err := gzip.NewReader(bytes.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ = io.ReadAll(zr)
+		} else if rec.Header().Get("Content-Encoding") != "" {
+			t.Fatalf("%q: unexpected encoding", tc.accept)
+		}
+		if string(body) != big {
+			t.Fatalf("%q: body mismatch", tc.accept)
+		}
+	}
+}
 
 // The tests drive a MapFS rather than an embedded bundle so they pin the
 // behaviour of the handler itself, independent of whatever the current
