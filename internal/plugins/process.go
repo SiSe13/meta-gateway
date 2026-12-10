@@ -138,13 +138,21 @@ func (s *Service) startManagedPlugin(ctx context.Context, id string, spec *Sidec
 	args := substitutePluginArgs(spec.RunArgs, id, pluginDir, addr, spec.APIKey)
 	cmd := exec.Command(entrypoint, args...)
 	cmd.Dir = pluginDir
-	cmd.Env = append(filterPluginEnv(os.Environ()),
-		"META_GATEWAY_PLUGIN_ID="+id,
-		"META_GATEWAY_PLUGIN_DIR="+pluginDir,
-		"META_GATEWAY_PLUGIN_ADDR="+addr,
-		"META_GATEWAY_PLUGIN_PORT="+portFromAddr(addr),
-		"META_GATEWAY_PLUGIN_KEY="+spec.APIKey,
-	)
+	// 同时注入新前缀 BALBO_PLUGIN_* 与旧前缀 META_GATEWAY_PLUGIN_*，
+	// 保证改名前编写的插件无需修改即可继续运行。
+	pluginVars := [][2]string{
+		{"ID", id},
+		{"DIR", pluginDir},
+		{"ADDR", addr},
+		{"PORT", portFromAddr(addr)},
+		{"KEY", spec.APIKey},
+	}
+	cmd.Env = filterPluginEnv(os.Environ())
+	for _, prefix := range pluginEnvPrefixes {
+		for _, kv := range pluginVars {
+			cmd.Env = append(cmd.Env, prefix+kv[0]+"="+kv[1])
+		}
+	}
 	logPath := filepath.Join(pluginDir, "plugin.log")
 	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
@@ -454,12 +462,23 @@ func newPluginKey() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
+// pluginEnvPrefixes 插件环境变量前缀：新名在前，旧名保留兼容。
+var pluginEnvPrefixes = []string{"BALBO_PLUGIN_", "META_GATEWAY_PLUGIN_"}
+
+func hasPluginEnvPrefix(key string) bool {
+	for _, prefix := range pluginEnvPrefixes {
+		if strings.HasPrefix(key, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 // filterPluginEnv keeps only a minimal environment for managed sidecar
 // processes. Plugins are third-party executables and must never inherit the
 // gateway's secrets (ADMIN_TOKEN / MASTER_KEY / proxy credentials); anything
 // not on the allowlist is dropped.
 func filterPluginEnv(env []string) []string {
-	const prefix = "META_GATEWAY_PLUGIN_"
 	allowed := map[string]bool{
 		"PATH": true, "HOME": true, "TMPDIR": true, "TEMP": true, "TMP": true,
 		"TZ": true, "LANG": true, "LC_ALL": true,
@@ -473,7 +492,7 @@ func filterPluginEnv(env []string) []string {
 		if index := strings.IndexByte(kv, '='); index >= 0 {
 			key = kv[:index]
 		}
-		if allowed[key] || strings.HasPrefix(key, prefix) {
+		if allowed[key] || hasPluginEnvPrefix(key) {
 			out = append(out, kv)
 		}
 	}

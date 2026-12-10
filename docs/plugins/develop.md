@@ -71,15 +71,17 @@
 托管形态下由网关拉起子进程，并注入运行时信息：
 
 ```text
-META_GATEWAY_PLUGIN_{ID,DIR,ADDR,PORT,KEY}
+BALBO_PLUGIN_{ID,DIR,ADDR,PORT,KEY}
 ```
 
 | 变量 | 作用 |
 | :--- | :--- |
-| `META_GATEWAY_PLUGIN_ID` | 插件 id |
-| `META_GATEWAY_PLUGIN_DIR` | 插件目录（持久数据放这里） |
-| `META_GATEWAY_PLUGIN_ADDR` / `_PORT` | 监听地址与端口 |
-| `META_GATEWAY_PLUGIN_KEY` | 网关调用你时带的密钥 |
+| `BALBO_PLUGIN_ID` | 插件 id |
+| `BALBO_PLUGIN_DIR` | 插件目录（持久数据放这里） |
+| `BALBO_PLUGIN_ADDR` / `_PORT` | 监听地址与端口 |
+| `BALBO_PLUGIN_KEY` | 网关调用你时带的密钥 |
+
+旧前缀 `META_GATEWAY_PLUGIN_*` 仍会同时注入同样的值，改名前编写的插件无需修改。
 
 插件目录会写入 `.meta-gateway.json` 持久化运行时 spec。
 
@@ -88,7 +90,7 @@ META_GATEWAY_PLUGIN_{ID,DIR,ADDR,PORT,KEY}
 子进程只拿到：
 
 - `PATH`、`HOME`、代理相关变量、`TZ`
-- `META_GATEWAY_PLUGIN_*`
+- `BALBO_PLUGIN_*`（以及兼容旧名的 `META_GATEWAY_PLUGIN_*`）
 
 **`ADMIN_TOKEN` 与 `MASTER_KEY` 不传给插件。**
 

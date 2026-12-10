@@ -94,7 +94,7 @@ curl -H "Authorization: Bearer $METRICS_TOKEN" http://127.0.0.1:4100/metrics
 
 | 机制 | 作用 |
 | :--- | :--- |
-| **环境变量白名单** | 插件子进程只拿到 `PATH` / `HOME` / 代理 / `TZ` + `META_GATEWAY_PLUGIN_*`；**`ADMIN_TOKEN` 与 `MASTER_KEY` 不传** |
+| **环境变量白名单** | 插件子进程只拿到 `PATH` / `HOME` / 代理 / `TZ` + `BALBO_PLUGIN_*`（兼容旧名 `META_GATEWAY_PLUGIN_*`）；**`ADMIN_TOKEN` 与 `MASTER_KEY` 不传** |
 | **iframe sandbox** | 保留脚本与表单，阻断父源读取 sessionStorage |
 | **声明式权限** | `permissions` 用 `resource:action`，注册时校验去重 |
 | **拦截需显式声明** | 声明 `hooks` 的插件必须同时声明 `relay:intercept`，否则注册被拒 |

@@ -12,7 +12,7 @@
 托管形态下由网关拉起子进程，并把运行时信息通过环境变量注入：
 
 ```
-META_GATEWAY_PLUGIN_{ID,DIR,ADDR,PORT,KEY}
+BALBO_PLUGIN_{ID,DIR,ADDR,PORT,KEY}
 ```
 
 插件目录会写入 `.meta-gateway.json` 持久化运行时 spec。
@@ -39,7 +39,7 @@ META_GATEWAY_PLUGIN_{ID,DIR,ADDR,PORT,KEY}
 
 | 机制 | 作用 |
 | --- | --- |
-| **环境变量白名单** | 子进程只拿到 `PATH` / `HOME` / 代理 / `TZ` + `META_GATEWAY_PLUGIN_*`；**`ADMIN_TOKEN` 与 `MASTER_KEY` 不传** |
+| **环境变量白名单** | 子进程只拿到 `PATH` / `HOME` / 代理 / `TZ` + `BALBO_PLUGIN_*`（兼容旧名 `META_GATEWAY_PLUGIN_*`）；**`ADMIN_TOKEN` 与 `MASTER_KEY` 不传** |
 | **iframe sandbox** | 保留脚本与表单能力，阻断父源读取 sessionStorage 里的管理员 token |
 | **独立 HTTP 客户端** | 插件通信绕过出网 SSRF 策略——信任模型是「管理员主动安装」 |
 | **声明式权限** | `permissions` 用 `resource:action` 格式，注册时校验并去重 |
