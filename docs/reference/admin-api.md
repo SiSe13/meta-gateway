@@ -61,12 +61,6 @@
 | `Get` | `/admin/audit-events` | list |
 | `Post` | `/admin/audit-events/cleanup` | cleanup |
 
-## /admin/auth · 1 条
-
-| 方法 | 路径 | handler |
-| --- | --- | --- |
-| `Get` | `/admin/auth/upgrade` | authUpgrade |
-
 ## /admin/availability · 1 条
 
 | 方法 | 路径 | handler |
