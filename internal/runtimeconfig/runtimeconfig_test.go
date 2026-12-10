@@ -11,6 +11,7 @@ import (
 	"github.com/lan/balbo/internal/checkin"
 	"github.com/lan/balbo/internal/config"
 	"github.com/lan/balbo/internal/proxy"
+	"github.com/lan/balbo/internal/routing"
 	"github.com/lan/balbo/internal/store"
 )
 
@@ -43,6 +44,56 @@ func TestValidateBoundsAndCron(t *testing.T) {
 	// New-channel default sync mode: only auto|manual accepted.
 	if err := Validate(Editable{RetryTimes: 1, CheckinCron: "0 8 * * *", DefaultModelSyncMode: "sometimes"}); err == nil {
 		t.Fatal("expected default_model_sync_mode error")
+	}
+}
+
+// 校验失败必须是带类型的错误，HTTP 层据此返回 400 而非 500。
+func TestUpdateWrapsValidationFailure(t *testing.T) {
+	db, err := store.OpenTest(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	controller := New(&config.Config{CheckinCron: "0 8 * * *"}, db.RuntimeSettings, Appliers{})
+	_, err = controller.Update(Editable{RetryTimes: -1, CheckinCron: "0 8 * * *", DefaultModelSyncMode: "manual"})
+	var validationErr *ValidationError
+	if !errors.As(err, &validationErr) {
+		t.Fatalf("validation failure must be typed for the 400 mapping, got %T %v", err, err)
+	}
+}
+
+// 保存与粘性无关的设置时必须复用原 store，只有 TTL 变化才重建，否则会话绑定会被静默清空。
+func TestStickyStoreReusedUnlessTTLChanges(t *testing.T) {
+	var installed []*routing.StickyStore
+	controller := &Controller{appliers: Appliers{
+		SetSticky: func(store *routing.StickyStore, _ bool, _ time.Duration) {
+			installed = append(installed, store)
+		},
+	}}
+	values := Editable{StickyEnabled: true, StickyTTLMinutes: 30}
+	if err := controller.applyWithError(values); err != nil {
+		t.Fatal(err)
+	}
+	installed[0].Bind("session-a", 7, time.Now())
+
+	values.RetryTimes = 3
+	values.StickyEnabled = false
+	if err := controller.applyWithError(values); err != nil {
+		t.Fatal(err)
+	}
+	if installed[1] != installed[0] {
+		t.Fatal("unrelated settings change rebuilt the sticky store")
+	}
+	if channelID, ok := installed[1].Lookup("session-a", time.Now()); !ok || channelID != 7 {
+		t.Fatalf("binding lost after unrelated save: %d %v", channelID, ok)
+	}
+
+	values.StickyTTLMinutes = 45
+	if err := controller.applyWithError(values); err != nil {
+		t.Fatal(err)
+	}
+	if installed[2] == installed[1] || installed[2].TTL() != 45*time.Minute {
+		t.Fatal("TTL change must install a store with the new TTL")
 	}
 }
 

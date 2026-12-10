@@ -298,6 +298,8 @@ type Controller struct {
 	current  Editable
 	source   string
 	updated  *time.Time
+	// sticky 缓存当前生效的会话粘性存储；TTL 不变时复用，避免保存任意设置就清空会话绑定。
+	sticky *routing.StickyStore
 }
 
 func New(cfg *config.Config, settingsStore *store.RuntimeSettingsStore, appliers Appliers) *Controller {
@@ -455,7 +457,7 @@ func (c *Controller) Update(next Editable) (Snapshot, error) {
 	c.updateMu.Lock()
 	defer c.updateMu.Unlock()
 	if err := Validate(next); err != nil {
-		return Snapshot{}, err
+		return Snapshot{}, &ValidationError{Err: err}
 	}
 	row := &store.RuntimeSettingsRow{
 		HasOverride:                      true,
@@ -697,21 +699,18 @@ func (c *Controller) applyWithError(values Editable) error {
 		c.appliers.Selector.SetLatencyAware(values.RoutingLatencyAware, c.appliers.Proxy.ChannelLatency)
 		c.appliers.Selector.SetErrorAware(values.RoutingErrorAware, c.appliers.Proxy.ChannelErrorRate)
 	}
-	// Sticky-session routing hot swap. The store is rebuilt either way so a
-	// TTL change reaches it, but it is installed even while the switch is off:
-	// routes.sticky_session lets one model opt in, and a store that only
-	// existed when the default was on would make that override a silent no-op.
-	// A non-positive TTL (unset placeholder) would expire every binding on the
-	// next request, so fall back to the shipped default. Rebuilding drops the
-	// live bindings; each conversation then costs one unaffined request and
-	// rebinds on success, which is the behaviour sticky already had whenever
-	// this switch was toggled.
+	// 会话粘性热更新：开关关闭时也要安装 store，因为 routes.sticky_session 允许单个模型强制开启。
+	// 非正 TTL 回退到默认值。只有 TTL 变化时才重建 store（会丢弃现有绑定），
+	// 其余设置保存时复用原 store，避免无关改动打断所有会话的渠道亲和。
 	if c.appliers.SetSticky != nil {
 		ttl := time.Duration(values.StickyTTLMinutes) * time.Minute
 		if ttl <= 0 {
 			ttl = routing.DefaultStickyTTL
 		}
-		c.appliers.SetSticky(routing.NewStickyStore(ttl, nil), values.StickyEnabled, ttl)
+		if c.sticky == nil || c.sticky.TTL() != ttl {
+			c.sticky = routing.NewStickyStore(ttl, nil)
+		}
+		c.appliers.SetSticky(c.sticky, values.StickyEnabled, ttl)
 	}
 	// Passive-recovery probe configuration hot reload.
 	if c.appliers.SetRecoveryProbe != nil {

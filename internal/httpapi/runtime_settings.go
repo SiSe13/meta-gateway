@@ -46,6 +46,12 @@ func (h *RuntimeSettingsHandler) putRuntimeSettings(w http.ResponseWriter, r *ht
 	}
 	snapshot, err := h.controller.Update(body)
 	if err != nil {
+		// 校验错误按类型识别，不再依赖文案关键词（如 "is not valid JSON" 曾被误判为 500）。
+		var validationErr *runtimeconfig.ValidationError
+		if errors.As(err, &validationErr) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		if errors.Is(err, checkin.ErrInvalidCron) || err.Error() == "checkin_cron is invalid" {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
