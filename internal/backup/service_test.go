@@ -68,7 +68,7 @@ func TestOnlineBackupAndOfflineRestore(t *testing.T) {
 	if err != nil || len(members) != 1 || members[0].Auto || !members[0].ManualOverride {
 		t.Fatalf("members=%+v err=%v", members, err)
 	}
-	events, err := restored.AuditEvent.List(10, 0)
+	events, err := restored.AuditEvent.List(10, 0, store.AuditFilter{})
 	if err != nil || len(events) != 1 || events[0].Action != "route.create" {
 		t.Fatalf("events=%+v err=%v", events, err)
 	}
