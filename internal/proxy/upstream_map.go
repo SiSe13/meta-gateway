@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/lan/meta-gateway/internal/adapters"
+	"github.com/lan/balbo/internal/adapters"
 )
 
 // UpstreamMap is the channel-level endpoint/field mapping engine. It exists

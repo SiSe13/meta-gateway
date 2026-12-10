@@ -7,8 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/store"
 )
 
 // 启用渠道应复用同站点可用令牌池，并在审计中区分同步前置条件失败。

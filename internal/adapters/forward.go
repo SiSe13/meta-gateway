@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/lan/meta-gateway/internal/usage"
+	"github.com/lan/balbo/internal/usage"
 )
 
 // ErrUnsupportedPath is returned by TransformRequest when the adapter has no

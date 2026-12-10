@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 func stickyCandidate(id, priority, weight int64) domain.RoutingCandidate {

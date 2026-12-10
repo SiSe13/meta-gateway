@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/relay"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/relay"
+	"github.com/lan/balbo/internal/store"
 )
 
 // Exercise discovery -> maintenance preview/apply -> the shipped routing and

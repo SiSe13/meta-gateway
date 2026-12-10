@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/store"
-	"github.com/lan/meta-gateway/internal/webhook"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/store"
+	"github.com/lan/balbo/internal/webhook"
 )
 
 // TickInterval is the rule evaluation cadence.

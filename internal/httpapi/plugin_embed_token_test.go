@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/config"
-	"github.com/lan/meta-gateway/internal/crypto"
-	"github.com/lan/meta-gateway/internal/httpapi"
-	"github.com/lan/meta-gateway/internal/plugins"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/config"
+	"github.com/lan/balbo/internal/crypto"
+	"github.com/lan/balbo/internal/httpapi"
+	"github.com/lan/balbo/internal/plugins"
+	"github.com/lan/balbo/internal/store"
 )
 
 // A cookie-session console (team mode) has no bearer token, so the iframe used

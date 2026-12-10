@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // Aggregate is one console aggregate model: a public name that fans out to the

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/adapters"
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/adapters"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/store"
 )
 
 func billingTarget(w http.ResponseWriter, r *http.Request) (string, string, bool) {

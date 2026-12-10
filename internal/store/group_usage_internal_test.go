@@ -3,7 +3,7 @@ package store
 import (
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // 分组行不存在（视为不限额）时，记账回调不能触碰分组缓存：

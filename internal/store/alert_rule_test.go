@@ -3,7 +3,7 @@ package store_test
 import (
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/store"
 )
 
 func TestAlertRuleLifecycle(t *testing.T) {

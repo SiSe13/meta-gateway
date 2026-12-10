@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/store"
 )
 
 // TestOpenTestDatabasesAreIsolated proves that the template copy gives each test

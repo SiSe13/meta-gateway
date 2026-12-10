@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 func TestBillingRulesHTTPSeparateQuotesAndPolicy(t *testing.T) {

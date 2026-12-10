@@ -8,8 +8,8 @@ import (
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/lan/meta-gateway/internal/account"
-	"github.com/lan/meta-gateway/internal/adapters"
+	"github.com/lan/balbo/internal/account"
+	"github.com/lan/balbo/internal/adapters"
 )
 
 type AccountHandler struct {

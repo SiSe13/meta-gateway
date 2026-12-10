@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/adapters"
+	"github.com/lan/balbo/internal/adapters"
 )
 
 func TestAnthropicToOpenAIStream(t *testing.T) {

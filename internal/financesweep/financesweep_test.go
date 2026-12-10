@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/account"
-	"github.com/lan/meta-gateway/internal/webhook"
+	"github.com/lan/balbo/internal/account"
+	"github.com/lan/balbo/internal/webhook"
 )
 
 // fakeProber is a FinanceProber stub that counts probe invocations.

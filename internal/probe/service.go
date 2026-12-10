@@ -22,11 +22,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/callplan"
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/proxy"
-	"github.com/lan/meta-gateway/internal/relay"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/callplan"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/proxy"
+	"github.com/lan/balbo/internal/relay"
+	"github.com/lan/balbo/internal/store"
 )
 
 // Defaults. Probes cost upstream tokens, so both are deliberately small.

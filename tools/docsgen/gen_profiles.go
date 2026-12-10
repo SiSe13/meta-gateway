@@ -3,7 +3,7 @@ package main
 import (
 	"strings"
 
-	"github.com/lan/meta-gateway/internal/proxy"
+	"github.com/lan/balbo/internal/proxy"
 )
 
 // genProviderProfiles enumerates the real registry through proxy.Profiles()

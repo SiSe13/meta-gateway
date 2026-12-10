@@ -15,21 +15,21 @@ import (
 
 	_ "time/tzdata" // embed IANA tz database so CHECKIN_TZ works in minimal containers
 
-	"github.com/lan/meta-gateway/internal/adapters"
-	"github.com/lan/meta-gateway/internal/auth"
-	"github.com/lan/meta-gateway/internal/backup"
-	"github.com/lan/meta-gateway/internal/checkin"
-	"github.com/lan/meta-gateway/internal/config"
-	"github.com/lan/meta-gateway/internal/crypto"
-	"github.com/lan/meta-gateway/internal/discovery"
-	"github.com/lan/meta-gateway/internal/exchange"
-	"github.com/lan/meta-gateway/internal/httpapi"
-	"github.com/lan/meta-gateway/internal/observability"
-	"github.com/lan/meta-gateway/internal/outbound"
-	"github.com/lan/meta-gateway/internal/plugins"
-	"github.com/lan/meta-gateway/internal/selfupdate"
-	"github.com/lan/meta-gateway/internal/store"
-	"github.com/lan/meta-gateway/internal/webdavsync"
+	"github.com/lan/balbo/internal/adapters"
+	"github.com/lan/balbo/internal/auth"
+	"github.com/lan/balbo/internal/backup"
+	"github.com/lan/balbo/internal/checkin"
+	"github.com/lan/balbo/internal/config"
+	"github.com/lan/balbo/internal/crypto"
+	"github.com/lan/balbo/internal/discovery"
+	"github.com/lan/balbo/internal/exchange"
+	"github.com/lan/balbo/internal/httpapi"
+	"github.com/lan/balbo/internal/observability"
+	"github.com/lan/balbo/internal/outbound"
+	"github.com/lan/balbo/internal/plugins"
+	"github.com/lan/balbo/internal/selfupdate"
+	"github.com/lan/balbo/internal/store"
+	"github.com/lan/balbo/internal/webdavsync"
 )
 
 func main() {

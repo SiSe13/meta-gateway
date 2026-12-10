@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/relay"
+	"github.com/lan/balbo/internal/relay"
 )
 
 // TestGateRetryNoSelfDeadlock is the regression test for the audit finding:

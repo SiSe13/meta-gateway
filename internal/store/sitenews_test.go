@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/store"
 )
 
 func newsFixture(t *testing.T, db *store.DB, name string) int64 {

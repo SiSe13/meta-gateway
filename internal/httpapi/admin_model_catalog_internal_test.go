@@ -3,7 +3,7 @@ package httpapi
 import (
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/modelcatalog"
+	"github.com/lan/balbo/internal/modelcatalog"
 )
 
 func TestModelCatalogURLsDropsUnknownSources(t *testing.T) {

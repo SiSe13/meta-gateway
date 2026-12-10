@@ -18,20 +18,20 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/livetrace"
-	"github.com/lan/meta-gateway/internal/ratelimit"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/livetrace"
+	"github.com/lan/balbo/internal/ratelimit"
 
 	"github.com/go-chi/chi/v5"
 	chimw "github.com/go-chi/chi/v5/middleware"
-	"github.com/lan/meta-gateway/internal/adapters"
-	"github.com/lan/meta-gateway/internal/auth"
-	"github.com/lan/meta-gateway/internal/plugins"
-	"github.com/lan/meta-gateway/internal/proxy"
-	"github.com/lan/meta-gateway/internal/relay"
-	"github.com/lan/meta-gateway/internal/routing"
-	"github.com/lan/meta-gateway/internal/store"
-	"github.com/lan/meta-gateway/internal/usage"
+	"github.com/lan/balbo/internal/adapters"
+	"github.com/lan/balbo/internal/auth"
+	"github.com/lan/balbo/internal/plugins"
+	"github.com/lan/balbo/internal/proxy"
+	"github.com/lan/balbo/internal/relay"
+	"github.com/lan/balbo/internal/routing"
+	"github.com/lan/balbo/internal/store"
+	"github.com/lan/balbo/internal/usage"
 )
 
 type RelayProxy interface {

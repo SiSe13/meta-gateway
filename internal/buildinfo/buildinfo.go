@@ -1,6 +1,6 @@
 // Package buildinfo carries the gateway's identity, injected at link time:
 //
-//	go build -ldflags="-X github.com/lan/meta-gateway/internal/buildinfo.Version=v0.1.0 ..."
+//	go build -ldflags="-X github.com/lan/balbo/internal/buildinfo.Version=v0.1.0 ..."
 //
 // Unset values degrade to "dev" so source builds stay truthful.
 package buildinfo

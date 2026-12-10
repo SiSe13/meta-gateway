@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/store"
 )
 
 func guardRules(overrides ...func(*store.PromptGuardRule)) []store.PromptGuardRule {

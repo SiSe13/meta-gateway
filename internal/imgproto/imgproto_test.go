@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/imgproto"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/imgproto"
 )
 
 func plan(t *testing.T, model string, mode imgproto.Mode) imgproto.Plan {

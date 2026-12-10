@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/exchange"
+	"github.com/lan/balbo/internal/exchange"
 )
 
 func TestClientMaxBytesConcurrentUpdate(t *testing.T) {

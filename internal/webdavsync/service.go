@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/crypto"
-	"github.com/lan/meta-gateway/internal/exchange"
+	"github.com/lan/balbo/internal/crypto"
+	"github.com/lan/balbo/internal/exchange"
 )
 
 const (

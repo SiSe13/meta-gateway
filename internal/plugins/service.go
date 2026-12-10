@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/store"
 )
 
 const (

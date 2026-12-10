@@ -9,10 +9,10 @@ import (
 	"github.com/go-chi/chi/v5"
 	chimw "github.com/go-chi/chi/v5/middleware"
 
-	"github.com/lan/meta-gateway/internal/adapters"
-	"github.com/lan/meta-gateway/internal/auth"
-	"github.com/lan/meta-gateway/internal/livetrace"
-	"github.com/lan/meta-gateway/internal/proxy"
+	"github.com/lan/balbo/internal/adapters"
+	"github.com/lan/balbo/internal/auth"
+	"github.com/lan/balbo/internal/livetrace"
+	"github.com/lan/balbo/internal/proxy"
 )
 
 // Custom-path passthrough: POST /v1/<anything-not-registered>.

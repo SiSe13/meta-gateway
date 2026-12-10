@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/crypto"
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/relay"
-	"github.com/lan/meta-gateway/internal/routing"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/crypto"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/relay"
+	"github.com/lan/balbo/internal/routing"
+	"github.com/lan/balbo/internal/store"
 )
 
 // seqRandom returns preloaded Intn values (then 0); used to prove that the

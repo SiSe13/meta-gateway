@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/buildinfo"
-	"github.com/lan/meta-gateway/internal/updatecheck"
+	"github.com/lan/balbo/internal/buildinfo"
+	"github.com/lan/balbo/internal/updatecheck"
 )
 
 // Phases surfaced to the console while an update runs. After "handoff" the

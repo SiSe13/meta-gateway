@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // CallPolicies resolves the effective call policy for a set of channels in one

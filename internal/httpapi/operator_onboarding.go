@@ -11,9 +11,9 @@ import (
 
 	chimw "github.com/go-chi/chi/v5/middleware"
 
-	"github.com/lan/meta-gateway/internal/auth"
-	"github.com/lan/meta-gateway/internal/store"
-	"github.com/lan/meta-gateway/internal/totp"
+	"github.com/lan/balbo/internal/auth"
+	"github.com/lan/balbo/internal/store"
+	"github.com/lan/balbo/internal/totp"
 )
 
 // setupStatus只公开是否需要初始化，不泄露初始化码或账号信息。

@@ -11,12 +11,12 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	chimw "github.com/go-chi/chi/v5/middleware"
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/imgproto"
-	"github.com/lan/meta-gateway/internal/proxy"
-	"github.com/lan/meta-gateway/internal/relay"
-	"github.com/lan/meta-gateway/internal/routing"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/imgproto"
+	"github.com/lan/balbo/internal/proxy"
+	"github.com/lan/balbo/internal/relay"
+	"github.com/lan/balbo/internal/routing"
+	"github.com/lan/balbo/internal/store"
 )
 
 // TryHandler lets the admin console probe chat completions without a downstream key.

@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/totp"
+	"github.com/lan/balbo/internal/totp"
 
-	"github.com/lan/meta-gateway/internal/auth"
+	"github.com/lan/balbo/internal/auth"
 )
 
 func TestUnifiedLoginRolesAndIsolation(t *testing.T) {

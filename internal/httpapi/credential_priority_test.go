@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/store"
 )
 
 // The site credential list must expose the key's pool tier and its own

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/store"
 )
 
 func openPluginTestDB(t *testing.T) *store.DB {

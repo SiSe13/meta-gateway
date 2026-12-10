@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/config"
-	"github.com/lan/meta-gateway/internal/crypto"
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/httpapi"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/config"
+	"github.com/lan/balbo/internal/crypto"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/httpapi"
+	"github.com/lan/balbo/internal/store"
 )
 
 func setupServer(t *testing.T, upstreamURL string) (string, string, *store.DB) {

@@ -1,6 +1,6 @@
 package routing
 
-import "github.com/lan/meta-gateway/internal/domain"
+import "github.com/lan/balbo/internal/domain"
 
 // scoreFor computes the stable policy score for one candidate under the given
 // route mode: base weight × latency factor × error factor. Latency and error

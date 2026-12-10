@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // SnapshotQuote persists only allowlisted pricing facts, never account payloads

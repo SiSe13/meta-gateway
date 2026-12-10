@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // Price validation lives at the HTTP boundary because that is where an

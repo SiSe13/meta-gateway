@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/proxy"
-	"github.com/lan/meta-gateway/internal/relay"
+	"github.com/lan/balbo/internal/proxy"
+	"github.com/lan/balbo/internal/relay"
 )
 
 type responseHeaderTimeoutError struct{}

@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // modelsDevModel mirrors one entry of models.dev's api.json. The document is

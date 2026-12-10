@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/store"
 )
 
 // The Sub2API "public transit" discovery protocol: a site that wants to be read

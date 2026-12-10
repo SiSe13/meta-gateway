@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/config"
-	"github.com/lan/meta-gateway/internal/crypto"
-	"github.com/lan/meta-gateway/internal/httpapi"
-	"github.com/lan/meta-gateway/internal/outbound"
-	"github.com/lan/meta-gateway/internal/plugins"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/config"
+	"github.com/lan/balbo/internal/crypto"
+	"github.com/lan/balbo/internal/httpapi"
+	"github.com/lan/balbo/internal/outbound"
+	"github.com/lan/balbo/internal/plugins"
+	"github.com/lan/balbo/internal/store"
 )
 
 // Model discovery goes through the outbound SSRF policy, and a plugin listens on

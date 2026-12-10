@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/lan/meta-gateway/internal/relay"
+	"github.com/lan/balbo/internal/relay"
 )
 
 // 语义限制只收紧原有路径策略：工具只在明确拒绝后重放，账号状态不能迁移。

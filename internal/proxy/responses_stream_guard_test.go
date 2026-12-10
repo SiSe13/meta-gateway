@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/adapters"
-	"github.com/lan/meta-gateway/internal/relay"
+	"github.com/lan/balbo/internal/adapters"
+	"github.com/lan/balbo/internal/relay"
 )
 
 func TestResponsesForwardAppliesStreamGuard(t *testing.T) {

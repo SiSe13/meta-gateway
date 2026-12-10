@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/store"
 )
 
 // 请求明细使用稳定的短编号，历史会话和不同令牌下的同名会话均可区分。

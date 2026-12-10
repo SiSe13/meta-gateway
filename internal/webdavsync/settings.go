@@ -4,7 +4,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/store"
 	cronlib "github.com/robfig/cron/v3"
 )
 

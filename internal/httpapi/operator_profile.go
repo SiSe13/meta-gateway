@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/auth"
-	"github.com/lan/meta-gateway/internal/totp"
+	"github.com/lan/balbo/internal/auth"
+	"github.com/lan/balbo/internal/totp"
 )
 
 func (h *sessionHandler) operatorProfile(w http.ResponseWriter, r *http.Request) {

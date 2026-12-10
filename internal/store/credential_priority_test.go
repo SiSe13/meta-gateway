@@ -3,7 +3,7 @@ package store_test
 import (
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // Priority must survive every credential path. Update() rewrites the whole row,

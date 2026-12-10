@@ -9,8 +9,8 @@ import (
 	"testing"
 	"testing/iotest"
 
-	"github.com/lan/meta-gateway/internal/relay"
-	"github.com/lan/meta-gateway/internal/usage"
+	"github.com/lan/balbo/internal/relay"
+	"github.com/lan/balbo/internal/usage"
 )
 
 func TestInterruptedImageStreamDoesNotEstimateTokensFromBase64(t *testing.T) {

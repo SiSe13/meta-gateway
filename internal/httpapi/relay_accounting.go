@@ -3,10 +3,10 @@ package httpapi
 import (
 	"log"
 
-	"github.com/lan/meta-gateway/internal/livetrace"
-	"github.com/lan/meta-gateway/internal/proxy"
-	"github.com/lan/meta-gateway/internal/relay"
-	"github.com/lan/meta-gateway/internal/usage"
+	"github.com/lan/balbo/internal/livetrace"
+	"github.com/lan/balbo/internal/proxy"
+	"github.com/lan/balbo/internal/relay"
+	"github.com/lan/balbo/internal/usage"
 )
 
 // attemptAccountant books one finished relay attempt and returns it as the

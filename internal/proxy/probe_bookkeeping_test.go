@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/relay"
+	"github.com/lan/balbo/internal/relay"
 )
 
 // probeRequest pins a probe at the low-priority channel.

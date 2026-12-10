@@ -30,7 +30,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/store"
 )
 
 // SourceKind* are the supported probe-source kinds.

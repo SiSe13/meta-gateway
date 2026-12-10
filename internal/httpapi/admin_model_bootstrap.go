@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/modelcatalog"
+	"github.com/lan/balbo/internal/modelcatalog"
 )
 
 // modelBootstrapQueueSize bounds how many newly routed models can be waiting

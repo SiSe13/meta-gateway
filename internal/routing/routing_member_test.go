@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // variant builds a candidate whose channel id differs from the member id, so

@@ -10,11 +10,11 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/adapters"
-	"github.com/lan/meta-gateway/internal/crypto"
-	"github.com/lan/meta-gateway/internal/discovery"
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/adapters"
+	"github.com/lan/balbo/internal/crypto"
+	"github.com/lan/balbo/internal/discovery"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/store"
 )
 
 // keyTestHarness builds one site with a set of keys and a channel at an httptest

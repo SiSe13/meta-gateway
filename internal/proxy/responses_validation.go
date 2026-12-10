@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lan/meta-gateway/internal/relay"
+	"github.com/lan/balbo/internal/relay"
 )
 
 // 只识别上游明确拒绝缺少 call_id 的 Responses 请求。

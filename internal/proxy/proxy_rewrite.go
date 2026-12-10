@@ -12,7 +12,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // rewriteModelName rewrites the JSON "model" field of a request body from the

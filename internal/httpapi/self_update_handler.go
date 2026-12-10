@@ -10,11 +10,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	chimw "github.com/go-chi/chi/v5/middleware"
-	"github.com/lan/meta-gateway/internal/backup"
-	"github.com/lan/meta-gateway/internal/buildinfo"
-	"github.com/lan/meta-gateway/internal/selfupdate"
-	"github.com/lan/meta-gateway/internal/store"
-	"github.com/lan/meta-gateway/internal/updatecheck"
+	"github.com/lan/balbo/internal/backup"
+	"github.com/lan/balbo/internal/buildinfo"
+	"github.com/lan/balbo/internal/selfupdate"
+	"github.com/lan/balbo/internal/store"
+	"github.com/lan/balbo/internal/updatecheck"
 )
 
 type SelfUpdateHandler struct {

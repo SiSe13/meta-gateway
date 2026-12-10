@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/store"
 )
 
 // TestHealthHistoryLifecycle covers append/recent/summary/prune.

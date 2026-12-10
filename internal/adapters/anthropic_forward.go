@@ -4,7 +4,7 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/lan/meta-gateway/internal/usage"
+	"github.com/lan/balbo/internal/usage"
 )
 
 // AnthropicForwardAdapter translates between the OpenAI wire contract and the

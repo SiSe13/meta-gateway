@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // externalCheckinPlatform marks the site family the check-in page creates for

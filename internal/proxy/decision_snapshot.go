@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"log"
 
-	"github.com/lan/meta-gateway/internal/routing"
+	"github.com/lan/balbo/internal/routing"
 )
 
 // decision_snapshot.go persists the explanation behind one selection round.

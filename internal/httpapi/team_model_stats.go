@@ -5,7 +5,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/store"
 )
 
 // The member's per-model figures, and the site's per-model probe state.

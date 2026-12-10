@@ -23,7 +23,7 @@ RUN go mod download
 COPY . .
 COPY --from=web-builder /build/internal/webui/dist ./internal/webui/dist
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
-    -ldflags="-s -w -X github.com/lan/meta-gateway/internal/buildinfo.Version=${VERSION} -X github.com/lan/meta-gateway/internal/buildinfo.Commit=${COMMIT}" \
+    -ldflags="-s -w -X github.com/lan/balbo/internal/buildinfo.Version=${VERSION} -X github.com/lan/balbo/internal/buildinfo.Commit=${COMMIT}" \
     -o /bin/meta-gateway ./cmd/server
 
 FROM alpine:3.22

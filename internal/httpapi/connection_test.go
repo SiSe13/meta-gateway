@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // connectionResponse mirrors the POST /admin/connections payload.

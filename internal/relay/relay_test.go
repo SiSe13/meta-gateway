@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/relay"
+	"github.com/lan/balbo/internal/relay"
 )
 
 func TestErrorBodyDeadlineAfterHeaders(t *testing.T) {

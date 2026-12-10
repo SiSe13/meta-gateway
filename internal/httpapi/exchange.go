@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/lan/meta-gateway/internal/exchange"
-	"github.com/lan/meta-gateway/internal/webdavsync"
+	"github.com/lan/balbo/internal/exchange"
+	"github.com/lan/balbo/internal/webdavsync"
 )
 
 // Import failure categories exposed to the console. They are deliberately

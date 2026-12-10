@@ -6,7 +6,7 @@ import (
 	"io/fs"
 	"net/http"
 
-	"github.com/lan/meta-gateway/internal/spa"
+	"github.com/lan/balbo/internal/spa"
 )
 
 //go:embed dist

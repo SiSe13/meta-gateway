@@ -8,10 +8,10 @@ import (
 	"net/http"
 	"sync/atomic"
 
-	"github.com/lan/meta-gateway/internal/proxy"
-	"github.com/lan/meta-gateway/internal/relay"
-	"github.com/lan/meta-gateway/internal/store"
-	"github.com/lan/meta-gateway/internal/usage"
+	"github.com/lan/balbo/internal/proxy"
+	"github.com/lan/balbo/internal/relay"
+	"github.com/lan/balbo/internal/store"
+	"github.com/lan/balbo/internal/usage"
 )
 
 type observedWriter struct {

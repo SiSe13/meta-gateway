@@ -6,7 +6,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // CredentialStore provides CRUD operations for credentials.

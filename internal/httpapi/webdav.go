@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/lan/meta-gateway/internal/webdavsync"
+	"github.com/lan/balbo/internal/webdavsync"
 )
 
 type WebDAVHandler struct {

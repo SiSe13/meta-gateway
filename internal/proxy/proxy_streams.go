@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/relay"
+	"github.com/lan/balbo/internal/relay"
 )
 
 // preserveReadLimit caps how many bytes preserve() buffers from an upstream

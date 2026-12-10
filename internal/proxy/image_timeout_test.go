@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/relay"
+	"github.com/lan/balbo/internal/relay"
 )
 
 // The image endpoints get their own response-header ceiling, and this pins why:

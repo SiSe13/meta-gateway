@@ -2,7 +2,7 @@ package store_test
 
 import (
 	"encoding/json"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/store"
 	"testing"
 	"time"
 )

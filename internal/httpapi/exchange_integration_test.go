@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/exchange"
+	"github.com/lan/balbo/internal/exchange"
 )
 
 func TestExchangeAdminRoundTripAndSecurity(t *testing.T) {

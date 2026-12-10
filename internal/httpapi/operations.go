@@ -14,9 +14,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	chimw "github.com/go-chi/chi/v5/middleware"
-	"github.com/lan/meta-gateway/internal/observability"
-	"github.com/lan/meta-gateway/internal/ratelimit"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/observability"
+	"github.com/lan/balbo/internal/ratelimit"
+	"github.com/lan/balbo/internal/store"
 )
 
 // 为每个请求生成独立的内部 ID，避免客户端重复提交 X-Request-Id 串扰日志和计费关联。

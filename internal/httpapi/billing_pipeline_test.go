@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // Meter the actual upstream protocol before downstream translation. The stored

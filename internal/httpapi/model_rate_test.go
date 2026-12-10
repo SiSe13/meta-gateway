@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/config"
-	"github.com/lan/meta-gateway/internal/crypto"
-	"github.com/lan/meta-gateway/internal/httpapi"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/config"
+	"github.com/lan/balbo/internal/crypto"
+	"github.com/lan/balbo/internal/httpapi"
+	"github.com/lan/balbo/internal/store"
 )
 
 // TestModelRateLimit429 verifies the per-(key, model) limiter rejects the

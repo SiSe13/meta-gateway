@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // Site probe run states. A run is one collection round against a site's public

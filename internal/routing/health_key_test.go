@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // Adaptive health is keyed by the name a member actually sends upstream, not by

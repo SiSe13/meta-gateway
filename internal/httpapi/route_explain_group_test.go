@@ -9,8 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/routing"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/routing"
 )
 
 func TestRouteExplanationUsesRequestedGroupWithoutForwarding(t *testing.T) {

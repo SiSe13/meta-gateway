@@ -18,8 +18,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/store"
 )
 
 // Group kinds, reported to the UI so it can label each section and default the

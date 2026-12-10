@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/lan/meta-gateway/internal/sitenews"
+	"github.com/lan/balbo/internal/sitenews"
 )
 
 // siteNewsRefreshBudget bounds one manual refresh. A round reads a handful of

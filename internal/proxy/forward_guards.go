@@ -5,8 +5,8 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/lan/meta-gateway/internal/relay"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/relay"
+	"github.com/lan/balbo/internal/store"
 )
 
 // forward_guards.go is the forwarding layer's half of the prompt-guard engine

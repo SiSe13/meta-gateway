@@ -3,7 +3,7 @@ package store_test
 import (
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // 删除自定义渠道分组时只迁移标签，不应触碰默认分组或其他分组。

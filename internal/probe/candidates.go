@@ -3,7 +3,7 @@ package probe
 import (
 	"sort"
 
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/store"
 )
 
 // CandidatePairs builds the probe targets from live route members, so "probe

@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/adapters"
-	"github.com/lan/meta-gateway/internal/crypto"
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/store"
-	"github.com/lan/meta-gateway/internal/webhook"
+	"github.com/lan/balbo/internal/adapters"
+	"github.com/lan/balbo/internal/crypto"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/store"
+	"github.com/lan/balbo/internal/webhook"
 )
 
 // newFinanceService builds a service backed by a real test store, a site whose

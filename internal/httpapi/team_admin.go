@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // replaceUserPolicyGroups 原子替换用户关联的授权分组，并同步保留旧版单组字段。

@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/usage"
+	"github.com/lan/balbo/internal/usage"
 )
 
 const maxModelsBodyBytes = 2 << 20

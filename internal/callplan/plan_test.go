@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/callplan"
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/callplan"
+	"github.com/lan/balbo/internal/domain"
 )
 
 type decodedBody struct {

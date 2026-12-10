@@ -3,7 +3,7 @@ package proxy
 import (
 	"strings"
 
-	"github.com/lan/meta-gateway/internal/adapters"
+	"github.com/lan/balbo/internal/adapters"
 )
 
 type protocolPlan struct {

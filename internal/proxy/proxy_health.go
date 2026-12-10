@@ -11,10 +11,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/relay"
-	"github.com/lan/meta-gateway/internal/usage"
-	"github.com/lan/meta-gateway/internal/webhook"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/relay"
+	"github.com/lan/balbo/internal/usage"
+	"github.com/lan/balbo/internal/webhook"
 )
 
 // recordMemberFailure records a member failure (member cooldown + channel

@@ -12,8 +12,8 @@ import (
 	"time"
 
 	chimw "github.com/go-chi/chi/v5/middleware"
-	"github.com/lan/meta-gateway/internal/auth"
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/auth"
+	"github.com/lan/balbo/internal/domain"
 )
 
 type teamKeyView struct {

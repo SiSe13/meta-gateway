@@ -3,8 +3,8 @@ package store_test
 import (
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/store"
 )
 
 // Every quota in the product used to count tokens. A customer who buys "100

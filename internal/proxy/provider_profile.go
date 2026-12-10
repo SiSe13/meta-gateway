@@ -4,7 +4,7 @@ import (
 	"log"
 	"strings"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // ProviderProfile is the built-in endpoint + field mapping of a provider whose

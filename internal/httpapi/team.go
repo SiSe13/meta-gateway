@@ -21,9 +21,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	chimw "github.com/go-chi/chi/v5/middleware"
-	"github.com/lan/meta-gateway/internal/crypto"
-	"github.com/lan/meta-gateway/internal/ratelimit"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/crypto"
+	"github.com/lan/balbo/internal/ratelimit"
+	"github.com/lan/balbo/internal/store"
 	"golang.org/x/crypto/bcrypt"
 )
 

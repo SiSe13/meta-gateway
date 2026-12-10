@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/config"
-	"github.com/lan/meta-gateway/internal/crypto"
-	"github.com/lan/meta-gateway/internal/outbound"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/config"
+	"github.com/lan/balbo/internal/crypto"
+	"github.com/lan/balbo/internal/outbound"
+	"github.com/lan/balbo/internal/store"
 )
 
 // ---------------------------------------------------------------------------
@@ -221,7 +221,7 @@ func goroutineDump() string {
 	n := runtime.Stack(buf, true)
 	var b strings.Builder
 	for _, block := range strings.Split(string(buf[:n]), "\n\n") {
-		if strings.Contains(block, "github.com/lan/meta-gateway/") {
+		if strings.Contains(block, "github.com/lan/balbo/") {
 			b.WriteString(block)
 			b.WriteString("\n\n")
 		}

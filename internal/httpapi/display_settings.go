@@ -3,7 +3,7 @@ package httpapi
 import (
 	"net/http"
 
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/store"
 )
 
 // Money display settings: the symbol and rate every amount is rendered

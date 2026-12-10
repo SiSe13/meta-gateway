@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/lan/meta-gateway/internal/plugins"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/plugins"
+	"github.com/lan/balbo/internal/store"
 )
 
 func sidecarPluginHandler(t *testing.T) (http.Handler, *plugins.Service) {

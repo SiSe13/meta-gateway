@@ -10,10 +10,10 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/lan/meta-gateway/internal/imgproto"
-	"github.com/lan/meta-gateway/internal/proxy"
-	"github.com/lan/meta-gateway/internal/relay"
-	"github.com/lan/meta-gateway/internal/usage"
+	"github.com/lan/balbo/internal/imgproto"
+	"github.com/lan/balbo/internal/proxy"
+	"github.com/lan/balbo/internal/relay"
+	"github.com/lan/balbo/internal/usage"
 )
 
 const maxShimResponseBytes = 40 << 20

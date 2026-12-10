@@ -15,12 +15,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/adapters"
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/outbound"
-	"github.com/lan/meta-gateway/internal/relay"
-	"github.com/lan/meta-gateway/internal/routing"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/adapters"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/outbound"
+	"github.com/lan/balbo/internal/relay"
+	"github.com/lan/balbo/internal/routing"
+	"github.com/lan/balbo/internal/store"
 )
 
 // replayReadCloser replays a prefix consumed for stream validation while

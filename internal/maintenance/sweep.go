@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/store"
 )
 
 // BalanceAccount is the account-service surface the daily sweep needs; the

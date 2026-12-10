@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/relay"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/relay"
+	"github.com/lan/balbo/internal/store"
 )
 
 // fakeRefresher records calls and reports success/failure.

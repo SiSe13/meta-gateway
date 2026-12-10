@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/store"
 )
 
 // waitForIdleTask blocks until no probe task is running, so assertions never

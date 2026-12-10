@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // litellmFixture is a realistic slice of the price list. "sample_spec" is the

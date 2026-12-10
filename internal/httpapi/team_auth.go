@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/store"
-	"github.com/lan/meta-gateway/internal/totp"
+	"github.com/lan/balbo/internal/store"
+	"github.com/lan/balbo/internal/totp"
 )
 
 func (h *TeamHandler) bootstrap(w http.ResponseWriter, r *http.Request) {

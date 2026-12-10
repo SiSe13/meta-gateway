@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/auth"
+	"github.com/lan/balbo/internal/auth"
 )
 
 func TestPersonalPasswordRotationInvalidatesOldBearer(t *testing.T) {

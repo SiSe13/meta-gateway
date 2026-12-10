@@ -12,11 +12,11 @@ import (
 	"sync/atomic"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/lan/meta-gateway/internal/crypto"
-	"github.com/lan/meta-gateway/internal/maintenance"
-	"github.com/lan/meta-gateway/internal/modelcatalog"
-	"github.com/lan/meta-gateway/internal/routing"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/crypto"
+	"github.com/lan/balbo/internal/maintenance"
+	"github.com/lan/balbo/internal/modelcatalog"
+	"github.com/lan/balbo/internal/routing"
+	"github.com/lan/balbo/internal/store"
 )
 
 // AdminHandler serves management endpoints under /admin.

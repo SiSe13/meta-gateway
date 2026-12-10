@@ -5,9 +5,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/auth"
-	"github.com/lan/meta-gateway/internal/observability"
-	"github.com/lan/meta-gateway/internal/ratelimit"
+	"github.com/lan/balbo/internal/auth"
+	"github.com/lan/balbo/internal/observability"
+	"github.com/lan/balbo/internal/ratelimit"
 )
 
 // Global login ceilings are flood breaks, not per-source throttles: they must sit

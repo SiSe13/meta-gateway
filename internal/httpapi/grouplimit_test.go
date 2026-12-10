@@ -3,7 +3,7 @@ package httpapi
 import (
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 func TestGroupRateLimiterUnlimitedWhenDisabled(t *testing.T) {

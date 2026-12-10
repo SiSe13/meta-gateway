@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/store"
 )
 
 func (h *AdminHandler) setChannelModelAlias(w http.ResponseWriter, r *http.Request) {

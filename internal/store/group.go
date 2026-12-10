@@ -6,7 +6,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // GroupStore persists multi-tenant key groups (quota + rate limits).

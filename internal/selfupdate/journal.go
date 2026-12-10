@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/buildinfo"
-	"github.com/lan/meta-gateway/internal/updatecheck"
+	"github.com/lan/balbo/internal/buildinfo"
+	"github.com/lan/balbo/internal/updatecheck"
 )
 
 // The journal contains only task identity/state, never Docker config or logs.

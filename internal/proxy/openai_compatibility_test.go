@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/adapters"
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/relay"
+	"github.com/lan/balbo/internal/adapters"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/relay"
 )
 
 const compatibilityToolRequest = `{"model":"model","messages":[{"role":"user","content":"Look up Paris"}],"stream":true,"stream_options":{"include_usage":true},"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}}],"tool_choice":{"type":"function","function":{"name":"lookup"}}}`

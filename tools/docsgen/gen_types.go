@@ -5,8 +5,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/lan/meta-gateway/internal/adapters"
-	"github.com/lan/meta-gateway/internal/proxy"
+	"github.com/lan/balbo/internal/adapters"
+	"github.com/lan/balbo/internal/proxy"
 )
 
 // connectionOptionPattern matches one entry of CONNECTION_TYPE_OPTIONS.

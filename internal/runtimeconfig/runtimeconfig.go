@@ -8,14 +8,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/checkin"
-	"github.com/lan/meta-gateway/internal/config"
-	"github.com/lan/meta-gateway/internal/healthsweep"
-	"github.com/lan/meta-gateway/internal/proxy"
-	"github.com/lan/meta-gateway/internal/ratelimit"
-	"github.com/lan/meta-gateway/internal/routing"
-	"github.com/lan/meta-gateway/internal/store"
-	"github.com/lan/meta-gateway/internal/webhook"
+	"github.com/lan/balbo/internal/checkin"
+	"github.com/lan/balbo/internal/config"
+	"github.com/lan/balbo/internal/healthsweep"
+	"github.com/lan/balbo/internal/proxy"
+	"github.com/lan/balbo/internal/ratelimit"
+	"github.com/lan/balbo/internal/routing"
+	"github.com/lan/balbo/internal/store"
+	"github.com/lan/balbo/internal/webhook"
 	"github.com/robfig/cron/v3"
 )
 

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/relay"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/relay"
 )
 
 // upstreamKey is one entry of a channel's key pool: the plaintext secret to

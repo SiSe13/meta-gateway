@@ -18,7 +18,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/lan/meta-gateway/internal/usage"
+	"github.com/lan/balbo/internal/usage"
 )
 
 // SegmentConverter converts one protocol to/from the internal OpenAI

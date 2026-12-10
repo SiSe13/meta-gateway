@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/adapters"
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/relay"
+	"github.com/lan/balbo/internal/adapters"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/relay"
 )
 
 // force_stream + a non-streaming client falls between the two stall guards:

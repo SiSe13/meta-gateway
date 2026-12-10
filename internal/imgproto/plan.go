@@ -16,7 +16,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // Endpoint paths, expressed relative to the upstream OpenAI root.

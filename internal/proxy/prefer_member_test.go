@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/routing"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/routing"
 )
 
 // candidate builds an eligible evaluation for one member on a channel.

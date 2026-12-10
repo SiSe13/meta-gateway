@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/totp"
+	"github.com/lan/balbo/internal/totp"
 )
 
 func TestCodeAndVerify(t *testing.T) {

@@ -7,7 +7,7 @@ import (
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/lan/meta-gateway/internal/backup"
+	"github.com/lan/balbo/internal/backup"
 )
 
 type BackupHandler struct{ service *backup.Service }

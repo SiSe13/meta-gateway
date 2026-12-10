@@ -5,8 +5,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/lan/meta-gateway/internal/alerts"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/alerts"
+	"github.com/lan/balbo/internal/store"
 )
 
 // listErrorRules returns all error passthrough rules.

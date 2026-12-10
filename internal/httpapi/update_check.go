@@ -4,9 +4,9 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/lan/meta-gateway/internal/buildinfo"
-	"github.com/lan/meta-gateway/internal/runtimeconfig"
-	"github.com/lan/meta-gateway/internal/updatecheck"
+	"github.com/lan/balbo/internal/buildinfo"
+	"github.com/lan/balbo/internal/runtimeconfig"
+	"github.com/lan/balbo/internal/updatecheck"
 )
 
 // UpdateCheckHandler exposes the cached GitHub release comparison that powers

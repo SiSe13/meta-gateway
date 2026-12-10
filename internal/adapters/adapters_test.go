@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/adapters"
+	"github.com/lan/balbo/internal/adapters"
 )
 
 // The URL builder is what makes the connection-type dropdown usable: the

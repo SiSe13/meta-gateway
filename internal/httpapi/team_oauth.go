@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/store"
 )
 
 // Third-party sign-in (GitHub, Linux.do) for team members.

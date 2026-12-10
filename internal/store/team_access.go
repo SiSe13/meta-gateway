@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // ResolveTeamAccess deliberately bypasses the key cache. Mode, account and

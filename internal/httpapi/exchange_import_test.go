@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/webdavsync"
+	"github.com/lan/balbo/internal/webdavsync"
 )
 
 // importDocument posts a raw document to the import endpoint.

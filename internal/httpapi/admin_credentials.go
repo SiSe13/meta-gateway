@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 func (h *AdminHandler) listCredentials(w http.ResponseWriter, r *http.Request) {

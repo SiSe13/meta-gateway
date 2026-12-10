@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lan/meta-gateway/internal/adapters"
+	"github.com/lan/balbo/internal/adapters"
 )
 
 // normalizeCredentialMeta validates and canonicalizes a credential meta_json

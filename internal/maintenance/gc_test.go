@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/store"
 )
 
 // TestSetScheduleInvalidRejected verifies a bad cron expression is rejected

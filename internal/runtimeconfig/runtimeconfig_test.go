@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/checkin"
-	"github.com/lan/meta-gateway/internal/config"
-	"github.com/lan/meta-gateway/internal/proxy"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/checkin"
+	"github.com/lan/balbo/internal/config"
+	"github.com/lan/balbo/internal/proxy"
+	"github.com/lan/balbo/internal/store"
 )
 
 // stubRunner satisfies checkin.BatchRunner so a real scheduler can be driven

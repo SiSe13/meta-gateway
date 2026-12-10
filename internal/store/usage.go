@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // UsageStore persists metered relay usage for billing summaries.

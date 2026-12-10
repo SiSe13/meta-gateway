@@ -3,7 +3,7 @@ package adapters_test
 import (
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/adapters"
+	"github.com/lan/balbo/internal/adapters"
 )
 
 // SplitEndpointBaseURL is what lets an operator paste a complete upstream

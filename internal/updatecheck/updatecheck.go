@@ -16,7 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/buildinfo"
+	"github.com/lan/balbo/internal/buildinfo"
 )
 
 const (

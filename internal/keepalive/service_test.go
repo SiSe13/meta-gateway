@@ -6,9 +6,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/proxy"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/proxy"
+	"github.com/lan/balbo/internal/store"
 )
 
 // recordingCaller stands in for the proxy's route-free transport: it keeps what

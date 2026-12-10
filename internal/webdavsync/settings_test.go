@@ -3,8 +3,8 @@ package webdavsync
 import (
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/crypto"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/crypto"
+	"github.com/lan/balbo/internal/store"
 )
 
 type memoryWebDAVSettings struct{ row *store.WebDAVSettings }

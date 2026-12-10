@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // ModelCapabilityStore owns the model capability registry — the protocol layer

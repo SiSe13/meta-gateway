@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/lan/meta-gateway/internal/adapters"
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/adapters"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // PreviewResult is what the create dialog's 获取模型 shows: the models an

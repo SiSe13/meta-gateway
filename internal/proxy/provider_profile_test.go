@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/proxy"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/proxy"
 )
 
 // A profile is a protocol contract, so a broken one must fail here rather than

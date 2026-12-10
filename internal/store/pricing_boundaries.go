@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 var ErrPriceConflict = errors.New("pricing changed; reload the rule before saving")

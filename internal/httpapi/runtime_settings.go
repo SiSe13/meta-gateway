@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/lan/meta-gateway/internal/checkin"
-	"github.com/lan/meta-gateway/internal/runtimeconfig"
+	"github.com/lan/balbo/internal/checkin"
+	"github.com/lan/balbo/internal/runtimeconfig"
 )
 
 // RuntimeSettingsHandler exposes effective runtime parameters and accepts Admin overrides.

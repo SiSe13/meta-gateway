@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/outbound"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/outbound"
 )
 
 // Defaults for a route-free check. They mirror the probe package's: a real

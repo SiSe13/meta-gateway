@@ -15,8 +15,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/proxy"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/proxy"
+	"github.com/lan/balbo/internal/store"
 )
 
 // Plugin intercept hooks (host side).

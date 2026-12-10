@@ -5,8 +5,8 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/lan/meta-gateway/internal/probe"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/probe"
+	"github.com/lan/balbo/internal/store"
 )
 
 // ProbeHandler exposes model probing: start a run over a selection of

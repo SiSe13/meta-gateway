@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // TestLiveCatalogParses checks the parsers against the deployed indexes instead

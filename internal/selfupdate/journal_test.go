@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/buildinfo"
+	"github.com/lan/balbo/internal/buildinfo"
 )
 
 func TestUpdateJournalSurvivesRestartWithoutSecretsOrRenewedDeadline(t *testing.T) {

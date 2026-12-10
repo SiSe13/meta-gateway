@@ -5,10 +5,10 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/lan/meta-gateway/internal/adapters"
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/proxy"
-	"github.com/lan/meta-gateway/internal/sitedetect"
+	"github.com/lan/balbo/internal/adapters"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/proxy"
+	"github.com/lan/balbo/internal/sitedetect"
 )
 
 func (h *AdminHandler) listSites(w http.ResponseWriter, r *http.Request) {

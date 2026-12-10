@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/imgproto"
+	"github.com/lan/balbo/internal/imgproto"
 )
 
 var (

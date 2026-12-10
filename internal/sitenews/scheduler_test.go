@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/sitenews"
+	"github.com/lan/balbo/internal/sitenews"
 )
 
 // countingBoardServer answers /api/status like a New-API site and counts the

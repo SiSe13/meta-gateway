@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // sqlExecutor is the subset of *sql.DB and *sql.Tx used by store helpers.

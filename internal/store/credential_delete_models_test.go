@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/store"
 )
 
 // 删除 Key 只清除该 Key 的可见模型快照；渠道聚合快照和路由成员继续保留，

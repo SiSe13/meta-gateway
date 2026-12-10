@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/lan/meta-gateway/internal/auth"
+	"github.com/lan/balbo/internal/auth"
 )
 
 type clientIPKey struct{}

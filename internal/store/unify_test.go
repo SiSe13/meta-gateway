@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/store"
 )
 
 // newUnifyChannel creates the minimal channel a route member needs.

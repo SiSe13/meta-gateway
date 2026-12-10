@@ -6,8 +6,8 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/crypto"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/crypto"
+	"github.com/lan/balbo/internal/store"
 )
 
 // TestTeamLoginRateChargesSharedBucketOnlyForAdmittedRequests: a client that has

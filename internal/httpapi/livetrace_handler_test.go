@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/lan/meta-gateway/internal/livetrace"
+	"github.com/lan/balbo/internal/livetrace"
 )
 
 // liveQueueSize mirrors livetrace's unexported per-subscriber queue capacity

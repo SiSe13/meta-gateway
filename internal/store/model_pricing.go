@@ -4,7 +4,7 @@ import (
 	"errors"
 	"log"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // BillingLayer resolves the model-metadata layer. A configured public alias

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/usage"
+	"github.com/lan/balbo/internal/usage"
 )
 
 // DefaultGeminiBaseURL is the AI Studio (developer API) endpoint.

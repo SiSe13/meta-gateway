@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/outbound"
+	"github.com/lan/balbo/internal/outbound"
 )
 
 // Client performs WebDAV GET downloads and PUT uploads.

@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/discovery"
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/store"
+	"github.com/lan/balbo/internal/discovery"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/store"
 )
 
 type fakeProber struct {

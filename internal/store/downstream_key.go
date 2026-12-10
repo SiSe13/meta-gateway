@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // DownstreamKeyStore provides CRUD operations for downstream keys.

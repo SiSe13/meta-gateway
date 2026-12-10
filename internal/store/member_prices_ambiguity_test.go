@@ -3,7 +3,7 @@ package store_test
 import (
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // A route+channel pair legitimately holds SEVERAL member rows: the partial

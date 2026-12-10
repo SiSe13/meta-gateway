@@ -5,7 +5,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 
-	"github.com/lan/meta-gateway/internal/plugins"
+	"github.com/lan/balbo/internal/plugins"
 )
 
 // Both public plugin entry points share the credential and header boundary.

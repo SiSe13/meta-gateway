@@ -5,8 +5,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
-	"github.com/lan/meta-gateway/internal/ratelimit"
+	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/ratelimit"
 )
 
 // groupLimiterEntry pairs a token bucket with the configuration it was built

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // ProxyLogStore provides insert and query operations for proxy logs.

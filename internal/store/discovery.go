@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // DiscoveredModelStore owns discovery snapshots and route reconciliation.

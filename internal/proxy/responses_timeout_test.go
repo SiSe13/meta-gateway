@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/adapters"
-	"github.com/lan/meta-gateway/internal/relay"
+	"github.com/lan/balbo/internal/adapters"
+	"github.com/lan/balbo/internal/relay"
 )
 
 // 复现真实 HTTP/2 响应头超时：粘性渠道只等待一次，备用渠道成功后重新绑定会话。

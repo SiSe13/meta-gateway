@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/exchange"
+	"github.com/lan/balbo/internal/exchange"
 )
 
 func TestEncryptDecryptRoundtrip(t *testing.T) {

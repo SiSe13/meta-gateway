@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/auth"
-	"github.com/lan/meta-gateway/internal/ratelimit"
-	"github.com/lan/meta-gateway/internal/store"
-	"github.com/lan/meta-gateway/internal/totp"
+	"github.com/lan/balbo/internal/auth"
+	"github.com/lan/balbo/internal/ratelimit"
+	"github.com/lan/balbo/internal/store"
+	"github.com/lan/balbo/internal/totp"
 )
 
 // sessionTTL is how long a TOTP-verified admin session token stays valid.

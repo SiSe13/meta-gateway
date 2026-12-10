@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // 删除渠道分组应保留渠道本身，并拒绝删除默认分组。

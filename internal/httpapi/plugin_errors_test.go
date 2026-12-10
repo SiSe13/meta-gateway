@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/lan/meta-gateway/internal/plugins"
+	"github.com/lan/balbo/internal/plugins"
 )
 
 // The response a failed plugin operation produces. Before this mapping, every

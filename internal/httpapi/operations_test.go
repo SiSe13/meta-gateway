@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	chimw "github.com/go-chi/chi/v5/middleware"
-	"github.com/lan/meta-gateway/internal/discovery"
+	"github.com/lan/balbo/internal/discovery"
 )
 
 func TestDiscoveryAuditNamesChannelAndRedactsUnknownErrors(t *testing.T) {

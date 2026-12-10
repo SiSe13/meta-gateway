@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 func TestMemberPartialUpdatePreservesWeightAndCooling(t *testing.T) {

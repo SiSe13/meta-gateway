@@ -2,7 +2,7 @@ package proxy
 
 import (
 	"context"
-	"github.com/lan/meta-gateway/internal/relay"
+	"github.com/lan/balbo/internal/relay"
 	"net/http"
 	"strings"
 	"testing"

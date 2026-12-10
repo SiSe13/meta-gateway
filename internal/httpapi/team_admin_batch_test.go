@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 )
 
 // mintCodes creates a batch and returns the ids and plaintext codes.

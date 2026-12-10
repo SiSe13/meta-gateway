@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/lan/meta-gateway/internal/auth"
-	"github.com/lan/meta-gateway/internal/plugins"
+	"github.com/lan/balbo/internal/auth"
+	"github.com/lan/balbo/internal/plugins"
 )
 
 type sidecarAuthMode uint8

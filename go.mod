@@ -1,4 +1,4 @@
-module github.com/lan/meta-gateway
+module github.com/lan/balbo
 
 go 1.26.4
 

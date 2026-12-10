@@ -6,9 +6,9 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/lan/meta-gateway/internal/adapters"
-	"github.com/lan/meta-gateway/internal/relay"
-	"github.com/lan/meta-gateway/internal/usage"
+	"github.com/lan/balbo/internal/adapters"
+	"github.com/lan/balbo/internal/relay"
+	"github.com/lan/balbo/internal/usage"
 )
 
 // forward_convert.go turns an upstream 2xx body into the contract the client

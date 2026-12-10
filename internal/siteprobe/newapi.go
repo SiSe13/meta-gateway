@@ -8,9 +8,9 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/balbo/internal/domain"
 
-	"github.com/lan/meta-gateway/internal/adapters"
+	"github.com/lan/balbo/internal/adapters"
 )
 
 // defaultQuotaPerUnit is New-API's built-in quota-per-currency-unit factor,
