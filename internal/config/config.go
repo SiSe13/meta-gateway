@@ -182,6 +182,10 @@ type Config struct {
 	// SiteProbeRetentionDays bounds external site-probe rounds and their
 	// samples (default 7): one row per monitored model per site per round.
 	SiteProbeRetentionDays int `env:"SITE_PROBE_RETENTION_DAYS"`
+	// ProxyLogRetentionDays 请求日志 proxy_logs 保留天数（默认 30，0 表示不清理）。
+	ProxyLogRetentionDays int `env:"PROXY_LOG_RETENTION_DAYS"`
+	// UsageRetentionDays 计费记录 usage_records 保留天数（默认 365，0 表示不清理）。
+	UsageRetentionDays int `env:"USAGE_RETENTION_DAYS"`
 	// SiteProbeIntervalSeconds / SiteProbeJitterSeconds are the external
 	// site-probe collection cadence (defaults 900 + 120). They are the env
 	// bootstrap for a hot-reloadable runtime setting, so an operator can speed
@@ -522,6 +526,14 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	proxyLogRetentionDays, err := envInt("PROXY_LOG_RETENTION_DAYS", 30, 0, 36500)
+	if err != nil {
+		return nil, err
+	}
+	usageRetentionDays, err := envInt("USAGE_RETENTION_DAYS", 365, 0, 36500)
+	if err != nil {
+		return nil, err
+	}
 	siteProbeIntervalSeconds, err := envInt("SITE_PROBE_INTERVAL_SECONDS", 900, 60, 86400)
 	if err != nil {
 		return nil, err
@@ -681,6 +693,8 @@ func Load() (*Config, error) {
 		ModelChangeRetentionDays:      modelChangeRetentionDays,
 		ModelChangeAutoIgnoreDays:     modelChangeAutoIgnoreDays,
 		SiteProbeRetentionDays:        siteProbeRetentionDays,
+		ProxyLogRetentionDays:         proxyLogRetentionDays,
+		UsageRetentionDays:            usageRetentionDays,
 		SiteProbeIntervalSeconds:      siteProbeIntervalSeconds,
 		SiteProbeJitterSeconds:        siteProbeJitterSeconds,
 		SiteNewsIntervalSeconds:       siteNewsIntervalSeconds,

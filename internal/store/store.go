@@ -165,10 +165,13 @@ func sqliteDSN(dataDir string) (string, error) {
 	}
 	u := &url.URL{Scheme: "file", Path: path}
 	q := u.Query()
-	q.Set("cache", "shared")
+	// 不使用 cache=shared：共享缓存把并发降为表级锁，冲突返回 SQLITE_LOCKED，
+	// busy_timeout 不会重试该错误，抵消了 WAL 多读者的收益。
 	q.Add("_pragma", "journal_mode(WAL)")
 	q.Add("_pragma", "busy_timeout(5000)")
 	q.Add("_pragma", "foreign_keys(1)")
+	// WAL 下 NORMAL 不会损坏数据库，仅在断电时可能丢失最后几个事务，显著降低写延迟。
+	q.Add("_pragma", "synchronous(NORMAL)")
 	u.RawQuery = q.Encode()
 	return u.String(), nil
 }

@@ -53,10 +53,11 @@ func (db *DB) GC() (*GCResult, error) {
 		{"site_probe_heartbeats", `DELETE FROM site_probe_heartbeats WHERE site_id NOT IN (SELECT id FROM sites)`, &res.SiteHeartbeats},
 		{"route_request_outcomes", `DELETE FROM route_request_outcomes WHERE route_id NOT IN (SELECT id FROM routes)`, &res.RouteOutcomes},
 		{"route_members", `DELETE FROM route_members WHERE route_id NOT IN (SELECT id FROM routes) OR channel_id NOT IN (SELECT id FROM channels)`, &res.RouteMembers},
-		{"proxy_logs", `DELETE FROM proxy_logs WHERE channel_id NOT IN (SELECT id FROM channels)`, &res.ProxyLogs},
+		// proxy_logs / usage_records 不再按孤儿清理：渠道和下游 Key 是硬删除，
+		// 按外键清理会连带删掉历史请求日志与计费记录（downstream_key_id=0 的记录也会被误删）。
+		// 这两张表改由 PruneProxyLogs / PruneUsageRecords 按保留天数清理。
 		{"discovered_models", `DELETE FROM discovered_models WHERE channel_id NOT IN (SELECT id FROM channels)`, &res.Discovered},
 		{"checkin_logs", `DELETE FROM checkin_logs WHERE credential_id NOT IN (SELECT id FROM credentials)`, &res.CheckinLogs},
-		{"usage_records", `DELETE FROM usage_records WHERE channel_id NOT IN (SELECT id FROM channels) OR downstream_key_id NOT IN (SELECT id FROM downstream_keys)`, &res.UsageRecords},
 		{"balance_history", `DELETE FROM balance_history WHERE channel_id NOT IN (SELECT id FROM channels)`, &res.BalanceHistory},
 		{"decision_snapshots", `DELETE FROM decision_snapshots WHERE route_id NOT IN (SELECT id FROM routes)`, &res.DecisionSnaps},
 		{"channel_health_history", `DELETE FROM channel_health_history WHERE channel_id NOT IN (SELECT id FROM channels)`, &res.HealthHistory},

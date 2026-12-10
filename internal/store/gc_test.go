@@ -52,8 +52,13 @@ func TestGCDeletesOrphansAndKeepsValidRows(t *testing.T) {
 	if res.RouteMembers < 1 {
 		t.Fatalf("route_members deleted = %d, want >= 1", res.RouteMembers)
 	}
-	if res.ProxyLogs != 1 {
-		t.Fatalf("proxy_logs deleted = %d, want 1", res.ProxyLogs)
+	// 渠道硬删除后历史请求日志必须保留，改由保留天数清理。
+	if res.ProxyLogs != 0 {
+		t.Fatalf("proxy_logs deleted = %d, want 0 (history must survive channel delete)", res.ProxyLogs)
+	}
+	var kept int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM proxy_logs WHERE request_id = 'orphan-log'`).Scan(&kept); err != nil || kept != 1 {
+		t.Fatalf("orphan proxy log kept = %d, err = %v, want 1", kept, err)
 	}
 	if res.HealthHistory != 1 {
 		t.Fatalf("health_history deleted = %d, want 1", res.HealthHistory)

@@ -1718,8 +1718,8 @@ func TestProxyLogListFilter(t *testing.T) {
 	}
 }
 
-// TestCacheTokenAccounting verifies cache-read/creation tokens flow through
-// ProxyLog insert + token update and Usage insert + list.
+// TestCacheTokenAccounting 验证缓存读/写 token 经真实记账链路（RecordRelayUsage）
+// 同时写入 usage_records 并回填到 proxy_logs 最新一行。
 func TestCacheTokenAccounting(t *testing.T) {
 	db := openTestDB(t)
 
@@ -1736,8 +1736,14 @@ func TestCacheTokenAccounting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("log insert: %v", err)
 	}
-	if err := db.ProxyLog.UpdateTokensByRequestID("req-cache", 100, 50, 150, 40, 20); err != nil {
-		t.Fatalf("log update: %v", err)
+	if err := db.RecordRelayUsage(&domain.UsageRecord{
+		RequestID: "req-cache", DownstreamKeyID: 7, ChannelID: ch, Model: "claude-x",
+		Path: "chat/completions", Stream: true,
+		PromptTokens: 100, CompletionTokens: 50, TotalTokens: 150,
+		CacheReadTokens: 40, CacheCreationTokens: 20,
+		Status: 200,
+	}, 0); err != nil {
+		t.Fatalf("record usage: %v", err)
 	}
 	logs, err := db.ProxyLog.List(10)
 	if err != nil {
@@ -1754,16 +1760,6 @@ func TestCacheTokenAccounting(t *testing.T) {
 		t.Fatalf("log cache tokens: %+v", log)
 	}
 
-	// UsageRecord: insert with cache detail and read it back.
-	if _, err := db.Usage.Insert(&domain.UsageRecord{
-		RequestID: "req-cache", DownstreamKeyID: 7, ChannelID: ch, Model: "claude-x",
-		Path: "chat/completions", Stream: true,
-		PromptTokens: 100, CompletionTokens: 50, TotalTokens: 150,
-		CacheReadTokens: 40, CacheCreationTokens: 20,
-		Status: 200,
-	}); err != nil {
-		t.Fatalf("usage insert: %v", err)
-	}
 	usage, err := db.Usage.List(store.UsageFilter{Limit: 10})
 	if err != nil {
 		t.Fatal(err)

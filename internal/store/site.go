@@ -187,8 +187,7 @@ func (s *SiteStore) Delete(id int64) error {
 		query string
 		args  []any
 	}{
-		{"proxy_logs", `DELETE FROM proxy_logs WHERE channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id}},
-		{"usage_records", `DELETE FROM usage_records WHERE channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id}},
+		// proxy_logs / usage_records 是对账数据，删除站点时保留，仅由保留天数清理（见 log_retention.go）。
 		{"balance_history", `DELETE FROM balance_history WHERE channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id}},
 		{"channel_health_history", `DELETE FROM channel_health_history WHERE channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id}},
 		{"channel_model_blocks", `DELETE FROM channel_model_blocks WHERE channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id}},

@@ -16,7 +16,7 @@ func TestAuditEventListAndCleanup(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	events, err := db.AuditEvent.List(2, 0)
+	events, err := db.AuditEvent.List(2, 0, AuditFilter{})
 	if err != nil || len(events) != 2 || events[0].ID <= events[1].ID {
 		t.Fatalf("events=%v err=%v", events, err)
 	}
@@ -24,7 +24,7 @@ func TestAuditEventListAndCleanup(t *testing.T) {
 	if err != nil || removed != 2 {
 		t.Fatalf("removed=%d err=%v", removed, err)
 	}
-	events, _ = db.AuditEvent.List(100, 0)
+	events, _ = db.AuditEvent.List(100, 0, AuditFilter{})
 	if len(events) != 1 || events[0].Action != "route.delete" {
 		t.Fatalf("events=%v", events)
 	}
@@ -55,7 +55,7 @@ func TestAuditEventListResolvesActorAndResourceNames(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	events, err := db.AuditEvent.List(10, 0)
+	events, err := db.AuditEvent.List(10, 0, AuditFilter{})
 	if err != nil || len(events) != 1 {
 		t.Fatalf("events=%+v err=%v", events, err)
 	}
@@ -68,7 +68,7 @@ func TestAuditEventListResolvesActorAndResourceNames(t *testing.T) {
 	if err := db.AuditEvent.Insert(&AuditEvent{ActorKind: "admin", Action: "admin.downstream_key.update", ResourceKind: "downstream_key", ResourceID: &resourceID, Outcome: "success", StatusCode: 200}); err != nil {
 		t.Fatal(err)
 	}
-	events, err = db.AuditEvent.List(1, 0)
+	events, err = db.AuditEvent.List(1, 0, AuditFilter{})
 	if err != nil || len(events) != 1 || events[0].ResourceName != "调用令牌" {
 		t.Fatalf("token audit=%+v err=%v", events, err)
 	}
@@ -96,7 +96,7 @@ func TestAuditEventCleanupAppliesAgeThenCount(t *testing.T) {
 	if err != nil || removed != 2 {
 		t.Fatalf("removed=%d err=%v", removed, err)
 	}
-	events, err := db.AuditEvent.List(100, 0)
+	events, err := db.AuditEvent.List(100, 0, AuditFilter{})
 	if err != nil || len(events) != 1 || events[0].Action != "event.c" {
 		t.Fatalf("events=%v err=%v", events, err)
 	}

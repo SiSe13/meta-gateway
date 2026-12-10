@@ -11,6 +11,8 @@
 | `DECISION_SNAPSHOT_RETENTION_DAYS` | 7 | `decision_snapshots` |
 | `MODEL_CHANGE_RETENTION_DAYS` | 90 | `model_changes`（已完成的） |
 | `SITE_PROBE_RETENTION_DAYS` | 7 | `site_probe_runs` + `site_probe_samples` + `site_probe_external_history` |
+| `PROXY_LOG_RETENTION_DAYS` | 30 | `proxy_logs`（渠道/下游 Key 删除后历史日志保留，仅按天数清理） |
+| `USAGE_RETENTION_DAYS` | 365 | `usage_records`（不再随 GC 孤儿清理删除，仅按天数清理） |
 
 > [!WARNING]
 > **站点探针的窗口要刻意给值。** 每一轮采集会为「每个被监控模型 × 每个站点」写一行，它是整个库里写入量最高的历史表。只有当真有东西在画这份历史时，才值得把它调大。

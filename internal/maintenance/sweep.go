@@ -31,6 +31,8 @@ type BalanceSweeper struct {
 	modelChangeRetentionDays  int
 	modelChangeAutoIgnoreDays int
 	siteProbeRetentionDays    int
+	proxyLogRetentionDays     int
+	usageRetentionDays        int
 	logger                    *slog.Logger
 
 	lifecycleMu sync.Mutex
@@ -57,6 +59,10 @@ type RetentionConfig struct {
 	// per round (every 15 minutes), so a mid-sized install writes hundreds of
 	// rows on each pass.
 	SiteProbeDays int
+	// ProxyLogDays 请求日志保留天数（0 不清理）。
+	ProxyLogDays int
+	// UsageDays 计费记录保留天数（0 不清理）；计费数据关系对账，默认保留一年。
+	UsageDays int
 }
 
 const (
@@ -68,6 +74,8 @@ const (
 	// couple of rounds, and the model page shows recent readings rather than a
 	// chart. Raise it deliberately before anyone builds a trend view on top.
 	DefaultSiteProbeRetentionDays = 7
+	DefaultProxyLogRetentionDays  = 30
+	DefaultUsageRetentionDays     = 365
 )
 
 // NewBalanceSweeperWithRetention builds a sweep with independently configured
@@ -89,6 +97,12 @@ func NewBalanceSweeperWithRetention(account BalanceAccount, db *store.DB, retent
 	if retention.SiteProbeDays < 0 {
 		retention.SiteProbeDays = DefaultSiteProbeRetentionDays
 	}
+	if retention.ProxyLogDays < 0 {
+		retention.ProxyLogDays = DefaultProxyLogRetentionDays
+	}
+	if retention.UsageDays < 0 {
+		retention.UsageDays = DefaultUsageRetentionDays
+	}
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -101,6 +115,8 @@ func NewBalanceSweeperWithRetention(account BalanceAccount, db *store.DB, retent
 		modelChangeRetentionDays:  retention.ModelChangeDays,
 		modelChangeAutoIgnoreDays: retention.ModelChangeAutoIgnoreDays,
 		siteProbeRetentionDays:    retention.SiteProbeDays,
+		proxyLogRetentionDays:     retention.ProxyLogDays,
+		usageRetentionDays:        retention.UsageDays,
 		logger:                    logger,
 		done:                      make(chan struct{}),
 	}
@@ -214,6 +230,23 @@ func (s *BalanceSweeper) run(parent context.Context) {
 	if s.siteProbeRetentionDays > 0 {
 		if _, _, err := s.db.PruneSiteProbe(s.siteProbeRetentionDays); err != nil {
 			s.logger.Warn("site probe prune failed", "error", err)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return
+	}
+	if s.proxyLogRetentionDays > 0 {
+		if n, err := s.db.PruneProxyLogs(s.proxyLogRetentionDays); err != nil {
+			s.logger.Warn("proxy log prune failed", "error", err, "deleted", n)
+		} else if n > 0 {
+			s.logger.Info("proxy log prune", "deleted", n)
+		}
+	}
+	if s.usageRetentionDays > 0 {
+		if n, err := s.db.PruneUsageRecords(s.usageRetentionDays); err != nil {
+			s.logger.Warn("usage record prune failed", "error", err, "deleted", n)
+		} else if n > 0 {
+			s.logger.Info("usage record prune", "deleted", n)
 		}
 	}
 	// Adopted additions resolved their own reminder; always run, no knob.

@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"strings"
 	"time"
 )
 
@@ -23,6 +24,13 @@ type AuditEvent struct {
 
 type AuditEventStore struct{ db *sql.DB }
 
+// AuditFilter 系统日志筛选条件；空字段表示不限。
+type AuditFilter struct {
+	Action       string // 精确匹配操作类型
+	Outcome      string // success / failure
+	ResourceKind string // 对象类型
+}
+
 func (s *AuditEventStore) Insert(event *AuditEvent) error {
 	_, err := s.db.Exec(`INSERT INTO audit_events
         (request_id, actor_kind, actor_id, action, resource_kind, resource_id, outcome, status_code, category)
@@ -31,7 +39,7 @@ func (s *AuditEventStore) Insert(event *AuditEvent) error {
 	return err
 }
 
-func (s *AuditEventStore) List(limit int, beforeID int64) ([]AuditEvent, error) {
+func (s *AuditEventStore) List(limit int, beforeID int64, filter AuditFilter) ([]AuditEvent, error) {
 	if limit < 1 || limit > 500 {
 		limit = 100
 	}
@@ -61,9 +69,25 @@ func (s *AuditEventStore) List(limit int, beforeID int64) ([]AuditEvent, error) 
         END,
         outcome, status_code, category, created_at FROM audit_events`
 	args := []any{}
+	conds := []string{}
 	if beforeID > 0 {
-		query += ` WHERE id < ?`
+		conds = append(conds, "id < ?")
 		args = append(args, beforeID)
+	}
+	if filter.Action != "" {
+		conds = append(conds, "action = ?")
+		args = append(args, filter.Action)
+	}
+	if filter.Outcome != "" {
+		conds = append(conds, "outcome = ?")
+		args = append(args, filter.Outcome)
+	}
+	if filter.ResourceKind != "" {
+		conds = append(conds, "resource_kind = ?")
+		args = append(args, filter.ResourceKind)
+	}
+	if len(conds) > 0 {
+		query += " WHERE " + strings.Join(conds, " AND ")
 	}
 	query += ` ORDER BY id DESC LIMIT ?`
 	args = append(args, limit)
@@ -106,8 +130,10 @@ func (s *AuditEventStore) Cleanup(now time.Time, retentionDays, maxRows int) (in
 		total += count
 	}
 	if maxRows > 0 {
-		result, err := tx.Exec(`DELETE FROM audit_events WHERE id NOT IN
-            (SELECT id FROM audit_events ORDER BY id DESC LIMIT ?)`, maxRows)
+		// 保留最新 maxRows 条：找到第 maxRows+1 新的记录 ID，删除它及更早的记录。
+		// 相比 NOT IN (... LIMIT ?) 只走一次主键索引，大表上不会退化。
+		result, err := tx.Exec(`DELETE FROM audit_events WHERE id <=
+            (SELECT id FROM audit_events ORDER BY id DESC LIMIT 1 OFFSET ?)`, maxRows)
 		if err != nil {
 			return total, err
 		}

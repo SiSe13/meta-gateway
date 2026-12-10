@@ -93,6 +93,8 @@
 | `SITE_PROBE_INTERVAL_SECONDS` | 整数 | 900 | SiteProbeIntervalSeconds / SiteProbeJitterSeconds are the external site-probe collection cadence (defaults 900 + 120). They are the env bootstrap for a hot-reloadable runtime setting, so an operator can speed the round up for sites that publish heartbeats every minute without a restart. |
 | `SITE_PROBE_JITTER_SECONDS` | 整数 | 120 | — |
 | `SITE_PROBE_RETENTION_DAYS` | 整数 | 7 | SiteProbeRetentionDays bounds external site-probe rounds and their samples (default 7): one row per monitored model per site per round. |
+| `PROXY_LOG_RETENTION_DAYS` | 整数 | 30 | 请求日志 proxy_logs 保留天数，每日后台按 created_at 分批清理；0 表示不清理。 |
+| `USAGE_RETENTION_DAYS` | 整数 | 365 | 计费记录 usage_records 保留天数，每日后台按 created_at 分批清理；0 表示不清理。 |
 | `SQLITE_MAX_OPEN_CONNS` | 整数 | 4 | SQLiteMaxOpenConns is the SQLite connection-pool ceiling (WAL allows concurrent readers). Default 4; 1 restores the fully serialized behavior. |
 | `STABLE_FIRST_DENOMINATOR` | 整数 | 25 | StableFirstDenominator is the draw base (25 = grayscale gets 1/25). |
 | `STABLE_FIRST_ENABLED` | 布尔 | false | StableFirstEnabled gates the 1/N grayscale pool. |

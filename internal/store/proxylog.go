@@ -503,31 +503,3 @@ func (s *ProxyLogStore) attachAttempts(rows []domain.ProxyLog) error {
 	}
 	return nil
 }
-
-// UpdateTokensByRequestID attaches metered tokens to the newest log row for a
-// request. TokensPerSecond is derived in SQL from completion tokens over the
-// effective latency (total minus first-byte), mirroring AxonHub's TPS metric
-// with a 10ms floor.
-func (s *ProxyLogStore) UpdateTokensByRequestID(requestID string, promptTokens, completionTokens, totalTokens, cacheReadTokens, cacheCreationTokens int) error {
-	if strings.TrimSpace(requestID) == "" || totalTokens <= 0 {
-		return nil
-	}
-	_, err := s.db.Exec(
-		`UPDATE proxy_logs
-		 SET prompt_tokens = ?, completion_tokens = ?, total_tokens = ?,
-		     cache_read_tokens = ?, cache_creation_tokens = ?,
-		     tokens_per_second = CASE
-		       WHEN ? > 0 AND latency_ms > 0
-		         THEN ? / MAX((latency_ms - COALESCE(first_byte_ms, 0)) / 1000.0, 0.01)
-		       ELSE 0 END
-		 WHERE id = (
-		   SELECT id FROM proxy_logs WHERE request_id = ? ORDER BY id DESC LIMIT 1
-		 )`,
-		promptTokens, completionTokens, totalTokens, cacheReadTokens, cacheCreationTokens,
-		completionTokens, float64(completionTokens), requestID,
-	)
-	if err != nil {
-		return fmt.Errorf("proxylog update tokens: %w", err)
-	}
-	return nil
-}

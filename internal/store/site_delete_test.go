@@ -22,7 +22,7 @@ func TestSiteDeleteRemovesUnlinkedSiteAndChannelData(t *testing.T) {
 	}
 
 	for _, table := range []string{
-		"proxy_logs", "usage_records", "balance_history", "channel_health_history",
+		"balance_history", "channel_health_history",
 		"channel_model_blocks", "probe_results", "model_health", "finance_snapshots",
 		"error_passthrough_rules", "decision_snapshots", "route_request_outcomes",
 		"keepalive_events", "site_probe_samples", "site_probe_runs",
@@ -34,6 +34,16 @@ func TestSiteDeleteRemovesUnlinkedSiteAndChannelData(t *testing.T) {
 		}
 		if count != 1 {
 			t.Errorf("%s rows = %d, want only the other site's row", table, count)
+		}
+	}
+	// 请求日志与计费记录是对账数据：删除站点后两个站点的记录都应保留，仅由保留天数清理。
+	for _, table := range []string{"proxy_logs", "usage_records"} {
+		var count int
+		if err := db.QueryRow(fmt.Sprintf("SELECT COUNT(*) FROM %s", table)).Scan(&count); err != nil {
+			t.Fatalf("count %s: %v", table, err)
+		}
+		if count != 2 {
+			t.Errorf("%s rows = %d, want 2 (history must survive site delete)", table, count)
 		}
 	}
 }

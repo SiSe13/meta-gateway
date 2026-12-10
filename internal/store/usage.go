@@ -672,8 +672,10 @@ func (db *DB) RecordRelayUsage(record *domain.UsageRecord, keyID int64) error {
 	groupUsageUpdated := false
 	if err := tx.QueryRow(`UPDATE key_groups SET quota_used_tokens = quota_used_tokens + ?, quota_used_cost = quota_used_cost + ?, updated_at = datetime('now') WHERE name = ? RETURNING quota_used_tokens, quota_used_cost`, record.TotalTokens, record.Cost, groupName).Scan(&groupUsage, &groupSpend); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("usage record group quota: %w", err)
+	} else {
+		// 必须使用 Scan 的 err：分组行不存在（ErrNoRows）时不能把零值同步进缓存。
+		groupUsageUpdated = err == nil
 	}
-	groupUsageUpdated = err == nil
 
 	// Account pool accrual: a team account carries its own credit pool, charged
 	// in the same transaction as the key quota so a crash can never spend
