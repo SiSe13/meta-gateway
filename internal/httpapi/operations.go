@@ -171,12 +171,39 @@ func auditAction(method, route string, status int) string {
 func auditResource(r *http.Request) (string, *int64) {
 	route := chi.RouteContext(r.Context()).RoutePattern()
 	kind := auditResourceKind(route)
-	for _, name := range []string{"id", "credentialId", "channelId", "routeId", "siteId"} {
+	param := func(name string) *int64 {
 		if raw := chi.URLParam(r, name); raw != "" {
 			if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 {
-				return kind, &id
+				return &id
 			}
 		}
+		return nil
+	}
+	// 先取与资源类型对应的参数：嵌套路由（如 /sites/{siteId}/credentials）里
+	// 父资源的 id 不能当成子资源的 id，否则系统日志会解析出错误的对象名。
+	owned := map[string][]string{
+		"credential":   {"id", "credentialId"},
+		"site":         {"siteId", "id"},
+		"route":        {"routeId", "id"},
+		"channel":      {"channelId", "id"},
+		"route_member": {"id"},
+	}
+	if names, ok := owned[kind]; ok {
+		for _, name := range names {
+			if id := param(name); id != nil {
+				return kind, id
+			}
+		}
+		// 子资源尚无 id（创建操作）：记到父资源上，保证类型与 id 一致。
+		for _, parent := range []struct{ name, kind string }{{"siteId", "site"}, {"routeId", "route"}, {"channelId", "channel"}} {
+			if id := param(parent.name); id != nil {
+				return parent.kind, id
+			}
+		}
+		return kind, nil
+	}
+	if id := param("id"); id != nil {
+		return kind, id
 	}
 	return kind, nil
 }

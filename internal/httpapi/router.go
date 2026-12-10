@@ -480,6 +480,8 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 		ModelChangeDays:           cfg.ModelChangeRetentionDays,
 		ModelChangeAutoIgnoreDays: cfg.ModelChangeAutoIgnoreDays,
 		SiteProbeDays:             cfg.SiteProbeRetentionDays,
+		ProxyLogDays:              cfg.ProxyLogRetentionDays,
+		UsageDays:                 cfg.UsageRetentionDays,
 	}, logger)
 	balanceSweeper.Start()
 	RegisterStopper(balanceSweeper.Stop)
@@ -803,10 +805,6 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 	recoveryCtx, recoveryCancel := context.WithCancel(context.Background())
 	RegisterStopper(recoveryCancel)
 	go discoveryService.RunRecoveryLoop(recoveryCtx)
-	// Re-apply the check-in schedule from effective runtime settings whenever the
-	// settings change; the check-in surface itself is always on now, so there is
-	// no module toggle left to react to.
-	NewRuntimeSettingsHandler(runtimeController).Register(adminGroup)
 	r.Mount("/admin", adminGroup)
 	(&announcementHandler{db: db}).RegisterPublic(r)
 

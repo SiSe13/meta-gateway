@@ -44,6 +44,8 @@ func (h *AdminHandler) setChannelModelAlias(w http.ResponseWriter, r *http.Reque
 		writeStoreError(w, err)
 		return
 	}
+	// 设置别名可能新建以别名命名的路由，与其他路由写操作一致刷新 /v1/models 缓存。
+	h.modelsCache.Invalidate()
 	h.bootstrapNewModel(input.Alias)
 	writeJSON(w, 200, map[string]int64{"route_id": routeID})
 }

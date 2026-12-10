@@ -361,6 +361,31 @@ func (h *TeamHandler) audit(r *http.Request, action string, id int64) {
 	}
 	_ = h.db.AuditEvent.Insert(event)
 }
+
+// auditEach 为批量操作中每个实际受影响的成员各写一条审计，保证成员事件列表可追溯。
+func (h *TeamHandler) auditEach(r *http.Request, action string, ids []int64) {
+	for _, id := range ids {
+		h.audit(r, action, id)
+	}
+}
+
+// scopedUserIDs 按权限范围筛出选中成员中真正会被操作的 ID（排除 owner 等）。
+func (h *TeamHandler) scopedUserIDs(ids []int64, scope string) ([]int64, error) {
+	rows, err := h.db.Query(`SELECT id FROM team_users WHERE id IN (`+placeholders(len(ids))+`)`+scope, int64sToAny(ids)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		result = append(result, id)
+	}
+	return result, rows.Err()
+}
 func (h *TeamHandler) RegisterAdmin(r chi.Router) {
 	r.Get("/mode", h.getMode)
 	r.Patch("/mode", h.patchMode)
@@ -406,13 +431,6 @@ func (h *TeamHandler) RegisterAdmin(r chi.Router) {
 	})
 }
 func (h *TeamHandler) RegisterPublic(r chi.Router) {
-	// Registered OUTSIDE the mode gate on purpose: the sign-in page asks this
-	// before anyone has a session, and the answer decides whether the upgrade
-	// entry exists. A v3 deployment upgrading to this build is almost always
-	// still personal, so gating it on team mode would hide the entry exactly
-	// where it is needed. It exposes one bit — "the admin token still works as a
-	// password" — and the token itself is of course still required to use it.
-	r.Get("/auth/upgrade", h.authUpgrade)
 	// 兑换记录属于当前登录账号，个人模式下也应可查；这里只绕过团队模式门禁。
 	r.With(h.UserAuth).Get("/me/redemptions", h.myRedemptions)
 	r.Group(func(a chi.Router) {

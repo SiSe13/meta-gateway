@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/lan/meta-gateway/internal/domain"
+	"github.com/lan/meta-gateway/internal/store"
 )
 
 // 启用渠道应复用同站点可用令牌池，并在审计中区分同步前置条件失败。
@@ -34,7 +35,7 @@ func TestEnableChannelWithDeletedBoundCredential(t *testing.T) {
 	if status != http.StatusUnprocessableEntity {
 		t.Fatalf("disabled sync status=%d body=%s", status, body)
 	}
-	events, err := db.AuditEvent.List(10, 0)
+	events, err := db.AuditEvent.List(10, 0, store.AuditFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}

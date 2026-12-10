@@ -3,6 +3,7 @@ package httpapi
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -59,7 +60,22 @@ func (h *AuditHandler) list(w http.ResponseWriter, r *http.Request) {
 		}
 		before = parsed
 	}
-	events, err := h.db.AuditEvent.List(limit, before)
+	query := r.URL.Query()
+	filter := store.AuditFilter{
+		Action:       strings.TrimSpace(query.Get("action")),
+		Outcome:      strings.TrimSpace(query.Get("outcome")),
+		ResourceKind: strings.TrimSpace(query.Get("resource_kind")),
+	}
+	// 结果只允许已知取值，避免前端拼错参数时静默返回空列表。
+	if filter.Outcome != "" && filter.Outcome != "success" && filter.Outcome != "failure" {
+		writeError(w, 400, "invalid outcome")
+		return
+	}
+	if len(filter.Action) > 128 || len(filter.ResourceKind) > 64 {
+		writeError(w, 400, "filter value too long")
+		return
+	}
+	events, err := h.db.AuditEvent.List(limit, before, filter)
 	if err != nil {
 		writeError(w, 500, "failed to list audit events")
 		return
@@ -68,10 +84,12 @@ func (h *AuditHandler) list(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AuditHandler) cleanup(w http.ResponseWriter, _ *http.Request) {
-	removed, err := h.db.AuditEvent.Cleanup(time.Now(), int(h.retentionDays.Load()), int(h.retentionRows.Load()))
+	days, rows := h.retentionDays.Load(), h.retentionRows.Load()
+	removed, err := h.db.AuditEvent.Cleanup(time.Now(), int(days), int(rows))
 	if err != nil {
 		writeError(w, 500, "audit cleanup failed")
 		return
 	}
-	writeJSON(w, 200, map[string]int64{"removed": removed})
+	// 同时返回当前保留阈值：两者都为 0 时前端提示未配置保留策略，而不是只显示删除 0 条。
+	writeJSON(w, 200, map[string]int64{"removed": removed, "retention_days": days, "retention_rows": rows})
 }

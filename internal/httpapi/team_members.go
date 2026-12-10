@@ -371,10 +371,6 @@ func (h *TeamHandler) bulkUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner, _ := teamOwnerValue(r)
-	actorID := int64(0)
-	if p := teamActor(r); p != nil && p.User != nil {
-		actorID = p.User.ID
-	}
 	// Every action is one statement, and every statement excludes the owner:
 	// a stale console selection must never be able to lock the owner out, and a
 	// restricted admin may only ever touch members.
@@ -392,6 +388,12 @@ func (h *TeamHandler) bulkUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	args := int64sToAny(ids)
 	inList := placeholders(len(ids))
+	// 先确定本次真正受影响的成员，审计按成员逐条记录。
+	targets, err := h.scopedUserIDs(ids, scope)
+	if err != nil {
+		teamFail(w, 500, "load_failed")
+		return
+	}
 
 	switch req.Action {
 	case "pause", "resume":
@@ -410,7 +412,7 @@ func (h *TeamHandler) bulkUsers(w http.ResponseWriter, r *http.Request) {
 			teamFail(w, 500, "save_failed")
 			return
 		}
-		h.audit(r, "team.users."+req.Action, actorID)
+		h.auditEach(r, "team.users."+req.Action, targets)
 		teamJSON(w, 200, map[string]any{"updated": n})
 	case "policy":
 		if len(req.PolicyIDs) == 0 && req.PolicyID > 0 {
@@ -457,7 +459,7 @@ func (h *TeamHandler) bulkUsers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		n := int64(len(eligible))
-		h.audit(r, "team.users.policy", actorID)
+		h.auditEach(r, "team.users.policy", eligible)
 		teamJSON(w, 200, map[string]any{"updated": n})
 	case "quota":
 		if !owner {
@@ -491,7 +493,7 @@ func (h *TeamHandler) bulkUsers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		updated, _ := result.RowsAffected()
-		h.audit(r, "team.users.quota", actorID)
+		h.auditEach(r, "team.users.quota", targets)
 		teamJSON(w, 200, map[string]any{"updated": updated})
 	case "concurrency":
 		if !owner {
@@ -547,7 +549,7 @@ func (h *TeamHandler) bulkUsers(w http.ResponseWriter, r *http.Request) {
 			teamFail(w, 500, "save_failed")
 			return
 		}
-		h.audit(r, "team.users.concurrency", actorID)
+		h.auditEach(r, "team.users.concurrency", eligible)
 		teamJSON(w, 200, map[string]any{"updated": len(eligible)})
 	case "revoke_sessions":
 		res, err := h.db.Exec(`DELETE FROM team_sessions WHERE user_id IN (`+inList+`) AND user_id IN (SELECT id FROM team_users WHERE role <> 'owner'`+ownerGuard(owner)+`)`, args...)
@@ -556,7 +558,7 @@ func (h *TeamHandler) bulkUsers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		n, _ := res.RowsAffected()
-		h.audit(r, "team.sessions.revoke", actorID)
+		h.auditEach(r, "team.sessions.revoke", targets)
 		teamJSON(w, 200, map[string]any{"sessions": n})
 	case "delete":
 		if !owner {
@@ -568,7 +570,7 @@ func (h *TeamHandler) bulkUsers(w http.ResponseWriter, r *http.Request) {
 			teamFail(w, 500, "save_failed")
 			return
 		}
-		h.audit(r, "team.users.delete", actorID)
+		h.auditEach(r, "team.users.delete", targets)
 		teamJSON(w, 200, map[string]any{"deleted": deleted})
 	default:
 		teamFail(w, 400, "invalid_action")

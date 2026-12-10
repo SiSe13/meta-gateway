@@ -938,33 +938,16 @@ func (h *RelayHandler) forwardModelRequest(w http.ResponseWriter, r *http.Reques
 		result, imageTokens = imageEditChatResult(watchCtx, result, modelName, stream, h.mediaFetcher())
 	}
 	var lastProgress time.Time
+	// 与自定义路径透传共用同一套记账逻辑，避免两份副本漂移；
+	// 图片编辑 shim 只在外层替换用量（Base64 字节与图片数量不是 token）。
+	account := h.attemptAccountant(proxyReq, meta, requestID, clientFamily, clientUA)
 	h.writeObservedUpstreamResult(
 		w, watchCtx, proxyReq, meta, result, stream,
 		func(tokens usage.Tokens, status int, firstByteMs int, bytesSent int64) {
 			if imageEditShim {
-				// Base64 image bytes and image counts are not token estimates.
 				tokens = imageTokens
 			}
-			channelID := int64(0)
-			if meta != nil {
-				channelID = meta.ChannelID
-				proxyReq.RouteID = meta.RouteID
-				// Billing resolves the member's own prices by id: the
-				// (route, channel) pair is not unique across route groups.
-				proxyReq.MemberID = meta.MemberID
-				proxyReq.UpstreamModel = meta.UpstreamModel
-				proxyReq.GrayAttempt = meta.GrayAttempt
-				proxyReq.BillingSnapshot = meta.BillingSnapshot
-			}
-			h.proxy.RecordUsage(proxyReq, channelID, status, tokens)
-			if h.db != nil && h.db.ProxyLog != nil && requestID != "" {
-				if err := h.db.ProxyLog.UpdateMetaByRequestID(requestID, firstByteMs, clientFamily, clientUA); err != nil {
-					log.Printf("relay: update log meta request_id=%s: %v", requestID, err)
-				}
-			}
-			if h.liveTrace != nil && requestID != "" {
-				h.liveTrace.FinishCopied(requestID, status, int64(firstByteMs), bytesSent, tokens.PromptTokens, tokens.CompletionTokens)
-			}
+			account(tokens, status, firstByteMs, bytesSent)
 		},
 		func(bytesSent int64) {
 			// Throttled stream progress for the live view (~1 update/s).

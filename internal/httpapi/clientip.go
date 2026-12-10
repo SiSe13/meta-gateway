@@ -105,14 +105,23 @@ func remoteIP(value string) netip.Addr {
 	return addr.Unmap()
 }
 
+// forwardedChain 从右往左解析 X-Forwarded-For，遇到第一个无法解析的段即停止。
+// 最左侧的段由客户端自填：旧实现遇到任意坏段就整条丢弃、退回代理 IP，
+// 攻击者只需前置一段乱码就能让自己与所有用户共用代理的限流桶。
+// 只保留坏段右侧（由可信代理追加）的部分，返回顺序仍为从左到右。
 func forwardedChain(value string) []netip.Addr {
-	var result []netip.Addr
-	for _, part := range strings.Split(value, ",") {
-		addr, err := netip.ParseAddr(strings.TrimSpace(part))
+	parts := strings.Split(value, ",")
+	var reversed []netip.Addr
+	for i := len(parts) - 1; i >= 0; i-- {
+		addr, err := netip.ParseAddr(strings.TrimSpace(parts[i]))
 		if err != nil {
-			return nil
+			break
 		}
-		result = append(result, addr.Unmap())
+		reversed = append(reversed, addr.Unmap())
+	}
+	result := make([]netip.Addr, 0, len(reversed))
+	for i := len(reversed) - 1; i >= 0; i-- {
+		result = append(result, reversed[i])
 	}
 	return result
 }

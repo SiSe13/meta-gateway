@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/lan/meta-gateway/internal/adapters"
@@ -172,6 +173,24 @@ func (h *AdminHandler) detectSiteType(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
+// validateSite 校验站点表单：名称必填、base_url 必须是带 host 的 http(s) 地址、状态只允许启用/停用。
+func validateSite(site *domain.Site) string {
+	site.Name = strings.TrimSpace(site.Name)
+	site.BaseURL = strings.TrimSpace(site.BaseURL)
+	site.Platform = strings.TrimSpace(site.Platform)
+	if site.Name == "" {
+		return "name is required"
+	}
+	parsed, err := url.Parse(site.BaseURL)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return "base_url must be an http(s) URL"
+	}
+	if site.Status != domain.StatusEnabled && site.Status != domain.StatusDisabled {
+		return "invalid status"
+	}
+	return ""
+}
+
 func (h *AdminHandler) createSite(w http.ResponseWriter, r *http.Request) {
 	var site domain.Site
 	if err := decodeJSON(w, r, &site, 0, false); err != nil {
@@ -180,6 +199,10 @@ func (h *AdminHandler) createSite(w http.ResponseWriter, r *http.Request) {
 	}
 	if site.Status == "" {
 		site.Status = domain.StatusEnabled
+	}
+	if msg := validateSite(&site); msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
 	}
 	id, err := h.db.Site.Create(&site)
 	if err != nil {
@@ -220,9 +243,41 @@ func (h *AdminHandler) updateSite(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var site domain.Site
-	if err := decodeJSON(w, r, &site, 0, false); err != nil {
+	existing, err := h.db.Site.GetByID(id)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	if existing == nil {
+		writeError(w, http.StatusNotFound, "site not found")
+		return
+	}
+	// Store.Update 整体覆盖四个字段；用指针区分"未传"与"传空"，未传字段保留原值。
+	var req struct {
+		Name     *string `json:"name"`
+		BaseURL  *string `json:"base_url"`
+		Platform *string `json:"platform"`
+		Status   *string `json:"status"`
+	}
+	if err := decodeJSON(w, r, &req, 0, false); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	site := *existing
+	if req.Name != nil {
+		site.Name = *req.Name
+	}
+	if req.BaseURL != nil {
+		site.BaseURL = *req.BaseURL
+	}
+	if req.Platform != nil {
+		site.Platform = *req.Platform
+	}
+	if req.Status != nil {
+		site.Status = *req.Status
+	}
+	if msg := validateSite(&site); msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
 		return
 	}
 	site.ID = id
@@ -230,6 +285,8 @@ func (h *AdminHandler) updateSite(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
+	// base_url / 状态变化（停用会级联停用渠道）都会影响可用模型，需刷新 /v1/models 缓存。
+	h.modelsCache.Invalidate()
 	updated, err := h.db.Site.GetByID(id)
 	if err != nil {
 		writeStoreError(w, err)
@@ -251,6 +308,8 @@ func (h *AdminHandler) deleteSite(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
+	// 站点删除会级联删除其渠道，与 deleteChannel 一致刷新 /v1/models 缓存。
+	h.modelsCache.Invalidate()
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 

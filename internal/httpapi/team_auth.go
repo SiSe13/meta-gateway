@@ -68,14 +68,6 @@ func (h *TeamHandler) bootstrap(w http.ResponseWriter, r *http.Request) {
 	h.audit(r, "team.owner.create", id)
 	teamJSON(w, 201, map[string]int64{"id": id})
 }
-func (h *TeamHandler) authUpgrade(w http.ResponseWriter, r *http.Request) {
-	if !teamOriginOK(r) {
-		teamFail(w, 403, "csrf_failed")
-		return
-	}
-	open := h.tokenLoginOpen != nil && h.tokenLoginOpen()
-	teamJSON(w, 200, map[string]any{"upgrade_login": open})
-}
 func (h *TeamHandler) authOptions(w http.ResponseWriter, r *http.Request) {
 	if !teamOriginOK(r) {
 		teamFail(w, 403, "csrf_failed")

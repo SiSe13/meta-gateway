@@ -380,6 +380,13 @@ func (h *TeamHandler) updateUser(w http.ResponseWriter, r *http.Request) {
 	if !teamRead(w, r, &req) {
 		return
 	}
+	// 额度与批量接口保持一致：仅 owner 可改；表单会原样回传额度，只有值变化才校验。
+	quotaChanged := req.QuotaReset ||
+		(req.QuotaTotal != nil && *req.QuotaTotal != u.QuotaTotalTokens) ||
+		(req.QuotaCost != nil && *req.QuotaCost != u.QuotaTotalCost)
+	if quotaChanged && !teamOwner(w, r) {
+		return
+	}
 	if req.QuotaTotal != nil {
 		if *req.QuotaTotal < 0 || *req.QuotaTotal > teamQuotaMaxTokens {
 			teamFail(w, 400, "invalid_quota")
