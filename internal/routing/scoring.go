@@ -29,7 +29,8 @@ func (s *Selector) scoreFor(candidate domain.RoutingCandidate, mode string) floa
 func adaptiveScore(cfg *selectorSettings, candidate domain.RoutingCandidate, latencyAware, errorAware bool) float64 {
 	weight := float64(candidate.Member.Weight)
 	if weight <= 0 {
-		weight = 1
+		// 与 weighted 模式一致：权重 0 表示不分流，只在全部为 0 时由 pickAdaptive 均匀兜底。
+		return 0
 	}
 	score := weight
 	if latencyAware && cfg.latency != nil {

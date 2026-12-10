@@ -273,6 +273,18 @@ func TestPickLatencyAwareColdStartKeepsWeight(t *testing.T) {
 	}
 }
 
+// adaptive 模式下权重 0 的成员不应分到流量，与 weighted 模式保持一致。
+func TestAdaptiveModeSkipsZeroWeight(t *testing.T) {
+	zero := candidate(1, 0, 0)
+	positive := candidate(2, 0, 100)
+	selector := NewWithDependencies(fakeRepo{}, systemClock{}, &fakeRandom{values: []int{0}})
+	selector.SetLatencyAware(true, func(int64, string) (float64, bool) { return 300, true })
+	picked := selector.pick([]domain.RoutingCandidate{zero, positive}, domain.RoutingModeAdaptive)
+	if picked.Channel.ID != 2 {
+		t.Fatalf("zero-weight member picked in adaptive mode: %d", picked.Channel.ID)
+	}
+}
+
 func TestPickRouteModeResolution(t *testing.T) {
 	fast := candidate(1, 0, 100)
 	slow := candidate(2, 0, 100)
