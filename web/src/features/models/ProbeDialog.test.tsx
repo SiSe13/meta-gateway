@@ -11,8 +11,8 @@ afterEach(() => {
   localStorage.clear();
 });
 it("does not treat cleared selection as permission to probe everything", async () => {
-  localStorage.setItem("meta-gateway.locale", "en");
-  localStorage.setItem("meta-gateway.admin-token", "test-token");
+  localStorage.setItem("balbo.locale", "en");
+  localStorage.setItem("balbo.admin-token", "test-token");
   const fetcher = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
     const path = String(input);
     const body =
@@ -53,8 +53,8 @@ it("does not treat cleared selection as permission to probe everything", async (
 // can write the schedule from the pick lists — but only the plan and the scope:
 // everything else in the runtime settings has to survive the write.
 it("sets the scheduled scope from the current selection and keeps the rest of the settings", async () => {
-  localStorage.setItem("meta-gateway.locale", "en");
-  localStorage.setItem("meta-gateway.admin-token", "test-token");
+  localStorage.setItem("balbo.locale", "en");
+  localStorage.setItem("balbo.admin-token", "test-token");
   const stored = {
     retry_times: 3,
     probe_cron: "0 3 * * *",
@@ -128,8 +128,8 @@ it("sets the scheduled scope from the current selection and keeps the rest of th
 // copy: tuning them here has to reach the same row the scheduler reads, and a
 // run started from here has to use what is on screen.
 it("writes the run knobs to the settings the scheduled round reads", async () => {
-  localStorage.setItem("meta-gateway.locale", "en");
-  localStorage.setItem("meta-gateway.admin-token", "test-token");
+  localStorage.setItem("balbo.locale", "en");
+  localStorage.setItem("balbo.admin-token", "test-token");
   const stored: Record<string, unknown> = {
     retry_times: 3,
     probe_cron: "0 3 * * *",

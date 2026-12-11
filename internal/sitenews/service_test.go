@@ -6,12 +6,47 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/outbound"
 	"github.com/lan/balbo/internal/sitenews"
 	"github.com/lan/balbo/internal/store"
 )
+
+func siteNewsTestClient(t testing.TB) *http.Client {
+	t.Helper()
+	policy, err := outbound.NewPolicy(outbound.Options{AllowCIDRs: []string{"127.0.0.0/8", "::1/128"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return outbound.NewClient(policy, outbound.ClientOptions{})
+}
+
+func TestRefreshBlocksPrivateDestinations(t *testing.T) {
+	db := openNewsDB(t)
+	var hits atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		_, _ = w.Write([]byte(`{"success":true,"data":{"announcements":[]}}`))
+	}))
+	defer server.Close()
+	newAPISite(t, db, "private-site", server.URL, "new-api")
+
+	policy, err := outbound.NewPolicy(outbound.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := sitenews.NewService(db, nil, outbound.NewClient(policy, outbound.ClientOptions{}))
+	result, err := service.Refresh(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Failed != 1 || hits.Load() != 0 {
+		t.Fatalf("refresh = %+v, private destination received %d requests", result, hits.Load())
+	}
+}
 
 // boardServer answers /api/status the way a New-API site does, including the
 // nesting the announcement list actually arrives in.
@@ -54,7 +89,7 @@ func TestRefreshReadsNewAPISites(t *testing.T) {
 	newAPISite(t, db, "x666", server.URL, "new-api")
 	newAPISite(t, db, "transit", "https://free.hiyo.top", "sub2api")
 
-	service := sitenews.NewService(db, nil, nil)
+	service := sitenews.NewService(db, nil, siteNewsTestClient(t))
 	result, err := service.Refresh(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +149,7 @@ func TestRefreshToleratesAFailingSite(t *testing.T) {
 	newAPISite(t, db, "good-site", server.URL, "new-api")
 	newAPISite(t, db, "dead-site", "http://127.0.0.1:1", "new-api")
 
-	service := sitenews.NewService(db, nil, nil)
+	service := sitenews.NewService(db, nil, siteNewsTestClient(t))
 	result, err := service.Refresh(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +176,7 @@ func TestRefreshTreatsAnEmptyBoardAsSuccess(t *testing.T) {
 	server := boardServer(t, nil)
 	newAPISite(t, db, "quiet-site", server.URL, "new-api")
 
-	service := sitenews.NewService(db, nil, nil)
+	service := sitenews.NewService(db, nil, siteNewsTestClient(t))
 	result, err := service.Refresh(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -160,7 +195,7 @@ func TestRefreshKeepsTheStoredDateWhenTheReadingHasNone(t *testing.T) {
 	})
 	newAPISite(t, db, "dated-site", server.URL, "new-api")
 
-	service := sitenews.NewService(db, nil, nil)
+	service := sitenews.NewService(db, nil, siteNewsTestClient(t))
 	if _, err := service.Refresh(context.Background()); err != nil {
 		t.Fatal(err)
 	}

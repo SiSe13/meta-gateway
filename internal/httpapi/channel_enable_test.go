@@ -102,3 +102,48 @@ func TestEnableChannelWithDeletedBoundCredential(t *testing.T) {
 		t.Fatalf("enabled without a usable pool: status=%d body=%s", status, body)
 	}
 }
+
+func TestDisabledSiteCannotReenableChannel(t *testing.T) {
+	base, _, db := setupServer(t, "http://127.0.0.1:1")
+	_, conn := postConnection(t, base, "admin-secret", map[string]any{
+		"name":       "site-bound",
+		"base_url":   "https://api.example.com",
+		"secret":     "sk-live",
+		"type_hint":  "openai-compatible",
+		"models_csv": "model-a",
+	})
+	if conn.Channel.ID == 0 || conn.Site.ID == 0 {
+		t.Fatalf("connection setup failed: %+v", conn)
+	}
+
+	status, body := adminJSONBody(t, base, "admin-secret", http.MethodPut,
+		fmt.Sprintf("/admin/sites/%d", conn.Site.ID), map[string]any{"status": domain.StatusDisabled})
+	if status != http.StatusOK {
+		t.Fatalf("disable site: status=%d body=%s", status, body)
+	}
+	status, body = adminJSONBody(t, base, "admin-secret", http.MethodPut,
+		fmt.Sprintf("/admin/channels/%d", conn.Channel.ID), map[string]any{"status": domain.StatusEnabled})
+	if status != http.StatusBadRequest {
+		t.Fatalf("re-enable channel under disabled site: status=%d body=%s", status, body)
+	}
+	status, body = adminJSONBody(t, base, "admin-secret", http.MethodPost, "/admin/channels", map[string]any{
+		"site_id":       conn.Site.ID,
+		"credential_id": conn.CredentialID,
+		"name":          "new-channel-on-disabled-site",
+		"base_url":      "https://api.example.com",
+		"type_hint":     "openai-compatible",
+		"status":        domain.StatusEnabled,
+		"models_csv":    "model-a",
+	})
+	if status != http.StatusBadRequest {
+		t.Fatalf("create enabled channel under disabled site: status=%d body=%s", status, body)
+	}
+
+	channel, err := db.Channel.GetByID(conn.Channel.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if channel == nil || channel.Status != domain.StatusDisabled {
+		t.Fatalf("channel status after rejected enable = %+v, want disabled", channel)
+	}
+}

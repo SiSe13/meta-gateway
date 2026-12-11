@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button as HeroButton, SearchField } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileUp, Search, UserRoundPlus } from "lucide-react";
@@ -693,8 +693,8 @@ function MemberDetail({
   onUnlink: (bindingID: number) => void;
 }) {
   const { t } = useUsers();
+  const initialUser = useRef(user).current;
   const [policyIDs, setPolicyIDs] = useState(user.policy_ids);
-  useEffect(() => setPolicyIDs(user.policy_ids), [user.id, user.policy_ids]);
   const [quotaTokens, setQuotaTokens] = useState(String(user.quota_total_tokens));
   const [quotaCost, setQuotaCost] = useState(String(user.quota_total_cost));
   const [resetUsed, setResetUsed] = useState(false);
@@ -759,28 +759,42 @@ function MemberDetail({
         onSubmit={(e) => {
           e.preventDefault();
           const f = new FormData(e.currentTarget);
-          onSave({
-            name: f.get("name"),
-            ...(owner ? { policy_ids: policyIDs } : {}),
-            ...(owner
-              ? {
-                  max_keys: Number(f.get("max_keys")),
-                  max_concurrent: Number(f.get("max_concurrent")),
-                  rpm: Number(f.get("rpm")),
-                  allow_routing: allowRouting,
-                  allow_request_preferences: allowRequestPreferences,
-                }
-              : {}),
-            status: status,
-            ...(owner && user.role !== "owner" ? { role: role } : {}),
-            ...(owner
-              ? {
-                  quota_total_tokens: Number(quotaTokens || 0),
-                  quota_total_cost: Number(quotaCost || 0),
-                  ...(resetUsed ? { quota_reset: true } : {}),
-                }
-              : {}),
-          });
+          const changes: Record<string, unknown> = {};
+          const name = String(f.get("name") ?? "").trim();
+          if (name !== initialUser.name) changes.name = name;
+          if (status !== initialUser.status) changes.status = status;
+          if (owner) {
+            const policyIDsChanged =
+              policyIDs.length !== initialUser.policy_ids.length ||
+              policyIDs.some((id, index) => id !== initialUser.policy_ids[index]);
+            if (policyIDsChanged) changes.policy_ids = policyIDs;
+
+            const maxKeys = Number(f.get("max_keys"));
+            const maxConcurrent = Number(f.get("max_concurrent"));
+            const rpm = Number(f.get("rpm"));
+            if (maxKeys !== initialUser.max_keys) changes.max_keys = maxKeys;
+            if (maxConcurrent !== initialUser.max_concurrent)
+              changes.max_concurrent = maxConcurrent;
+            if (rpm !== initialUser.rpm) changes.rpm = rpm;
+            if (allowRouting !== initialUser.allow_routing) changes.allow_routing = allowRouting;
+            if (allowRequestPreferences !== initialUser.allow_request_preferences)
+              changes.allow_request_preferences = allowRequestPreferences;
+
+            if (initialUser.role !== "owner" && role !== initialUser.role) changes.role = role;
+            const quotaTokensValue = Number(quotaTokens || 0);
+            const quotaCostValue = Number(quotaCost || 0);
+            if (quotaTokensValue !== initialUser.quota_total_tokens)
+              changes.quota_total_tokens = quotaTokensValue;
+            if (quotaCostValue !== initialUser.quota_total_cost)
+              changes.quota_total_cost = quotaCostValue;
+            if (resetUsed) changes.quota_reset = true;
+          }
+          // 只提交用户实际改动的字段，避免旧表单值覆盖刚到账的额度或并发授权。
+          if (Object.keys(changes).length === 0) {
+            onBack();
+            return;
+          }
+          onSave(changes);
         }}
       >
         <div className="meta-form member-edit-grid">

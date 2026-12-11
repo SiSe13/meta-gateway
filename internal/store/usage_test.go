@@ -470,7 +470,7 @@ func TestBillingByRequestIDs(t *testing.T) {
 	// One request billed twice (two attempts), one legacy row with no snapshot,
 	// and one whose stored snapshot is not readable JSON.
 	records := []domain.UsageRecord{
-		{RequestID: "r-bill", ChannelID: 1, Model: "m", Status: 200, TotalTokens: 10, Cost: 0.5, BillingStatus: "settled", BillingEvidence: `{"owner":"model:m","revision":2}`},
+		{RequestID: "r-bill", ChannelID: 1, Model: "m", Status: 200, PromptTokens: 8, CompletionTokens: 2, TotalTokens: 10, CacheReadTokens: 3, CacheCreationTokens: 1, Cost: 0.5, BillingStatus: "settled", BillingEvidence: `{"owner":"model:m","revision":2}`},
 		{RequestID: "r-bill", ChannelID: 1, Model: "m", Status: 200, TotalTokens: 10, Cost: 0.25, BillingStatus: "estimated", BillingEvidence: `{"owner":"model:m","revision":3}`},
 		{RequestID: "r-legacy", ChannelID: 1, Model: "m", Status: 200, TotalTokens: 10},
 		{RequestID: "r-bad", ChannelID: 1, Model: "m", Status: 200, TotalTokens: 10, BillingStatus: "settled", BillingEvidence: "not json at all"},
@@ -491,6 +491,10 @@ func TestBillingByRequestIDs(t *testing.T) {
 	}
 	if string(bill[0].Evidence) != `{"owner":"model:m","revision":2}` {
 		t.Fatalf("stored evidence changed: %s", bill[0].Evidence)
+	}
+	if bill[0].Cost != 0.5 || bill[0].PromptTokens != 8 || bill[0].CompletionTokens != 2 ||
+		bill[0].TotalTokens != 10 || bill[0].CacheReadTokens != 3 || bill[0].CacheCreationTokens != 1 {
+		t.Fatalf("per-attempt billing usage = %+v", bill[0])
 	}
 	legacy := byRequest["r-legacy"]
 	if len(legacy) != 1 {

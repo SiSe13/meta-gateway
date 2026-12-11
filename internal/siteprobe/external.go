@@ -83,11 +83,14 @@ func FetchExternalCatalog(ctx context.Context, client *http.Client, catalogURL s
 	}
 	var catalog externalCatalog
 	if err := json.Unmarshal(body, &catalog); err != nil {
-		return nil, fmt.Errorf("external catalog: %w", err)
+		return nil, fmt.Errorf("external catalog returned an unexpected payload")
 	}
 	matcher := newHostMatcher(sites)
 	out := make([]store.SiteProbeExternal, 0, len(catalog.Rows))
 	for _, row := range catalog.Rows {
+		if !validExternalMetrics(row.SuccessRatio, row.RequestCount, row.SuccessCount, row.FailureCount) {
+			continue
+		}
 		site, found := matcher.match(row.SiteURL)
 		if !found {
 			continue

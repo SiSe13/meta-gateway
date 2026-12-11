@@ -56,6 +56,7 @@ export function SettingsPage({
   const usage = useQuery({
     queryKey: ["user", userID, "usage-summary"],
     queryFn: ({ signal }) => accountRequest<UsageSummary>("/me/usage/summary", { signal }),
+    enabled: account.branding?.show_usage !== false,
   });
   const redemptions = useQuery({
     queryKey: ["user", userID, "redemptions"],
@@ -117,16 +118,22 @@ export function SettingsPage({
           </div>
         </div>
         <div className="member-identity-stats">
-          <div className="member-identity-stat">
-            <span>{t("totalUsage")}</span>
-            <strong>{usage.data ? formatCost(usage.data.cost) : "—"}</strong>
-            <small>{t("totalSpend")}</small>
-          </div>
-          <div className="member-identity-stat">
-            <span>{t("apiRequests")}</span>
-            <strong>{usage.data ? usage.data.request_count.toLocaleString(locale) : "—"}</strong>
-            <small>{t("totalRequestCount")}</small>
-          </div>
+          {account.branding?.show_usage !== false ? (
+            <>
+              <div className="member-identity-stat">
+                <span>{t("totalUsage")}</span>
+                <strong>{usage.data ? formatCost(usage.data.cost) : "—"}</strong>
+                <small>{t("totalSpend")}</small>
+              </div>
+              <div className="member-identity-stat">
+                <span>{t("apiRequests")}</span>
+                <strong>
+                  {usage.data ? usage.data.request_count.toLocaleString(locale) : "—"}
+                </strong>
+                <small>{t("totalRequestCount")}</small>
+              </div>
+            </>
+          ) : null}
           <div className="member-identity-stat">
             <span>{t("maxConcurrent")}</span>
             <strong>{maxConcurrent}</strong>

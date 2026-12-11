@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/lan/balbo/internal/domain"
@@ -71,9 +70,12 @@ func ResolveNewAPIBase(rawURL string) (string, error) {
 	if trimmed == "" {
 		return "", fmt.Errorf("probe source url is empty")
 	}
-	parsed, err := url.Parse(trimmed)
-	if err != nil || parsed.Host == "" {
-		return "", fmt.Errorf("invalid probe source url")
+	if err := ValidateSourceURL(trimmed); err != nil {
+		return "", err
+	}
+	parsed, err := parseHTTPSourceURL(trimmed)
+	if err != nil {
+		return "", err
 	}
 	path := strings.TrimRight(parsed.Path, "/")
 	for _, suffix := range []string{"/api/pricing", "/api/status", "/pricing"} {
@@ -98,7 +100,7 @@ func FetchPublicPrices(ctx context.Context, client *http.Client, rawURL string) 
 	}
 	items, err := adapters.ParsePricingPayload(body)
 	if err != nil {
-		return nil, fmt.Errorf("parse pricing: %w", err)
+		return nil, fmt.Errorf("parse pricing: unexpected public price data")
 	}
 	snapshot := &PriceSnapshot{QuotaPerUnit: defaultQuotaPerUnit, Quotes: make(map[string]adapters.PriceQuote, len(items))}
 	// quota_per_unit lives on the site's public /api/status. A site that hides

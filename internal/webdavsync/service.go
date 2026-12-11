@@ -109,7 +109,7 @@ type Importer interface {
 	ImportWithOptions(ctx context.Context, data []byte, opts exchange.ImportOptions) (*exchange.ImportResult, error)
 }
 
-// Exporter builds the native Meta Gateway exchange backup for upload.
+// Exporter builds the native Balbo exchange backup for upload.
 type Exporter interface {
 	Export(ctx context.Context, request exchange.ExportRequest) (*exchange.Envelope, error)
 }
@@ -770,7 +770,7 @@ func (s *Service) testUploadTarget(ctx context.Context, result *SyncResult, conn
 	return result, nil
 }
 
-// upload builds the native Meta Gateway exchange backup and PUTs it to the
+// upload builds the native Balbo exchange backup and PUTs it to the
 // drive addressed by the upload direction's own connection. Failures are
 // reported in the UploadResult; the caller decides whether that fails the
 // whole sync.
@@ -797,7 +797,7 @@ func (s *Service) upload(ctx context.Context, conn Connection) *UploadResult {
 		case dlErr == nil:
 			if !isCanonicalDocument(body) {
 				result.Status = StatusSkipped
-				result.Message = "remote file is not a Meta Gateway exchange backup; upload skipped"
+				result.Message = "remote file is not a Balbo exchange backup; upload skipped"
 				return result
 			}
 		default:

@@ -285,6 +285,31 @@ func TestUsageSummaryAverageLatency(t *testing.T) {
 	insertLog("req-fast", 200, 100, now.Add(-30*time.Minute))
 	insertLog("req-slow", 500, 9000, now.Add(-21*time.Minute))
 	insertLog("req-slow", 200, 300, now.Add(-20*time.Minute))
+	// Only the final row represents the request in aggregate views. A
+	// superseded 2xx hop must not add a second latency sample.
+	seedUsage(t, db, "req-repeated-success", "gpt-a", 10, 200, 0.01, now.Add(-10*time.Minute))
+	firstSuccess, err := db.ProxyLog.Insert(&domain.ProxyLog{
+		RequestID: "req-repeated-success", ChannelID: 1, Model: "gpt-a",
+		Status: 200, LatencyMs: 100000, Attempt: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	backdate(t, db, "proxy_logs", firstSuccess, now.Add(-10*time.Minute))
+	finalSuccess, err := db.ProxyLog.Insert(&domain.ProxyLog{
+		RequestID: "req-repeated-success", ChannelID: 2, Model: "gpt-a",
+		Status: 200, LatencyMs: 600, Attempt: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	backdate(t, db, "proxy_logs", finalSuccess, now.Add(-10*time.Minute))
+	if err := db.ProxyLog.MarkSuperseded("req-repeated-success", finalSuccess); err != nil {
+		t.Fatal(err)
+	}
+	if firstSuccess == finalSuccess {
+		t.Fatal("expected distinct attempt rows")
+	}
 	// A failure and an out-of-window success must not contribute.
 	insertLog("req-dead", 502, 60000, now.Add(-10*time.Minute))
 	insertLog("req-old", 200, 5000, now.Add(-3*time.Hour))
@@ -312,8 +337,8 @@ func TestUsageSummaryAverageLatency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if summary.AvgLatencyMs != 1466 {
-		t.Fatalf("avg latency = %d, want 1466 ((100+300+4000)/3)", summary.AvgLatencyMs)
+	if summary.AvgLatencyMs != 1250 {
+		t.Fatalf("avg latency = %d, want 1250 ((100+300+600+4000)/4)", summary.AvgLatencyMs)
 	}
 	keyID := int64(99)
 	scoped, err := db.Usage.SummaryRange(store.UsageScope{DownstreamKeyID: &keyID}, &since, &until)

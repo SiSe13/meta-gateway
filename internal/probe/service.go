@@ -42,8 +42,9 @@ const (
 	// prompt blank. Two characters are enough to prove the upstream answers.
 	DefaultPrompt = "hi"
 
-	// ErrorDetailLimit caps how much of an upstream error body we keep.
-	ErrorDetailLimit = 256
+	// errorBodyDrainLimit bounds how much of a failed response is drained for
+	// connection reuse. The body itself is never persisted in probe history.
+	errorBodyDrainLimit = 64 << 10
 )
 
 // Pair is one probe target: a model name as clients see it, pinned to a channel.
@@ -371,12 +372,10 @@ func (s *Service) probeOne(ctx context.Context, taskID int64, pair Pair, maxToke
 	}
 	result.StatusCode = res.StatusCode
 
-	// Always drain and close: the upstream connection is pooled.
-	detail := ""
+	// Drain a bounded amount and close so small failures can reuse the connection.
 	if res.Body != nil {
-		snippet, readErr := io.ReadAll(io.LimitReader(res.Body, ErrorDetailLimit))
+		_, readErr := io.Copy(io.Discard, io.LimitReader(res.Body, errorBodyDrainLimit))
 		_ = res.Body.Close()
-		detail = string(snippet)
 		if readErr != nil && res.Err == nil {
 			res.Err = readErr
 		}
@@ -384,14 +383,18 @@ func (s *Service) probeOne(ctx context.Context, taskID int64, pair Pair, maxToke
 
 	switch {
 	case res.Err != nil:
-		result.Error = res.Err.Error()
+		result.Error = probeFailureMessage(res.StatusCode)
 	case res.StatusCode >= 200 && res.StatusCode < 300:
 		result.OK = true
 	default:
-		result.Error = fmt.Sprintf("upstream status %d", res.StatusCode)
-		if detail != "" {
-			result.Error += ": " + detail
-		}
+		result.Error = probeFailureMessage(res.StatusCode)
 	}
 	return result
+}
+
+func probeFailureMessage(statusCode int) string {
+	if statusCode >= 100 && statusCode <= 599 {
+		return fmt.Sprintf("upstream returned HTTP %d", statusCode)
+	}
+	return "upstream request failed"
 }

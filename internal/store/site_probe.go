@@ -104,9 +104,17 @@ func (db *DB) CreateSiteProbeRun(siteID int64, sourceKind string, startedAt time
 // FinishSiteProbeRun closes a round. A failed round stores no samples, which is
 // what makes collection failures fail-open: no data means no verdict.
 func (db *DB) FinishSiteProbeRun(id int64, status string, monitorCount int, errMsg string) error {
-	if _, err := db.Exec(`UPDATE site_probe_runs SET status=?, monitor_count=?, error=?, finished_at=datetime('now') WHERE id=?`,
-		status, monitorCount, errMsg, id); err != nil {
+	result, err := db.Exec(`UPDATE site_probe_runs SET status=?, monitor_count=?, error=?, finished_at=datetime('now') WHERE id=?`,
+		status, monitorCount, errMsg, id)
+	if err != nil {
 		return fmt.Errorf("site probe: finish run: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("site probe: finish run rows: %w", err)
+	}
+	if affected == 0 {
+		return sql.ErrNoRows
 	}
 	return nil
 }
@@ -364,7 +372,26 @@ func (db *DB) ListUnusedSites() ([]domain.Site, error) {
 // between the listing and the delete would otherwise be silently cascaded away
 // (the site_id foreign keys are ON DELETE CASCADE).
 func (db *DB) DeleteUnusedSite(siteID int64) (bool, error) {
-	res, err := db.Exec(`DELETE FROM sites WHERE id = ?
+	tx, err := db.Begin()
+	if err != nil {
+		return false, fmt.Errorf("site probe: delete unused begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var existing int64
+	err = tx.QueryRow(`SELECT id FROM sites WHERE id = ?
+		AND NOT EXISTS (SELECT 1 FROM channels WHERE site_id = ?)
+		AND NOT EXISTS (SELECT 1 FROM credentials WHERE site_id = ?)`, siteID, siteID, siteID).Scan(&existing)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("site probe: check unused site: %w", err)
+	}
+	if err := deleteSiteOwnedRecords(tx, siteID); err != nil {
+		return false, fmt.Errorf("site probe: delete unused records: %w", err)
+	}
+	res, err := tx.Exec(`DELETE FROM sites WHERE id = ?
 		AND NOT EXISTS (SELECT 1 FROM channels WHERE site_id = ?)
 		AND NOT EXISTS (SELECT 1 FROM credentials WHERE site_id = ?)`, siteID, siteID, siteID)
 	if err != nil {
@@ -372,12 +399,19 @@ func (db *DB) DeleteUnusedSite(siteID int64) (bool, error) {
 	}
 	affected, err := res.RowsAffected()
 	if err != nil {
+		return false, fmt.Errorf("site probe: delete unused rows: %w", err)
+	}
+	if affected == 0 {
 		return false, nil
 	}
-	if affected > 0 {
-		db.Site.invalidate(siteID)
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("site probe: delete unused commit: %w", err)
 	}
-	return affected > 0, nil
+	db.Site.invalidate(siteID)
+	if db.Site.onDelete != nil {
+		db.Site.onDelete()
+	}
+	return true, nil
 }
 
 // SiteProbeExternal is one third-party reading: an availability aggregate a
@@ -628,9 +662,17 @@ func (db *DB) ListSiteProbeExternal() ([]SiteProbeExternal, error) {
 // Only the one row is evicted from the site cache: clearing the whole cache on
 // every round would thrash the relay hot path.
 func (db *DB) MarkSiteProbeOutcome(siteID int64, at time.Time, errMsg string) error {
-	if _, err := db.Exec(`UPDATE sites SET probe_last_run_at = ?, probe_last_error = ? WHERE id = ?`,
-		formatProbeTime(at), errMsg, siteID); err != nil {
+	result, err := db.Exec(`UPDATE sites SET probe_last_run_at = ?, probe_last_error = ? WHERE id = ?`,
+		formatProbeTime(at), errMsg, siteID)
+	if err != nil {
 		return fmt.Errorf("site probe: mark outcome: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("site probe: mark outcome rows: %w", err)
+	}
+	if affected == 0 {
+		return sql.ErrNoRows
 	}
 	db.Site.invalidate(siteID)
 	return nil
@@ -652,9 +694,17 @@ func (db *DB) UpdateSiteProbeSourceWithAuto(siteID int64, kind, url, config stri
 	if strings.TrimSpace(url) != "" {
 		auto = false
 	}
-	if _, err := db.Exec(`UPDATE sites SET probe_source_kind=?, probe_source_url=?, probe_auto=?, probe_source_config=?, probe_source_enabled=?, updated_at=datetime('now') WHERE id=?`,
-		strings.TrimSpace(kind), strings.TrimSpace(url), boolInt(auto), config, boolInt(enabled), siteID); err != nil {
+	result, err := db.Exec(`UPDATE sites SET probe_source_kind=?, probe_source_url=?, probe_auto=?, probe_source_config=?, probe_source_enabled=?, updated_at=datetime('now') WHERE id=?`,
+		strings.TrimSpace(kind), strings.TrimSpace(url), boolInt(auto), config, boolInt(enabled), siteID)
+	if err != nil {
 		return fmt.Errorf("site probe: update source: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("site probe: update source rows: %w", err)
+	}
+	if affected == 0 {
+		return sql.ErrNoRows
 	}
 	db.Site.invalidate(siteID)
 	return nil

@@ -26,7 +26,7 @@ function renderSection(hooks: PluginHookStatus[]) {
 
 describe("HookSection", () => {
   beforeEach(() => {
-    localStorage.setItem("meta-gateway.locale", "en");
+    localStorage.setItem("balbo.locale", "en");
   });
 
   afterEach(() => {

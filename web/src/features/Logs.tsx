@@ -1,4 +1,4 @@
-import { Timer, Download, RotateCcw } from "lucide-react";
+import { Timer, Download, Info, RotateCcw } from "lucide-react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Input as HeroInput, Switch as HeroSwitch } from "@heroui/react";
 import { Fragment, useMemo, useEffect, useState, type ReactNode } from "react";
@@ -17,6 +17,8 @@ import {
   Button,
   DataTable,
   ErrorState,
+  InfoTip,
+  Loading,
   Page,
   Panel,
   StatusBadge,
@@ -32,6 +34,8 @@ import {
   type LogsSource,
 } from "./logs/LogsSource";
 import { memberLogsSource } from "../member/MemberLogsSource";
+import { accountRequest } from "../team/transport";
+import type { Account } from "../team/types";
 import { formatCost, formatSeconds, formatUnitPrice } from "../lib/format";
 import { positiveId } from "../lib/positiveId";
 import { downloadText, timestampedName, toCSV } from "../lib/csv";
@@ -60,7 +64,7 @@ const HISTOGRAM_SLOW_FROM = 6;
  * is the window the operator can page through; 100 used to be the whole window,
  * which is not enough when one incident spans a few hundred requests.
  */
-const LOG_LIMITS = [100, 200, 500, 1000] as const;
+const LOG_LIMITS = [100, 200, 500] as const;
 
 /**
  * Rows pulled for the distribution. An explicit window asks for a large sample
@@ -221,6 +225,20 @@ function clientLabel(log: ProxyLog): string {
   const family = log.client_family ?? "";
   if (family && family !== "unknown") return family;
   return log.client_ua || family || "";
+}
+
+function isCompactionRequest(path: string | undefined): boolean {
+  const normalized = (path ?? "").split(/[?#]/, 1)[0]!.replace(/\/+$/, "").toLowerCase();
+  return normalized === "responses/compact" || normalized.endsWith("/responses/compact");
+}
+
+function formatLatency(ms: number): string {
+  const seconds = Math.max(0, ms) / 1000;
+  if (seconds < 60) return `${seconds.toFixed(1)}s`;
+  const minutes = Math.floor(seconds / 60);
+  const remainder = Math.floor(seconds % 60);
+  if (minutes < 60) return `${minutes}m ${remainder}s`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
 /**
@@ -603,6 +621,200 @@ function BillingDetails({ billing }: { billing: BillingExplanation[] }) {
   );
 }
 
+function DetailLine({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+    </>
+  );
+}
+
+function TokenBreakdown({ log }: { log: ProxyLog }) {
+  const { t } = useI18n();
+  const items = [
+    [t("logsPage.billing.token.input"), log.prompt_tokens],
+    [t("logsPage.billing.token.output"), log.completion_tokens],
+    [t("logsPage.billing.token.cacheRead"), log.cache_read_tokens],
+    [t("logsPage.billing.token.cacheWrite"), log.cache_creation_tokens],
+    [t("logsPage.billing.token.total"), log.total_tokens],
+  ] as const;
+  return (
+    <InfoTip
+      label={t("logsPage.billing.tokenDetails")}
+      triggerLabel={t("logsPage.billing.tokenDetails")}
+      className="log-breakdown-trigger"
+      bubbleClassName="log-breakdown-tip"
+      interactive
+      content={
+        <div className="log-breakdown-panel">
+          <strong>{t("logsPage.billing.tokenDetails")}</strong>
+          <dl>
+            {items.map(([label, value]) => (
+              <DetailLine
+                key={label}
+                label={label}
+                value={value == null ? "—" : value.toLocaleString("en-US")}
+              />
+            ))}
+          </dl>
+        </div>
+      }
+    >
+      <Info size={13} aria-hidden="true" />
+    </InfoTip>
+  );
+}
+
+function amountForTokens(tokens: number | undefined, rate: number | undefined) {
+  if (
+    typeof tokens !== "number" ||
+    !Number.isFinite(tokens) ||
+    typeof rate !== "number" ||
+    !Number.isFinite(rate)
+  ) {
+    return null;
+  }
+  return (tokens * rate) / 1000;
+}
+
+function BillingBreakdownEntry({
+  explanation,
+  index,
+}: {
+  explanation: BillingExplanation;
+  index: number;
+}) {
+  const { t } = useI18n();
+  const evidence = billingEvidence(explanation.evidence);
+  const rates = evidence?.rates;
+  const inputAmount = amountForTokens(evidence?.ordinary_input_tokens, rates?.input_per_1k);
+  const outputAmount = amountForTokens(explanation.completion_tokens, rates?.output_per_1k);
+  const cacheReadAmount = amountForTokens(
+    explanation.cache_read_tokens ?? evidence?.cache_read_tokens,
+    rates?.cache_per_1k,
+  );
+  const cacheWriteAmount = amountForTokens(
+    explanation.cache_creation_tokens ?? evidence?.cache_write_tokens,
+    rates?.cache_write_per_1k,
+  );
+  const perRequestAmount =
+    typeof rates?.per_request === "number" && Number.isFinite(rates.per_request)
+      ? rates.per_request
+      : null;
+  const multiplier =
+    typeof rates?.multiplier === "number" && Number.isFinite(rates.multiplier)
+      ? rates.multiplier
+      : null;
+  const ratio =
+    typeof evidence?.ratio === "number" && Number.isFinite(evidence.ratio) ? evidence.ratio : null;
+  const components = [inputAmount, outputAmount, cacheReadAmount, cacheWriteAmount];
+  const rawAmount =
+    components.every((value) => value != null) && perRequestAmount != null
+      ? components.reduce<number>((sum, value) => sum + (value ?? 0), perRequestAmount)
+      : null;
+  const statusKey = BILLING_STATUS_KEYS[explanation.status];
+  const items: Array<{ label: string; value: ReactNode }> = [
+    {
+      label: t("logsPage.billing.status"),
+      value: statusKey ? t(statusKey) : explanation.status,
+    },
+  ];
+  if (inputAmount != null)
+    items.push({ label: t("logsPage.billing.amount.input"), value: formatCost(inputAmount) });
+  if (outputAmount != null)
+    items.push({ label: t("logsPage.billing.amount.output"), value: formatCost(outputAmount) });
+  if (cacheReadAmount != null)
+    items.push({
+      label: t("logsPage.billing.amount.cacheRead"),
+      value: formatCost(cacheReadAmount),
+    });
+  if (cacheWriteAmount != null)
+    items.push({
+      label: t("logsPage.billing.amount.cacheWrite"),
+      value: formatCost(cacheWriteAmount),
+    });
+  if (rates) {
+    pushRate(items, t("logsPage.billing.rate.input"), rates.input_per_1k, 1000);
+    pushRate(items, t("logsPage.billing.rate.output"), rates.output_per_1k, 1000);
+    pushRate(items, t("logsPage.billing.rate.cacheRead"), rates.cache_per_1k, 1000);
+    pushRate(items, t("logsPage.billing.rate.cacheWrite"), rates.cache_write_per_1k, 1000);
+    pushRate(items, t("logsPage.billing.rate.perRequest"), rates.per_request, 1);
+  }
+  if (evidence?.source) {
+    items.push({ label: t("logsPage.billing.source"), value: evidence.source });
+  }
+  if (evidence?.rates?.timezone) {
+    items.push({ label: t("logsPage.billing.timezone"), value: evidence.rates.timezone });
+  }
+  if (multiplier != null) {
+    items.push({ label: t("logsPage.billing.timeMultiplier"), value: String(multiplier) });
+  }
+  if (ratio != null) {
+    items.push({ label: t("logsPage.billing.ratio"), value: String(ratio) });
+  }
+  if (rawAmount != null) {
+    items.push({ label: t("logsPage.billing.rawAmount"), value: formatCost(rawAmount) });
+  }
+  if (rawAmount != null && multiplier != null && ratio != null) {
+    items.push({
+      label: t("logsPage.billing.calculatedAmount"),
+      value: formatCost(rawAmount * multiplier * ratio),
+    });
+  }
+  items.push({
+    label: t("logsPage.billing.userCharge"),
+    value: formatCost(explanation.cost ?? 0),
+  });
+  return (
+    <section className="log-breakdown-entry">
+      {explanation && index > 0 ? (
+        <strong>{t("logsPage.billing.attempt", { n: index + 1 })}</strong>
+      ) : null}
+      <dl>
+        {items.map((item) => (
+          <DetailLine key={item.label} label={item.label} value={item.value} />
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function CostBreakdown({ log, caps }: { log: ProxyLog; caps: LogsCapabilities }) {
+  const { t } = useI18n();
+  if (log.cost == null) return null;
+  const billing = caps.upstream ? (log.billing ?? []) : [];
+  return (
+    <InfoTip
+      label={t("logsPage.billing.costDetails")}
+      triggerLabel={t("logsPage.billing.costDetails")}
+      className="log-breakdown-trigger"
+      bubbleClassName="log-breakdown-tip"
+      interactive
+      content={
+        <div className="log-breakdown-panel">
+          <strong>{t("logsPage.billing.costDetails")}</strong>
+          {billing.length ? (
+            billing.map((entry, index) => (
+              <BillingBreakdownEntry
+                key={`${entry.status}-${index}`}
+                explanation={entry}
+                index={index}
+              />
+            ))
+          ) : (
+            <dl>
+              <DetailLine label={t("logsPage.billing.userCharge")} value={formatCost(log.cost)} />
+            </dl>
+          )}
+        </div>
+      }
+    >
+      <Info size={13} aria-hidden="true" />
+    </InfoTip>
+  );
+}
+
 /**
  * The rest of the row's forensics, in the order they get asked about: what the
  * upstream called this (ids), what was sent (effort, session), and what it cost
@@ -692,6 +904,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
   const channelId = caps.upstream ? positiveId(params.get("channel_id")) : undefined;
   const modelParam = params.get("model")?.trim() || "";
   const failedOnly = params.get("status") === "failed";
+  const slowOnly = params.get("slow_only") === "true";
   const upstreamIdParam = caps.upstream ? params.get("upstream_request_id")?.trim() || "" : "";
   const keyIdParam = positiveId(params.get("downstream_key_id"));
   const [modelDraft, setModelDraft] = useState(modelParam);
@@ -704,11 +917,11 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
   // in the URL, so a shared link opens the same window.
   const limitParam = Number(params.get("limit"));
   const limit = (LOG_LIMITS as readonly number[]).includes(limitParam) ? limitParam : LOG_LIMITS[0];
-  const [slowOnly, setSlowOnly] = useState(false);
   const [expandedRequest, setExpandedRequest] = useState<string | null>(null);
   useEffect(() => setModelDraft(modelParam), [modelParam]);
   useEffect(() => setUpstreamIdDraft(upstreamIdParam), [upstreamIdParam]);
   useEffect(() => setQueryDraft(queryParam), [queryParam]);
+  const range = useUrlTimeRange(params, setParams);
   const hasFilters = Boolean(
     channelId ||
     keyIdParam ||
@@ -719,9 +932,9 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
     upstreamIdDraft ||
     queryDraft ||
     failedOnly ||
-    slowOnly,
+    slowOnly ||
+    range.preset !== "24h",
   );
-  const range = useUrlTimeRange(params, setParams);
   const sample = histogramSample(Boolean(range.since || range.until));
 
   const filters = useMemo(
@@ -730,6 +943,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
       downstream_key_id: keyIdParam,
       model: modelParam || undefined,
       status: failedOnly ? ("failed" as const) : undefined,
+      slow_only: slowOnly || undefined,
       upstream_request_id: upstreamIdParam || undefined,
       q: queryParam || undefined,
       since: range.since,
@@ -740,6 +954,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
       channelId,
       keyIdParam,
       failedOnly,
+      slowOnly,
       modelParam,
       upstreamIdParam,
       queryParam,
@@ -820,8 +1035,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
   ];
 
   const rows = logs.data ?? [];
-  const visibleRows = slowOnly ? rows.filter((log) => log.latency_ms >= 5000) : rows;
-  const pagination = useClientPagination(visibleRows, 20);
+  const pagination = useClientPagination(rows, 20);
   const pageRows = pagination.pageItems;
 
   // Friendly, translatable label for a raw backend error category.
@@ -846,12 +1060,13 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
     setModelDraft("");
     setUpstreamIdDraft("");
     setQueryDraft("");
-    setSlowOnly(false);
+    range.setPreset("24h");
     setFilter({
       channel_id: null,
       downstream_key_id: null,
       model: null,
       status: null,
+      slow_only: null,
       upstream_request_id: null,
       q: null,
     });
@@ -877,34 +1092,43 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
       t("common.time"),
       t("common.model"),
       ...(caps.upstream ? [t("common.route"), t("common.channel")] : []),
+      t("logsPage.requestIp"),
       t("common.status"),
+      t("logsPage.requestType"),
       t("logsPage.reasoningEffort"),
       t("common.tokens"),
       t("common.cacheTokens"),
       t("logsPage.duration"),
       t("common.firstByte"),
+      t("logsPage.outputTps"),
       t("common.cost"),
       t("common.clientFamily"),
-      t("logsPage.requestIp"),
       ...(caps.upstream ? [t("logsPage.upstreamRequestId")] : []),
       "request_id",
       ...(caps.upstream ? [t("logsPage.errorDetail")] : []),
     ];
-    const body = visibleRows.map((log) => [
+    const body = rows.map((log) => [
       log.created_at,
       log.model,
       ...(caps.upstream
         ? [log.route_pattern || "", channelName.get(log.channel_id) || t("common.unnamedChannel")]
         : []),
+      log.client_ip ?? "",
       log.status,
+      [
+        log.stream ? t("logsPage.requestType.stream") : "",
+        isCompactionRequest(log.path) ? t("logsPage.requestType.compaction") : "",
+      ]
+        .filter(Boolean)
+        .join(", "),
       log.reasoning_effort ?? "",
       log.total_tokens ?? 0,
       `${log.cache_read_tokens ?? 0}/${log.cache_creation_tokens ?? 0}`,
       t("logsPage.seconds", { n: formatSeconds(log.latency_ms) }),
       log.first_byte_ms ? t("logsPage.seconds", { n: formatSeconds(log.first_byte_ms) }) : "",
+      log.tokens_per_second ?? "",
       log.cost ?? "",
       clientLabel(log),
-      log.client_ip ?? "",
       ...(caps.upstream ? [log.upstream_request_id ?? ""] : []),
       log.request_id,
       ...(caps.upstream
@@ -925,7 +1149,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
           ]
         : []),
     ]);
-    downloadText(timestampedName("meta-gateway-logs", "csv"), toCSV([header, ...body]));
+    downloadText(timestampedName("balbo-logs", "csv"), toCSV([header, ...body]));
   };
 
   return (
@@ -1082,9 +1306,9 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
               <HeroInput
                 className="log-search-input"
                 type="text"
-                aria-label={t("logsPage.search")}
+                aria-label={t(caps.upstream ? "logsPage.search" : "logsPage.memberSearch")}
                 value={queryDraft}
-                placeholder={t("logsPage.search")}
+                placeholder={t(caps.upstream ? "logsPage.search" : "logsPage.memberSearch")}
                 onChange={(event) => setQueryDraft(event.target.value)}
               />
               <HeroInput
@@ -1140,7 +1364,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                     className="log-filter-toggle is-slow-filter"
                     isSelected={slowOnly}
                     aria-label={t("logsPage.slowOnly")}
-                    onChange={setSlowOnly}
+                    onChange={(selected) => setFilter({ slow_only: selected ? "true" : null })}
                   >
                     <HeroSwitch.Content>{t("logsPage.slowOnly")}</HeroSwitch.Content>
                   </HeroSwitch>
@@ -1150,11 +1374,16 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                 className="log-export-action"
                 variant="secondary"
                 icon={<Download size={15} />}
-                disabled={visibleRows.length === 0}
+                disabled={rows.length === 0 || logs.isPlaceholderData}
                 onClick={exportCSV}
               >
                 {t("logsPage.export")}
               </Button>
+              {logs.isPlaceholderData ? (
+                <span className="panel-muted" role="status">
+                  {t("common.working")}
+                </span>
+              ) : null}
             </div>
           </form>
 
@@ -1200,6 +1429,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
               }
             >
               <DataTable
+                className="logs-table"
                 headers={[
                   t("common.time"),
                   t("common.model"),
@@ -1208,23 +1438,26 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                   // channel served it, and what it cost. A member sees their
                   // own requests — the same table without the site's internals.
                   ...(caps.upstream ? [t("common.route"), t("common.channel")] : []),
+                  t("logsPage.requestIp"),
                   t("common.status"),
+                  t("logsPage.requestType"),
                   t("common.tokens"),
-                  t("logsPage.duration"),
-                  t("common.firstByte"),
+                  t("logsPage.latency"),
                   ...(caps.pricing ? [t("common.cost")] : []),
                   t("common.clientFamily"),
-                  t("logsPage.requestIp"),
                 ]}
               >
                 {pageRows.map((log) => {
+                  const expansionKey = log.request_id
+                    ? `request:${log.request_id}`
+                    : `log:${log.id}`;
                   return (
                     <Fragment key={log.id}>
                       <tr
-                        className={`${log.status >= 400 ? "row-failed" : ""} log-row-clickable${expandedRequest === log.request_id ? " is-expanded" : ""}`}
+                        className={`${log.status >= 400 ? "row-failed" : ""} log-row-clickable${expandedRequest === expansionKey ? " is-expanded" : ""}`}
                         onClick={() =>
                           setExpandedRequest((current) =>
-                            current === log.request_id ? null : log.request_id,
+                            current === expansionKey ? null : expansionKey,
                           )
                         }
                         title={t("logsPage.decisionHint")}
@@ -1310,6 +1543,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                             ) : null}
                           </td>
                         ) : null}
+                        <td>{log.client_ip ? <code>{log.client_ip}</code> : "—"}</td>
                         <td className="log-status-cell">
                           <span className="log-status-line">
                             <span
@@ -1327,48 +1561,100 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                           </span>
                         </td>
                         <td>
-                          {log.total_tokens ||
-                          log.prompt_tokens ||
-                          log.completion_tokens ||
-                          log.cache_read_tokens ? (
-                            <span className="log-token-summary">
-                              {log.prompt_tokens != null || log.completion_tokens != null ? (
-                                <strong title={t("logsPage.detail.tokenSplit")}>
-                                  {(log.prompt_tokens ?? 0).toLocaleString("en-US")} /{" "}
-                                  <span>
-                                    {(log.completion_tokens ?? 0).toLocaleString("en-US")}
-                                  </span>
-                                </strong>
-                              ) : (
-                                <strong>{(log.total_tokens ?? 0).toLocaleString("en-US")}</strong>
-                              )}
-                              <small>
-                                {t("logsPage.cacheReadShort", {
-                                  n: (log.cache_read_tokens ?? 0).toLocaleString("en-US"),
-                                })}
-                              </small>
+                          {log.stream || isCompactionRequest(log.path) ? (
+                            <span className="log-kind-badges">
+                              {log.stream ? (
+                                <span className="log-kind-badge is-stream">
+                                  {t("logsPage.requestType.stream")}
+                                </span>
+                              ) : null}
+                              {isCompactionRequest(log.path) ? (
+                                <span className="log-kind-badge is-compaction">
+                                  {t("logsPage.requestType.compaction")}
+                                </span>
+                              ) : null}
+                            </span>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td>
+                          {[
+                            log.total_tokens,
+                            log.prompt_tokens,
+                            log.completion_tokens,
+                            log.cache_read_tokens,
+                          ].some((value) => value != null) ? (
+                            <span className="log-token-cell">
+                              <span className="log-token-summary">
+                                {log.prompt_tokens != null || log.completion_tokens != null ? (
+                                  <strong title={t("logsPage.detail.tokenSplit")}>
+                                    {(log.prompt_tokens ?? 0).toLocaleString("en-US")} /{" "}
+                                    <span>
+                                      {(log.completion_tokens ?? 0).toLocaleString("en-US")}
+                                    </span>
+                                  </strong>
+                                ) : (
+                                  <strong>{(log.total_tokens ?? 0).toLocaleString("en-US")}</strong>
+                                )}
+                                <small>
+                                  {t("logsPage.cacheReadShort", {
+                                    n: (log.cache_read_tokens ?? 0).toLocaleString("en-US"),
+                                  })}
+                                </small>
+                              </span>
+                              <span
+                                className="log-breakdown-hit-area"
+                                onClick={(event) => event.stopPropagation()}
+                              >
+                                <TokenBreakdown log={log} />
+                              </span>
                             </span>
                           ) : (
                             "—"
                           )}
                         </td>
                         <td className="log-latency-cell">
-                          <span
-                            className={`log-duration${log.latency_ms >= 9000 ? " is-slow" : log.latency_ms >= 5000 ? " is-warn" : ""}`}
-                            title={t("logsPage.durationHint")}
-                          >
-                            <span>{t("logsPage.duration")}</span>
-                            <strong>{(log.latency_ms / 1000).toFixed(1)}s</strong>
-                          </span>
-                        </td>
-                        <td className="log-ttfb-cell">
-                          {log.stream && log.first_byte_ms
-                            ? t("logsPage.seconds", { n: formatSeconds(log.first_byte_ms) })
-                            : "—"}
+                          <div className="log-latency-stack" title={t("logsPage.durationHint")}>
+                            <span className="log-latency-line is-first-byte">
+                              <span>{t("common.firstByte")}</span>
+                              <strong>
+                                {log.stream && log.first_byte_ms
+                                  ? t("logsPage.seconds", { n: formatSeconds(log.first_byte_ms) })
+                                  : "—"}
+                              </strong>
+                            </span>
+                            <span
+                              className={`log-latency-line log-duration${log.latency_ms >= 9000 ? " is-slow" : log.latency_ms >= 5000 ? " is-warn" : ""}`}
+                            >
+                              <span>{t("logsPage.durationTotal")}</span>
+                              <strong>{formatLatency(log.latency_ms)}</strong>
+                            </span>
+                            <span className="log-latency-line is-throughput">
+                              <span>{t("logsPage.outputTps")}</span>
+                              <strong>
+                                {log.tokens_per_second
+                                  ? `${log.tokens_per_second.toFixed(1)} tok/s`
+                                  : "—"}
+                              </strong>
+                            </span>
+                          </div>
                         </td>
                         {caps.pricing ? (
                           <td className="log-cost">
-                            {log.cost != null ? formatCost(log.cost) : "—"}
+                            {log.cost != null ? (
+                              <span className="log-cost-cell">
+                                <span>{formatCost(log.cost)}</span>
+                                <span
+                                  className="log-breakdown-hit-area"
+                                  onClick={(event) => event.stopPropagation()}
+                                >
+                                  <CostBreakdown log={log} caps={caps} />
+                                </span>
+                              </span>
+                            ) : (
+                              "—"
+                            )}
                           </td>
                         ) : null}
                         <td className="log-client-cell">
@@ -1376,9 +1662,8 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                             {clientLabel(log) || "—"}
                           </span>
                         </td>
-                        <td>{log.client_ip ? <code>{log.client_ip}</code> : "—"}</td>
                       </tr>
-                      {expandedRequest === log.request_id ? (
+                      {expandedRequest === expansionKey ? (
                         <tr className="log-decision-row">
                           <td colSpan={9 + (caps.upstream ? 2 : 0) + (caps.pricing ? 1 : 0)}>
                             <div className="log-expand">
@@ -1438,6 +1723,12 @@ export function Logs() {
   const { t } = useI18n();
   const member = role === "member";
   const service = useMemo(() => api(client!), [client]);
+  const memberAccount = useQuery({
+    queryKey: ["me", "account"],
+    queryFn: ({ signal }) => accountRequest<Account>("/me", { signal }),
+    enabled: member,
+    staleTime: 60_000,
+  });
   // 成员只通过账户接口读取自己的请求记录。
   const source = useMemo<LogsSource>(
     () =>
@@ -1465,6 +1756,21 @@ export function Logs() {
 
   if (!member && rawTab === "audit") {
     return <Navigate to="/system-logs" replace />;
+  }
+  if (member && memberAccount.isPending) return <Loading />;
+  if (member && memberAccount.isError)
+    return <ErrorState error={memberAccount.error} retry={() => void memberAccount.refetch()} />;
+  if (member && memberAccount.data?.branding?.show_usage === false) {
+    return (
+      <Page
+        title={t("logsPage.title")}
+        description={t("logsPage.memberDescription")}
+        hideHeading
+        className="logs-page"
+      >
+        <p className="panel-hint">{t("dashboard.usageDisabled")}</p>
+      </Page>
+    );
   }
 
   const sectionLink = (value: string) => {

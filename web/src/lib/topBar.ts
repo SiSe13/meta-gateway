@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 
-const STORAGE_KEY = "meta-gateway.topbar-items";
+const STORAGE_KEY = "balbo.topbar-items";
 // Same-tab listeners need an event of their own: the `storage` event only fires
 // in other tabs, so a toggle would not redraw the top bar until a reload.
-const CHANGE_EVENT = "meta-gateway:topbar-changed";
+const CHANGE_EVENT = "balbo:topbar-changed";
 
 /**
  * What the console's chrome shows.

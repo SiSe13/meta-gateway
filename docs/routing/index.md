@@ -50,12 +50,12 @@
 
 | 机制 | 触发条件 | 持续时间 | 作用范围 |
 | --- | --- | --- | --- |
-| **请求级重试** | 单次尝试失败 | 立即 | 该请求，按 `retry_times` 换渠道 |
+| **请求级重试** | 单次尝试失败 | 立即 | 该请求；同渠道模型成员先回退，实际换渠道次数按 `retry_times` 限制 |
 | **冷却（cooldown）** | 连续失败达到阈值 | `COOLDOWN_SECONDS`，渐进式递增 | 该路由成员 |
 | **熔断（breaker）** | 连续硬失败达到下限 | 熔断窗口 | 该渠道（可按上游密钥维度粘性） |
 | **自动禁用** | 连续失败达到 `CHANNEL_AUTO_DISABLE_THRESHOLD` | 直到恢复探测通过 | 整个渠道 |
 
-- **跨渠道重试**由 `CROSS_CHANNEL_FAILOVER_ENABLED` 控制；`RETRY_TIMES`（默认 2）是轮次上限。
+- **跨渠道重试**由 `CROSS_CHANNEL_FAILOVER_ENABLED` 控制；`RETRY_TIMES`（默认 2）限制实际切换到新渠道的次数，同渠道模型成员回退不消耗额度。
   生成类端点（图像 / 音频 / 视频 / 音乐 / `responses`）另受非幂等闸门限制：默认只发一次，
   其中图像连 `Idempotency-Key` 都不认（见[流式 / 重试与幂等](/clients/streaming#重试与幂等)）。
 - **恢复探测**（`RECOVERY_PROBE_ENABLED` / `RECOVERY_PROBE_INTERVAL_SECONDS`）负责把冷却或禁用中的渠道静默试回来。

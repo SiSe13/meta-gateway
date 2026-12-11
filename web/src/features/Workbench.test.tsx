@@ -11,7 +11,7 @@ import Workbench from "./Workbench";
 const imageData =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8AAAwAB/AF+msuWAAAAAElFTkSuQmCC";
 const clients: QueryClient[] = [];
-const workbenchStoragePrefix = "meta-gateway.state.workbench.v2.";
+const workbenchStoragePrefix = "balbo.state.workbench.v2.";
 
 function storedWorkbenchValue(suffix: string): string | null {
   for (let index = 0; index < localStorage.length; index++) {
@@ -227,8 +227,8 @@ describe("image workbench", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "en");
+    localStorage.setItem("balbo.admin-token", "test-token");
   });
   afterEach(() => {
     cleanup();

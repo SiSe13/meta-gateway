@@ -144,6 +144,35 @@ func TestDownstreamKeyRouteGroupRoundTrip(t *testing.T) {
 	}
 }
 
+func TestDownstreamKeyPartialUpdateAndUsageReset(t *testing.T) {
+	srv, db, _ := revealTestServer(t)
+	status, created, _ := adminCall(t, srv.URL, http.MethodPost, "/admin/downstream-keys", map[string]any{
+		"name":            "metered",
+		"model_allowlist": "gpt-4.1",
+	})
+	if status != http.StatusCreated {
+		t.Fatalf("create status = %d", status)
+	}
+	keyID := int64(created["id"].(float64))
+	if _, err := db.Exec(`UPDATE downstream_keys SET quota_used_tokens=?, quota_used_cost=? WHERE id=?`, 91, 2.75, keyID); err != nil {
+		t.Fatal(err)
+	}
+
+	status, updated, _ := adminCall(t, srv.URL, http.MethodPut, fmt.Sprintf("/admin/downstream-keys/%d", keyID), map[string]any{
+		"name":       "renamed",
+		"reset_used": true,
+	})
+	if status != http.StatusOK {
+		t.Fatalf("partial update status = %d", status)
+	}
+	if updated["name"] != "renamed" || updated["model_allowlist"] != "gpt-4.1" {
+		t.Fatalf("partial update response lost omitted configuration: %+v", updated)
+	}
+	if updated["quota_used_tokens"] != float64(0) || updated["quota_used_cost"] != float64(0) {
+		t.Fatalf("reset response counters = %v / %v, want zero", updated["quota_used_tokens"], updated["quota_used_cost"])
+	}
+}
+
 func TestDownstreamKeyListIncludesUsageAndCurrentConcurrency(t *testing.T) {
 	srv, db, _ := revealTestServer(t)
 	status, created, _ := adminCall(t, srv.URL, http.MethodPost, "/admin/downstream-keys", map[string]any{

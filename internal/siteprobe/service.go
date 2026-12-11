@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"sort"
@@ -310,9 +311,9 @@ type Service struct {
 
 // ExternalSyncState is what the console shows about the third-party snapshot:
 // when this gateway last pulled it, how many readings it held, and what the last
-// attempt answered if it failed. A directory nobody can reach has to be visible
-// as that, instead of readings that quietly stop moving while every rule that
-// reads them blames the data.
+// attempt's safe failure summary was. A directory nobody can reach has to be
+// visible as that, instead of readings that quietly stop moving while every
+// rule that reads them blames the data.
 type ExternalSyncState struct {
 	CatalogURL  string    `json:"catalog_url,omitempty"`
 	AttemptedAt time.Time `json:"attempted_at,omitempty"`
@@ -336,7 +337,7 @@ func (s *Service) ExternalSyncState() ExternalSyncState {
 func (s *Service) recordExternalSync(catalogURL string, at time.Time, readings int, cause error) {
 	s.externalMu.Lock()
 	defer s.externalMu.Unlock()
-	s.externalState.CatalogURL = catalogURL
+	s.externalState.CatalogURL = catalogOrigin(catalogURL)
 	s.externalState.AttemptedAt = at
 	if cause != nil {
 		s.externalState.Error = cause.Error()
@@ -347,36 +348,33 @@ func (s *Service) recordExternalSync(catalogURL string, at time.Time, readings i
 	s.externalState.Readings = readings
 }
 
-// NewService builds the collector. The HTTP client is separate from the relay's
-// outbound client on purpose: probe pages are plain public GETs and must not be
-// able to affect upstream request policy.
-//
-// proxyHook is how the collector picks up the console-configured global proxy.
-// It must NOT fall back to the environment: the container inherits the host's
-// HTTP_PROXY verbatim, and a host value like 127.0.0.1:7897 points at the
-// container itself, not at the host — every collection round would then die on
-// `proxyconnect tcp: connection refused` (the exact bug this hook exists for;
-// the same reasoning already forced the OAuth client off the environment).
-// Passing nil keeps direct connections.
-func NewService(db *store.DB, logger *slog.Logger, proxyHook func(*http.Request) (*url.URL, error)) *Service {
+// NewService builds the collector around the caller's SSRF-validated HTTP client.
+func NewService(db *store.DB, logger *slog.Logger, client *http.Client) *Service {
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	transport := &http.Transport{
-		Proxy: func(req *http.Request) (*url.URL, error) {
-			if proxyHook == nil {
-				return nil, nil
-			}
-			return proxyHook(req)
-		},
+	if client == nil {
+		panic("siteprobe: outbound HTTP client is required")
 	}
+	clientCopy := *client
+	clientCopy.Timeout = collectTimeout
 	return &Service{
 		db:                   db,
-		client:               &http.Client{Timeout: collectTimeout, Transport: transport},
+		client:               &clientCopy,
 		logger:               logger,
 		now:                  func() time.Time { return time.Now().UTC() },
 		externalFetchTimeout: externalFetchTimeout,
 	}
+}
+
+// catalogOrigin keeps the source host visible without exposing credentials or
+// path/query values that may carry bearer-style tokens.
+func catalogOrigin(catalogURL string) string {
+	parsed, err := url.Parse(strings.TrimSpace(catalogURL))
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return ""
+	}
+	return parsed.Scheme + "://" + parsed.Host
 }
 
 // HTTPClient exposes the collector's client (timeout + proxy hook) for the
@@ -1042,11 +1040,27 @@ func externalReadingIsUsable(row store.SiteProbeExternal) bool {
 	if !strings.EqualFold(strings.TrimSpace(row.AcquisitionState), "fresh") {
 		return false
 	}
+	if !validExternalMetrics(row.Ratio, row.RequestCount, row.SuccessCount, row.FailureCount) {
+		return false
+	}
 	// A measurement to report: either the directory says how much it rests on, or
 	// at least the ratio is not a flat zero. The pair it has never sampled
 	// (measured: ratio 0, no counts, an observedAt days old) stays out — that is
 	// the absence of a measurement, not a failed one.
 	return row.RequestCount > 0 || row.Ratio > 0
+}
+
+// validExternalMetrics 校验第三方指标范围，防止异常数据影响判定和趋势展示。
+func validExternalMetrics(ratio float64, requests, successes, failures int) bool {
+	if math.IsNaN(ratio) || math.IsInf(ratio, 0) || ratio < 0 || ratio > 1 ||
+		requests < 0 || successes < 0 || failures < 0 ||
+		successes > requests || failures > requests || successes > requests-failures {
+		return false
+	}
+	// 容忍比率取整及少量口径差异，但不接受明显低于成功计数的危险值。
+	const ratioCountTolerance = 0.05
+	return requests == 0 || successes == 0 ||
+		ratio >= float64(successes)/float64(requests)-ratioCountTolerance
 }
 
 // externalFor looks a reading up by site and published model name. The snapshot

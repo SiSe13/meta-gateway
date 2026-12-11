@@ -188,7 +188,7 @@ describe("channel-first shell", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
+    localStorage.setItem("balbo.locale", "en");
     vi.stubGlobal(
       "matchMedia",
       vi.fn().mockImplementation(() => ({
@@ -211,7 +211,7 @@ describe("channel-first shell", () => {
   });
 
   it("waits for a remembered team session before rendering the sign-in page", async () => {
-    sessionStorage.setItem("meta-gateway.team-console", "1");
+    sessionStorage.setItem("balbo.team-console", "1");
     let resolveMe!: (response: Response) => void;
     vi.stubGlobal(
       "fetch",
@@ -239,7 +239,7 @@ describe("channel-first shell", () => {
   });
 
   it("shows setup as a blurred global dialog over the console with personal mode selected", async () => {
-    localStorage.setItem("meta-gateway.admin-token", "test-session");
+    localStorage.setItem("balbo.admin-token", "test-session");
     vi.stubGlobal("fetch", stubAdminFetch());
 
     renderApp(["/setup"]);
@@ -281,7 +281,7 @@ describe("channel-first shell", () => {
           path.startsWith("/admin/") && path !== "/admin/session" && path !== "/admin/setup/status",
       ),
     ).toEqual([]);
-    expect(localStorage.getItem("meta-gateway.admin-token")).toBeNull();
+    expect(localStorage.getItem("balbo.admin-token")).toBeNull();
     expect(document.querySelector(".deck-telemetry, .console-health")).toBeNull();
   });
 
@@ -329,7 +329,7 @@ describe("channel-first shell", () => {
   });
 
   it("opens login-page support configuration from Settings", async () => {
-    localStorage.setItem("meta-gateway.admin-token", "test-session");
+    localStorage.setItem("balbo.admin-token", "test-session");
     vi.stubGlobal("fetch", stubAdminFetch());
     renderApp(["/settings?tab=login-support"]);
 
@@ -355,7 +355,7 @@ describe("channel-first shell", () => {
   });
 
   it("hides account navigation for deployment admins and redirects account bookmarks", async () => {
-    localStorage.setItem("meta-gateway.admin-token", "deployment-token");
+    localStorage.setItem("balbo.admin-token", "deployment-token");
     const fetcher = stubAdminFetch();
     vi.stubGlobal("fetch", fetcher);
     renderApp(["/account"]);
@@ -417,7 +417,7 @@ describe("channel-first shell", () => {
   });
 
   it("restores a limited administrator inside the existing router without requesting gateway-only APIs", async () => {
-    localStorage.setItem("meta-gateway.team-console", "1");
+    localStorage.setItem("balbo.team-console", "1");
     const requests: string[] = [];
     vi.stubGlobal(
       "fetch",
@@ -470,7 +470,7 @@ describe("channel-first shell", () => {
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "transition-token" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await flushAsyncWork();
-    expect(localStorage.getItem("meta-gateway.admin-token")).toBe("mg-sess.test");
+    expect(localStorage.getItem("balbo.admin-token")).toBe("mg-sess.test");
     expect(document.querySelector(".gateway-transition")).toBeNull();
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     expect(document.querySelector(".console-navigation")).toBeInTheDocument();
@@ -496,8 +496,8 @@ describe("channel-first shell", () => {
 
     expect(await screen.findByText("invalid token")).toBeInTheDocument();
     expect(document.querySelector(".gateway-transition")).not.toBeInTheDocument();
-    expect(sessionStorage.getItem("meta-gateway.admin-token")).toBeNull();
-    expect(localStorage.getItem("meta-gateway.admin-token")).toBeNull();
+    expect(sessionStorage.getItem("balbo.admin-token")).toBeNull();
+    expect(localStorage.getItem("balbo.admin-token")).toBeNull();
   });
 
   it("logs in only once without an entrance animation", async () => {
@@ -508,16 +508,16 @@ describe("channel-first shell", () => {
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "skip-token" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await flushAsyncWork();
-    expect(localStorage.getItem("meta-gateway.admin-token")).toBe("mg-sess.test");
+    expect(localStorage.getItem("balbo.admin-token")).toBe("mg-sess.test");
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     expect(fetch.mock.calls.filter(([input]) => String(input) === "/admin/session")).toHaveLength(
       1,
     );
-    expect(localStorage.getItem("meta-gateway.admin-token")).toBe("mg-sess.test");
+    expect(localStorage.getItem("balbo.admin-token")).toBe("mg-sess.test");
   });
 
   it("lands legacy routes on the channel workspace", async () => {
-    localStorage.setItem("meta-gateway.admin-token", "redirect-token");
+    localStorage.setItem("balbo.admin-token", "redirect-token");
     vi.stubGlobal("fetch", stubAdminFetch());
 
     renderApp(["/assets"]);
@@ -526,7 +526,7 @@ describe("channel-first shell", () => {
   });
 
   it("opens the model workbench from the product nav", async () => {
-    localStorage.setItem("meta-gateway.admin-token", "nav-token");
+    localStorage.setItem("balbo.admin-token", "nav-token");
     vi.stubGlobal("fetch", stubAdminFetch());
 
     renderApp(["/workbench"]);
@@ -542,7 +542,7 @@ describe("channel-first shell", () => {
     // Entries are switched in Settings → Appearance. Hiding is a display
     // choice: the route keeps mounting and the palette keeps listing it, which
     // is what makes the panel safe to experiment with.
-    localStorage.setItem("meta-gateway.admin-token", "nav-token");
+    localStorage.setItem("balbo.admin-token", "nav-token");
     vi.stubGlobal("fetch", stubAdminFetch());
 
     // The nav label is read off the navigation itself rather than by role,
@@ -561,7 +561,7 @@ describe("channel-first shell", () => {
 
     cleanup();
     localStorage.setItem(
-      "meta-gateway.topbar-items",
+      "balbo.topbar-items",
       JSON.stringify({ controls: {}, hiddenNav: ["/checkins"] }),
     );
     renderApp(["/models"]);
@@ -581,9 +581,9 @@ describe("channel-first shell", () => {
   }, 20000);
 
   it("keeps a workspace tab available when all of its pages are hidden", async () => {
-    localStorage.setItem("meta-gateway.admin-token", "nav-token");
+    localStorage.setItem("balbo.admin-token", "nav-token");
     localStorage.setItem(
-      "meta-gateway.topbar-items",
+      "balbo.topbar-items",
       JSON.stringify({
         controls: {},
         hiddenNav: ["/", "/channels", "/models", "/keys", "/logs", "/checkins"],
@@ -606,7 +606,7 @@ describe("channel-first shell", () => {
   // multi-user area itself; that area's navigation entry appears and
   // disappears with the mode (see lib/topBar.ts for the pinning override).
   it("shows the user-management workspace only in team mode", async () => {
-    localStorage.setItem("meta-gateway.admin-token", "nav-token");
+    localStorage.setItem("balbo.admin-token", "nav-token");
     const topNavLabels = () =>
       [...document.querySelectorAll(".metapi-top-navigation a")].map((element) =>
         element.textContent?.trim(),
@@ -629,7 +629,7 @@ describe("channel-first shell", () => {
   });
 
   it("has no check-in shortcut in the chrome", async () => {
-    localStorage.setItem("meta-gateway.admin-token", "nav-token");
+    localStorage.setItem("balbo.admin-token", "nav-token");
     vi.stubGlobal("fetch", stubAdminFetch());
     renderApp(["/models"]);
     expect(await screen.findByRole("searchbox", { name: "Search models" })).toBeInTheDocument();
@@ -637,7 +637,7 @@ describe("channel-first shell", () => {
   });
 
   it("opens models, logs, settings, and backups from the console", async () => {
-    localStorage.setItem("meta-gateway.admin-token", "nav-token");
+    localStorage.setItem("balbo.admin-token", "nav-token");
     vi.stubGlobal("fetch", stubAdminFetch());
 
     renderApp(["/models"]);
@@ -664,7 +664,7 @@ describe("channel-first shell", () => {
   });
 
   it("routes the console on the data-router shape main.tsx ships", async () => {
-    localStorage.setItem("meta-gateway.admin-token", "nav-token");
+    localStorage.setItem("balbo.admin-token", "nav-token");
     vi.stubGlobal("fetch", stubAdminFetch());
 
     renderDataRouterApp(["/models"]);
@@ -689,7 +689,7 @@ describe("channel-first shell", () => {
   // no route, and quietly lands in the catch-all redirect back to the overview
   // — reported from production as "查看插件 jumps to the home page".
   it("keeps administrator route details free of capability and price display panels", async () => {
-    localStorage.setItem("meta-gateway.admin-token", "admin-layout-token");
+    localStorage.setItem("balbo.admin-token", "admin-layout-token");
     const fetcher = stubAdminFetch({
       routes: [
         {
@@ -716,7 +716,7 @@ describe("channel-first shell", () => {
   });
 
   it("restores the model named in the URL before the tab's older selection", async () => {
-    localStorage.setItem("meta-gateway.admin-token", "admin-layout-token");
+    localStorage.setItem("balbo.admin-token", "admin-layout-token");
     sessionStorage.setItem("models.selected", JSON.stringify(1));
     vi.stubGlobal(
       "fetch",
@@ -747,7 +747,7 @@ describe("channel-first shell", () => {
   });
 
   it("opens the plugin page from a plugin-answered model row", async () => {
-    localStorage.setItem("meta-gateway.admin-token", "nav-token");
+    localStorage.setItem("balbo.admin-token", "nav-token");
     vi.stubGlobal(
       "fetch",
       stubAdminFetch({

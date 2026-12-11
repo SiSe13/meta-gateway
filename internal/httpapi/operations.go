@@ -80,7 +80,12 @@ const auditRequestIDLimit = 128
 
 type auditFailureKey struct{}
 
-type auditFailure struct{ category string }
+type auditFailure struct {
+	category     string
+	recorded     bool
+	resourceKind string
+	resourceID   *int64
+}
 
 // setDiscoveryAuditFailure 仅记录固定错误码，不把上游响应或凭据写入审计。
 func setDiscoveryAuditFailure(r *http.Request, category string) {
@@ -92,6 +97,19 @@ func setDiscoveryAuditFailure(r *http.Request, category string) {
 	}
 }
 
+func markAuditRecorded(r *http.Request) {
+	if detail, ok := r.Context().Value(auditFailureKey{}).(*auditFailure); ok {
+		detail.recorded = true
+	}
+}
+
+func markAuditResource(r *http.Request, kind string, id int64) {
+	if detail, ok := r.Context().Value(auditFailureKey{}).(*auditFailure); ok && kind != "" && id > 0 {
+		detail.resourceKind = kind
+		detail.resourceID = &id
+	}
+}
+
 func auditRequestID(value string) string {
 	if len(value) <= auditRequestIDLimit {
 		return value
@@ -99,12 +117,8 @@ func auditRequestID(value string) string {
 	return value[:auditRequestIDLimit]
 }
 
-// auditAdmin writes the admin-surface audit trail. Rejected requests (401/403) are
-// the one audited class an unauthenticated client drives, and the admin rate
-// limiter sits behind AdminAuth, so this middleware applies its own per-client
-// budget to that class: a client's first failures are recorded, a flood from the
-// same client stops growing the table, every other client keeps its telemetry, and
-// authenticated traffic is never affected.
+// auditAdmin records admin mutations and failed reads.
+// 身份失败与管理员限流产生的 429 按客户端限制审计写入，避免拒绝流量放大存储。
 func auditAdmin(logger *slog.Logger, events *store.AuditEventStore, failureLimiter *ratelimit.Limiter, metrics *observability.Registry) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -116,10 +130,15 @@ func auditAdmin(logger *slog.Logger, events *store.AuditEventStore, failureLimit
 			if status == 0 {
 				status = http.StatusOK
 			}
-			if r.Method == http.MethodGet && status != http.StatusUnauthorized && status != http.StatusForbidden {
+			// 手工审计的团队/更新操作已记录更具体的对象，不再重复写通用请求事件。
+			if status < http.StatusBadRequest && detail.recorded {
 				return
 			}
-			if status == http.StatusUnauthorized || status == http.StatusForbidden {
+			// 只跳过成功读取；失败读取同样需要进入系统日志。
+			if r.Method == http.MethodGet && status < http.StatusBadRequest {
+				return
+			}
+			if status == http.StatusUnauthorized || status == http.StatusForbidden || status == http.StatusTooManyRequests {
 				allowed, _ := failureLimiter.Allow(hashLoginKey("audit:" + ClientIP(r).String()))
 				if !allowed {
 					metrics.RateLimited("admin_audit")
@@ -129,6 +148,9 @@ func auditAdmin(logger *slog.Logger, events *store.AuditEventStore, failureLimit
 			route := chi.RouteContext(r.Context()).RoutePattern()
 			action := auditAction(r.Method, route, status)
 			resourceKind, resourceID := auditResource(r)
+			if detail.resourceKind != "" {
+				resourceKind, resourceID = detail.resourceKind, detail.resourceID
+			}
 			outcome := "success"
 			category := ""
 			if status >= 400 {
@@ -214,7 +236,7 @@ func auditResourceKind(route string) string {
 	}
 	for _, item := range []struct{ fragment, kind string }{
 		{"route-members", "route_member"}, {"downstream-keys", "downstream_key"}, {"audit-events", "audit_event"},
-		{"credentials", "credential"}, {"discovery", "discovery"}, {"checkin", "checkin"}, {"exchange", "exchange"},
+		{"credentials", "credential"}, {"team", "team"}, {"discovery", "discovery"}, {"checkin", "checkin"}, {"exchange", "exchange"},
 		{"backups", "backup"}, {"channels", "channel"}, {"routes", "route"}, {"sites", "site"},
 	} {
 		if strings.Contains(route, item.fragment) {

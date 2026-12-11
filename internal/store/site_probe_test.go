@@ -70,10 +70,11 @@ func TestPruneSiteProbeDropsOldRoundsAndSamples(t *testing.T) {
 // takes its probe history with it through the regular orphan sweep.
 func TestGCDeletesOrphanedProbeRows(t *testing.T) {
 	db := openTestDB(t)
-	// FK off so an orphan can exist; the sweep exists because rows like this
-	// arrive from restores and from older builds that did not enforce FKs.
-	if _, err := db.Exec(`PRAGMA foreign_keys = OFF`); err != nil {
-		t.Fatal(err)
+	// 模拟旧版本或恢复数据中的孤儿行，验证维护任务仍能清除历史脏数据。
+	for _, trigger := range []string{"site_probe_runs_site_guard", "site_probe_samples_parent_guard"} {
+		if _, err := db.Exec("DROP TRIGGER " + trigger); err != nil {
+			t.Fatalf("drop write guard %s: %v", trigger, err)
+		}
 	}
 	if _, err := db.Exec(`INSERT INTO site_probe_runs (site_id, source_kind, started_at, status) VALUES (9999, 'newapi', datetime('now'), 'ok')`); err != nil {
 		t.Fatal(err)
@@ -193,13 +194,19 @@ func TestRecentSamplesReadIsSiteScopedAndIndexOnly(t *testing.T) {
 // the number of pulls it took to see it.
 func TestExternalHistoryKeepsOneReadingPerHour(t *testing.T) {
 	db := openTestDB(t)
+	siteID, err := db.Site.Create(&domain.Site{
+		Name: "external-history", BaseURL: "https://history.example", Platform: "new-api", Status: domain.StatusEnabled,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	hour := time.Now().UTC().Truncate(time.Hour)
 	points := []store.ExternalHistoryPoint{
-		{SiteID: 3, RawModel: "glm-5.2", Ratio: 0.9, RequestCount: 100, SuccessCount: 90,
+		{SiteID: siteID, RawModel: "glm-5.2", Ratio: 0.9, RequestCount: 100, SuccessCount: 90,
 			At: hour.Add(5 * time.Minute)},
-		{SiteID: 3, RawModel: "glm-5.2", Ratio: 0.95, RequestCount: 140, SuccessCount: 133,
+		{SiteID: siteID, RawModel: "glm-5.2", Ratio: 0.95, RequestCount: 140, SuccessCount: 133,
 			At: hour.Add(20 * time.Minute)},
-		{SiteID: 3, RawModel: "glm-5.2", Ratio: 0.5, RequestCount: 4, SuccessCount: 2,
+		{SiteID: siteID, RawModel: "glm-5.2", Ratio: 0.5, RequestCount: 4, SuccessCount: 2,
 			At: hour.Add(-90 * time.Minute)},
 	}
 	if err := db.AppendSiteProbeExternalHistory(points); err != nil {
@@ -220,7 +227,7 @@ func TestExternalHistoryKeepsOneReadingPerHour(t *testing.T) {
 	// A reading past the retention window is the pruner's business, like the rest
 	// of the probe history.
 	if err := db.AppendSiteProbeExternalHistory([]store.ExternalHistoryPoint{
-		{SiteID: 3, RawModel: "ancient", Ratio: 0.1, At: time.Now().UTC().AddDate(0, 0, -30)},
+		{SiteID: siteID, RawModel: "ancient", Ratio: 0.1, At: time.Now().UTC().AddDate(0, 0, -30)},
 	}); err != nil {
 		t.Fatal(err)
 	}

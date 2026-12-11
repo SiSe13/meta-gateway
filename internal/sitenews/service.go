@@ -16,7 +16,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -63,27 +62,19 @@ type Service struct {
 	refreshing sync.Mutex
 }
 
-// NewService builds the reader. The HTTP client is separate from the relay's
-// outbound client on purpose (probe pages must not affect request policy), and
-// proxyHook is how it picks up the console-configured global proxy — it must
-// NOT fall back to the environment, for the reason spelled out in
-// siteprobe.NewService: the container inherits the host's HTTP_PROXY, which
-// points at the container itself and fails every fetch.
-func NewService(db *store.DB, logger *slog.Logger, proxyHook func(*http.Request) (*url.URL, error)) *Service {
+// NewService builds the reader around the caller's SSRF-validated HTTP client.
+func NewService(db *store.DB, logger *slog.Logger, client *http.Client) *Service {
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	transport := &http.Transport{
-		Proxy: func(req *http.Request) (*url.URL, error) {
-			if proxyHook == nil {
-				return nil, nil
-			}
-			return proxyHook(req)
-		},
+	if client == nil {
+		panic("sitenews: outbound HTTP client is required")
 	}
+	clientCopy := *client
+	clientCopy.Timeout = fetchTimeout
 	return &Service{
 		db:     db,
-		client: &http.Client{Timeout: fetchTimeout, Transport: transport},
+		client: &clientCopy,
 		logger: logger,
 		now:    func() time.Time { return time.Now().UTC() },
 	}

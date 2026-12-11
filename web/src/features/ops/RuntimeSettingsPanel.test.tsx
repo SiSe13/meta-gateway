@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Link, MemoryRouter } from "react-router-dom";
 import type { ReactNode } from "react";
@@ -21,8 +21,8 @@ function mount(
   initialEntries = ["/"],
   locale = "en",
 ) {
-  localStorage.setItem("meta-gateway.locale", locale);
-  localStorage.setItem("meta-gateway.admin-token", "test-token");
+  localStorage.setItem("balbo.locale", locale);
+  localStorage.setItem("balbo.admin-token", "test-token");
   render(
     <QueryClientProvider client={client}>
       <I18nProvider>
@@ -316,6 +316,19 @@ it("shows both recovery forms directly in the merged runtime menu section", asyn
   expect(screen.queryByRole("heading", { name: "Runtime parameters" })).not.toBeInTheDocument();
 });
 
+it("keeps a rejected stored override resettable after falling back to environment values", async () => {
+  const server = runtimeServer(() => ({
+    ...payload(),
+    source: "environment",
+    has_override: true,
+  }));
+  vi.stubGlobal("fetch", server.fetcher);
+  mount(<RuntimeSettingsPanel />, undefined, ["/settings?tab=runtime&section=recovery"]);
+
+  const reset = await screen.findByRole("button", { name: "Reset to environment" });
+  expect(reset).toBeEnabled();
+});
+
 it("shows the operating mode control directly in account security settings", async () => {
   vi.stubGlobal("fetch", runtimeServer(() => payload()).fetcher);
   mount(<RuntimeSettingsPanel />, undefined, ["/settings?tab=runtime&section=users"]);
@@ -425,6 +438,80 @@ it("writes the draft when a field is left, and not while it is being typed", asy
   expect(server.puts[0]!.cross_channel_failover_enabled).toBe(true);
 
   expect(await screen.findByText(/Saved and applied without restart/)).toBeInTheDocument();
+});
+
+it("prevents resetting environment overrides while a full-snapshot save is in flight", async () => {
+  let current = payload();
+  let completePut: (() => void) | undefined;
+  let markPutStarted: (() => void) | undefined;
+  const putStarted = new Promise<void>((resolve) => {
+    markPutStarted = resolve;
+  });
+  const calls: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).split("?")[0]!;
+      calls.push(`${init?.method ?? "GET"} ${path}`);
+      if (path === "/admin/mode") {
+        return Response.json({
+          mode: "personal",
+          has_owner: true,
+          role: "owner",
+          owner_bootstrap_available: true,
+        });
+      }
+      if (path === "/admin/runtime-settings" && init?.method === "PUT") {
+        const editable = JSON.parse(String(init.body)) as typeof current.editable;
+        markPutStarted?.();
+        return await new Promise<Response>((resolve) => {
+          completePut = () => {
+            current = { ...current, editable };
+            resolve(Response.json(current));
+          };
+        });
+      }
+      if (path === "/admin/runtime-settings/reset" && init?.method === "POST") {
+        current = {
+          ...current,
+          source: "environment",
+          has_override: false,
+          editable: current.env_bootstrap,
+        };
+        return Response.json(current);
+      }
+      if (path === "/admin/runtime-settings") return Response.json(current);
+      if (path === "/admin/update-check")
+        return Response.json({ enabled: false, current: "", latest: "", has_update: false });
+      return Response.json({});
+    }),
+  );
+  mount(
+    <>
+      <Link to="/settings?tab=runtime&section=relay">Relay menu</Link>
+      <Link to="/settings?tab=runtime&section=recovery">Recovery menu</Link>
+      <RuntimeSettingsPanel />
+    </>,
+    undefined,
+    ["/settings?tab=runtime&section=recovery"],
+  );
+
+  fireEvent.click(screen.getByRole("link", { name: "Relay menu" }));
+  const rounds = (await screen.findByLabelText(/Retry rounds/)) as HTMLInputElement;
+  fireEvent.change(rounds, { target: { value: "4" } });
+  fireEvent.focusOut(rounds);
+  await putStarted;
+
+  fireEvent.click(screen.getByRole("link", { name: "Recovery menu" }));
+  const reset = await screen.findByRole("button", { name: "Reset to environment" });
+  expect(reset).toBeDisabled();
+
+  await act(async () => {
+    completePut?.();
+  });
+  await waitFor(() => expect(reset).toBeEnabled());
+  fireEvent.click(reset);
+  await waitFor(() => expect(calls).toContain("POST /admin/runtime-settings/reset"));
 });
 
 it("saves a checkbox on the change itself, with no blur to wait for", async () => {
@@ -566,7 +653,7 @@ it("marks the fields that override the deployment default, and their section", a
   // worth a mark is "I changed this".
   const changedRow = screen.getByLabelText(/Retry rounds/).closest(".field")!;
   expect(changedRow.textContent).toContain("Changed");
-  const defaultRow = screen.getByLabelText(/Same-key re-sends/).closest(".field")!;
+  const defaultRow = screen.getByText("Same-key re-sends").closest(".field")!;
   expect(defaultRow.querySelector(".setting-state")).toBeNull();
   // The row keeps its explanation, but only a one-line hint stays visible: this
   // one is a paragraph, so it rides in the (i) beside the label. What must not

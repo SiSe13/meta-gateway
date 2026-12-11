@@ -33,9 +33,6 @@ import (
 // the real form exists for the sites that said otherwise, not as a default.
 const DefaultPrompt = "hi"
 
-// ErrorDetailLimit caps how much of an upstream error body is kept.
-const ErrorDetailLimit = 256
-
 // Caller sends one prepared chat body straight to one channel, whatever the
 // routes say. Satisfied by *proxy.Service (DirectChat).
 //
@@ -237,10 +234,10 @@ func (s *Service) send(ctx context.Context, target domain.KeepaliveTarget, reaso
 	switch {
 	case result.OK:
 		event.OK = true
-	case result.Error != "":
-		event.Error = result.Error
+	case result.StatusCode >= 100 && result.StatusCode <= 599:
+		event.Error = fmt.Sprintf("upstream returned HTTP %d", result.StatusCode)
 	default:
-		event.Error = fmt.Sprintf("upstream status %d", result.StatusCode)
+		event.Error = "keepalive request failed"
 	}
 	s.record(event)
 	return event

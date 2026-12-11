@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base32"
+	"encoding/hex"
 	"fmt"
 	"sort"
 	"strings"
@@ -20,10 +21,38 @@ type ProxyLogStore struct {
 
 var sessionIDEncoding = base32.HexEncoding.WithPadding(base32.NoPadding)
 
+const sessionKeyDigestPrefix = "balbo-sha256:"
+
+// SlowRequestThresholdMS aligns the slow-request filter with the histogram.
+const SlowRequestThresholdMS = 5000
+
+func storedSessionKeyDigest(sessionKey string) string {
+	if sessionKey == "" {
+		return ""
+	}
+	digest := sha256.Sum256([]byte(sessionKey))
+	return sessionKeyDigestPrefix + hex.EncodeToString(digest[:])
+}
+
+func displaySessionID(stored string) string {
+	var digest []byte
+	if strings.HasPrefix(stored, sessionKeyDigestPrefix) {
+		if decoded, err := hex.DecodeString(strings.TrimPrefix(stored, sessionKeyDigestPrefix)); err == nil && len(decoded) == sha256.Size {
+			digest = decoded
+		}
+	}
+	if digest == nil {
+		legacy := sha256.Sum256([]byte(stored))
+		digest = legacy[:]
+	}
+	return "S-" + sessionIDEncoding.EncodeToString(digest[:8])
+}
+
 // ProxyLogFilter selects a page of proxy logs for Admin list views.
 // Zero-value fields are ignored. SiteID matches via channels.site_id.
 // Status, when set, matches exactly. FailedOnly selects status >= 400
-// and is ignored when Status is set.
+// and is ignored when Status is set. SlowOnly applies the histogram threshold
+// before pagination.
 type ProxyLogFilter struct {
 	SiteID    *int64
 	ChannelID *int64
@@ -34,6 +63,7 @@ type ProxyLogFilter struct {
 	Model             string
 	Status            *int
 	FailedOnly        bool
+	SlowOnly          bool
 	UpstreamRequestID string
 	BeforeID          *int64
 	Limit             int
@@ -76,9 +106,10 @@ func (s *ProxyLogStore) Insert(log *domain.ProxyLog) (int64, error) {
 	if log.Stream {
 		stream = 1
 	}
+	sessionKey := storedSessionKeyDigest(log.SessionKey)
 	res, err := s.db.Exec(`INSERT INTO proxy_logs (request_id, channel_id, route_id, model, status, latency_ms, attempt, key_retries, error_brief, error_detail, downstream_key_id, prompt_tokens, completion_tokens, total_tokens, cache_read_tokens, cache_creation_tokens, stream, path, session_key, reasoning_effort, key_fingerprint, upstream_request_id, mapped_reasoning_effort, upstream_model, upstream_url, upstream_key_id, member_id, request_kind, completion_outcome, client_ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		log.RequestID, log.ChannelID, log.RouteID, log.Model, log.Status, log.LatencyMs, log.Attempt, log.KeyRetries, log.ErrorBrief, log.ErrorDetail,
-		log.DownstreamKeyID, log.PromptTokens, log.CompletionTokens, log.TotalTokens, log.CacheReadTokens, log.CacheCreationTokens, stream, log.Path, log.SessionKey, log.ReasoningEffort, log.KeyFingerprint, log.UpstreamRequestID, log.MappedReasoningEffort, log.UpstreamModel, log.UpstreamURL, log.UpstreamKeyID, log.MemberID, requestKind(log.RequestKind), func() string {
+		log.DownstreamKeyID, log.PromptTokens, log.CompletionTokens, log.TotalTokens, log.CacheReadTokens, log.CacheCreationTokens, stream, log.Path, sessionKey, log.ReasoningEffort, log.KeyFingerprint, log.UpstreamRequestID, log.MappedReasoningEffort, log.UpstreamModel, log.UpstreamURL, log.UpstreamKeyID, log.MemberID, requestKind(log.RequestKind), func() string {
 			if log.CompletionOutcome != "" {
 				return log.CompletionOutcome
 			}
@@ -253,7 +284,7 @@ func (s *ProxyLogStore) latencyHistogram(table, order string, userID *int64, sam
 			return nil, fmt.Errorf("proxylog histogram scan: %w", err)
 		}
 		hist.Total++
-		if latency >= 5000 {
+		if latency >= SlowRequestThresholdMS {
 			hist.SlowCount++
 		}
 		hist.Buckets[bucketIndex(latency)]++
@@ -330,6 +361,10 @@ func (s *ProxyLogStore) ListFilter(f ProxyLogFilter) ([]domain.ProxyLog, error) 
 	} else if f.FailedOnly {
 		where = append(where, "pl.status >= 400")
 	}
+	if f.SlowOnly {
+		where = append(where, "pl.latency_ms >= ?")
+		args = append(args, SlowRequestThresholdMS)
+	}
 	if f.BeforeID != nil {
 		where = append(where, "pl.id < ?")
 		args = append(args, *f.BeforeID)
@@ -339,7 +374,11 @@ func (s *ProxyLogStore) ListFilter(f ProxyLogFilter) ([]domain.ProxyLog, error) 
 		args = append(args, rangeArgs...)
 	}
 	if id := strings.TrimSpace(f.UpstreamRequestID); id != "" {
-		where = append(where, "pl.upstream_request_id = ?")
+		where = append(where, `EXISTS (
+			SELECT 1 FROM proxy_logs matched
+			WHERE matched.upstream_request_id = ?
+			  AND (matched.id = pl.id OR (pl.request_id <> '' AND matched.request_id = pl.request_id))
+		)`)
 		args = append(args, id)
 	}
 
@@ -348,17 +387,28 @@ func (s *ProxyLogStore) ListFilter(f ProxyLogFilter) ([]domain.ProxyLog, error) 
 		// The search runs over the request's WHOLE chain, not just the surviving
 		// row: the error an operator greps for is usually the one a hop returned
 		// before the request was retried somewhere else, and that hop has been
-		// merged away. Matching request ids keeps the result "one row per
-		// request" while still finding it by any hop's error text.
+		// merged away. Empty legacy request ids are not chain identifiers, so
+		// they match by row id instead of pulling in every blank-id log.
 		if match := BuildLogFTSMatch(query); match != "" && s.fts.Available(s.db) {
-			where = append(where, "pl.request_id IN (SELECT request_id FROM proxy_logs WHERE id IN (SELECT rowid FROM proxy_logs_fts WHERE proxy_logs_fts MATCH ?))")
+			where = append(where, `EXISTS (
+				SELECT 1 FROM proxy_logs matched
+				WHERE (matched.id = pl.id OR (pl.request_id <> '' AND matched.request_id = pl.request_id))
+				  AND matched.id IN (SELECT rowid FROM proxy_logs_fts WHERE proxy_logs_fts MATCH ?)
+			)`)
 			args = append(args, match)
 		} else {
 			// No FTS5 (or nothing tokenizable): substring scan over the same
 			// columns. Slower, but the feature still works — and still spans the
 			// chain, for the same reason as above.
 			like := "%" + strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(query) + "%"
-			where = append(where, `(pl.request_id IN (SELECT request_id FROM proxy_logs WHERE model LIKE ? ESCAPE '\' OR error_brief LIKE ? ESCAPE '\' OR error_detail LIKE ? ESCAPE '\' OR path LIKE ? ESCAPE '\' OR request_id LIKE ? ESCAPE '\' OR upstream_request_id LIKE ? ESCAPE '\' OR upstream_url LIKE ? ESCAPE '\' OR client_ua LIKE ? ESCAPE '\'))`)
+			where = append(where, `EXISTS (
+				SELECT 1 FROM proxy_logs matched
+				WHERE (matched.id = pl.id OR (pl.request_id <> '' AND matched.request_id = pl.request_id))
+				  AND (matched.model LIKE ? ESCAPE '\' OR matched.error_brief LIKE ? ESCAPE '\'
+				    OR matched.error_detail LIKE ? ESCAPE '\' OR matched.path LIKE ? ESCAPE '\'
+				    OR matched.request_id LIKE ? ESCAPE '\' OR matched.upstream_request_id LIKE ? ESCAPE '\'
+				    OR matched.upstream_url LIKE ? ESCAPE '\' OR matched.client_ua LIKE ? ESCAPE '\')
+			)`)
 			args = append(args, like, like, like, like, like, like, like, like)
 		}
 	}
@@ -404,15 +454,18 @@ LIMIT ?`
 			return nil, fmt.Errorf("proxylog scan: %w", err)
 		}
 		if r.SessionKey != "" {
-			// 用完整会话键生成编号，让同一会话的历史记录也使用相同的短编号。
-			digest := sha256.Sum256([]byte(r.SessionKey))
-			r.SessionID = "S-" + sessionIDEncoding.EncodeToString(digest[:8])
+			// 新记录只保存摘要；兼容从旧版本读出的原始会话键。
+			r.SessionID = displaySessionID(r.SessionKey)
+			r.SessionKey = ""
 		}
 		r.Stream = stream != 0
 		result = append(result, r)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("proxylog list close: %w", err)
 	}
 	if err := s.attachAttempts(result); err != nil {
 		return nil, err
@@ -457,45 +510,56 @@ func (s *ProxyLogStore) attachAttempts(rows []domain.ProxyLog) error {
 	for _, id := range ids {
 		args = append(args, id)
 	}
+	// Rank only the small identity columns first. A pathological chain may hold
+	// large error bodies, so applying the response cap after scanning full rows
+	// would still let one request consume unbounded Go memory.
+	half := attemptChainLimit / 2
 	/* #nosec G202 -- placeholders are generated, ids are bound parameters. */
-	query := `SELECT id, request_id, attempt, key_retries, channel_id, model,
-		COALESCE(upstream_model, ''), status, latency_ms, COALESCE(error_brief, ''),
-		COALESCE(error_detail, ''), COALESCE(upstream_url, ''), created_at
-		FROM proxy_logs WHERE request_id IN (` + placeholders + `) ORDER BY request_id, id`
-	cursor, err := s.db.Query(query, args...)
+	query := `WITH ranked AS (
+		SELECT id, request_id,
+			ROW_NUMBER() OVER (PARTITION BY request_id ORDER BY id) AS hop_number,
+			COUNT(*) OVER (PARTITION BY request_id) AS hop_count
+		FROM proxy_logs
+		WHERE request_id IN (` + placeholders + `)
+	), selected AS (
+		SELECT id, request_id, hop_count FROM ranked
+		WHERE hop_number <= ? OR hop_number > hop_count - ?
+	)
+	SELECT pl.id, selected.request_id, pl.attempt, pl.key_retries, pl.channel_id, pl.model,
+		COALESCE(pl.upstream_model, ''), pl.status, pl.latency_ms, COALESCE(pl.error_brief, ''),
+		COALESCE(pl.error_detail, ''), COALESCE(pl.upstream_url, ''), pl.created_at, selected.hop_count
+	FROM selected
+	JOIN proxy_logs pl ON pl.id = selected.id
+	ORDER BY selected.request_id, pl.id`
+	queryArgs := append(args, half, half)
+	cursor, err := s.db.Query(query, queryArgs...)
 	if err != nil {
 		return fmt.Errorf("proxylog attempts: %w", err)
 	}
 	defer cursor.Close()
 
 	chains := make(map[string][]domain.ProxyLogAttempt, len(ids))
+	hopCounts := make(map[string]int, len(ids))
 	for cursor.Next() {
 		var requestID string
 		var hop domain.ProxyLogAttempt
+		var hopCount int
 		if err := cursor.Scan(
 			&hop.LogID, &requestID, &hop.Attempt, &hop.KeyRetries, &hop.ChannelID, &hop.Model,
 			&hop.UpstreamModel, &hop.Status, &hop.LatencyMs, &hop.ErrorBrief, &hop.ErrorDetail,
-			&hop.UpstreamURL, scanTime(&hop.CreatedAt),
+			&hop.UpstreamURL, scanTime(&hop.CreatedAt), &hopCount,
 		); err != nil {
 			return fmt.Errorf("proxylog attempts scan: %w", err)
 		}
 		chains[requestID] = append(chains[requestID], hop)
+		hopCounts[requestID] = hopCount
 	}
 	if err := cursor.Err(); err != nil {
 		return err
 	}
 	for i := range rows {
 		chain := chains[rows[i].RequestID]
-		if len(chain) > attemptChainLimit {
-			// Keep both ends: where the request started and what was finally
-			// returned. The middle is reconstructible from the raw rows by id.
-			half := attemptChainLimit / 2
-			trimmed := make([]domain.ProxyLogAttempt, 0, attemptChainLimit)
-			trimmed = append(trimmed, chain[:half]...)
-			trimmed = append(trimmed, chain[len(chain)-half:]...)
-			chain = trimmed
-			rows[i].AttemptsTruncated = true
-		}
+		rows[i].AttemptsTruncated = hopCounts[rows[i].RequestID] > attemptChainLimit
 		if len(chain) > 0 {
 			chain[len(chain)-1].Final = true
 		}

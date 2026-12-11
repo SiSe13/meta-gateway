@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -154,6 +155,15 @@ func (h *KeepaliveHandler) updateSite(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "keepalive_max_tokens must be between 0 and 32000")
 		return
 	}
+	if request.DailyCap < 0 || request.DailyCap > 24 {
+		writeError(w, http.StatusBadRequest, "keepalive_daily_cap must be between 0 and 24")
+		return
+	}
+	callPolicy := strings.TrimSpace(request.CallPolicy)
+	if callPolicy != "" && domain.NormalizeCallPolicy(callPolicy) != callPolicy {
+		writeError(w, http.StatusBadRequest, "invalid call_policy")
+		return
+	}
 	// The quiet-hours string is parsed by the scheduler; a typo would silently
 	// disable the window, so it is rejected here where the operator can see it.
 	if !domain.ValidQuietHours(request.QuietHours) {
@@ -169,7 +179,7 @@ func (h *KeepaliveHandler) updateSite(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "site not found")
 		return
 	}
-	site.CallPolicy = domain.NormalizeCallPolicy(request.CallPolicy)
+	site.CallPolicy = callPolicy
 	site.KeepaliveEnabled = request.Enabled
 	site.KeepaliveIdleDays = request.IdleDays
 	site.KeepaliveSafetyMarginDays = request.SafetyMarginDays

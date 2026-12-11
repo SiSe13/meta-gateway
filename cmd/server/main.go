@@ -1,4 +1,4 @@
-// Meta Gateway — a lightweight relay gateway for LLM API access.
+// Balbo — a lightweight relay gateway for LLM API access.
 //
 // Production OpenAI-compatible relay: multi-channel routing, discovery, check-in, exchange, ops, Web Admin.
 package main
@@ -43,7 +43,7 @@ func main() {
 	selfupdate.SwapIfRequested()
 	if len(os.Args) > 1 && os.Args[1] == "restore" {
 		if len(os.Args) != 4 || os.Args[2] != "--from" || os.Args[3] == "" {
-			logger.Error("usage: meta-gateway restore --from <backup-name>")
+			logger.Error("usage: balbo restore --from <backup-name>")
 			os.Exit(2)
 		}
 		restoreCfg := config.LoadRestore()
@@ -257,7 +257,7 @@ func main() {
 		addr = ":4100"
 	}
 
-	logger.Info("meta gateway starting", "addr", addr)
+	logger.Info("Balbo starting", "addr", addr)
 
 	srv := &http.Server{
 		Addr:              addr,
@@ -282,7 +282,7 @@ func main() {
 	serverFailed := false
 	select {
 	case <-ctx.Done():
-		logger.Info("meta gateway shutting down")
+		logger.Info("Balbo shutting down")
 	case err := <-serverErrors:
 		if err != nil && err != http.ErrServerClosed {
 			logger.Error("http server failed", "category", "server", "error", err)

@@ -10,7 +10,7 @@ afterEach(() => {
 });
 
 function mount(props: Partial<ComponentProps<typeof RuleEditorFooter>> = {}) {
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
   const onCancel = vi.fn();
   const onSave = vi.fn();
   render(

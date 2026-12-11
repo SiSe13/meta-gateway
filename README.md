@@ -1,6 +1,6 @@
-# Meta Gateway
+# Balbo
 
-Meta Gateway 是一个自托管的 AI 网关，适合需要管理多个上游站点、或给团队分配模型额度的人。站长把上游 API Key 存在网关里，给应用或成员签发独立的**下游令牌**。客户端只需配置一个 API 地址和对外模型名；以后更换上游、增加备用渠道或调整额度，都可以在控制台完成。
+Balbo 是一个自托管的 AI 网关，适合需要管理多个上游站点、或给团队分配模型额度的人。站长把上游 API Key 存在网关里，给应用或成员签发独立的**下游令牌**。客户端只需配置一个 API 地址和对外模型名；以后更换上游、增加备用渠道或调整额度，都可以在控制台完成。
 
 本仓库由 **SiSe13** 独立维护和发布。控制台随 Go 服务一起运行，数据存储在 SQLite 中，无需单独部署前端或数据库。
 
@@ -83,7 +83,7 @@ curl -sS http://localhost:4100/v1/chat/completions \
 
 ```bash
 (cd web && npm ci && npm run build)
-go build -o meta-gateway ./cmd/server
+go build -o balbo ./cmd/server
 ```
 
 前端产物位于 `internal/webui/dist`，编译 Go 时会嵌入二进制。改了 `web/src` 后要重新执行以上两步，运行中的旧二进制不会自动换成新界面。开发时也可在 `web/` 运行 `npm run dev`，配合本机 4100 端口的后端调试。
@@ -95,4 +95,4 @@ go build -o meta-gateway ./cmd/server
 | 团队接入、运维与故障排查 | [成员与策略](docs/team/routing-and-policies.md) · [安全配置](docs/operations/security.md) · [故障排查](docs/operations/troubleshooting.md) |
 | 参与开发 | [贡献指南](CONTRIBUTING.md) · [CI 检查](.github/workflows/ci.yml) |
 
-本项目基于 [ZiChuanLan/meta-gateway](https://github.com/ZiChuanLan/meta-gateway) 继续开发，保留原作者版权声明，采用 [MIT 许可证](LICENSE)。
+本项目基于[原始上游仓库](https://github.com/ZiChuanLan/meta-gateway)继续开发，保留原作者版权声明，采用 [MIT 许可证](LICENSE)。

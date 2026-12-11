@@ -32,7 +32,7 @@ cd web
 npm ci
 npm run build
 cd ..
-go build -trimpath -o bin/meta-gateway ./cmd/server
+go build -trimpath -o bin/balbo ./cmd/server
 ```
 
 Vite 把生产文件写入 `internal/webui/dist`，`go:embed` 再把该目录打包进可执行文件。Dockerfile 与 CI 走同一条 Node → Go 顺序。

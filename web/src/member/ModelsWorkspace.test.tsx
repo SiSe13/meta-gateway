@@ -64,7 +64,7 @@ function stubFetch(
 }
 
 it("shows the platform probe rate, then clears catalogue filters", async () => {
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
   const requests: string[] = [];
   stubFetch(requests, ["gpt-test"], {}, [
     {
@@ -145,8 +145,36 @@ it("shows the platform probe rate, then clears catalogue filters", async () => {
   expect(requests.some((path) => path.startsWith("/me/model-pricing?"))).toBe(false);
 });
 
+it("omits account request statistics when usage visibility is disabled", async () => {
+  localStorage.setItem("balbo.locale", "en");
+  const requests: string[] = [];
+  stubFetch(requests, ["gpt-hidden"]);
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { container } = render(
+    <QueryClientProvider client={qc}>
+      <I18nProvider>
+        <ModelsWorkspace
+          userID={1}
+          locale="en"
+          canRoute={false}
+          usageVisible={false}
+          plans={[]}
+          planId={0}
+          onPlanChange={vi.fn()}
+          onCreatePlan={vi.fn()}
+        />
+      </I18nProvider>
+    </QueryClientProvider>,
+  );
+
+  expect((await screen.findAllByText("gpt-hidden"))[0]).toBeInTheDocument();
+  expect(requests.some((path) => path === "/me/model-stats")).toBe(false);
+  expect(container.querySelector(".model-card-usage")).toBeNull();
+  expect(screen.queryByLabelText("Sort models")).not.toBeInTheDocument();
+});
+
 it("asks the price batch for the current page only when the page turns", async () => {
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
   const requests: string[] = [];
   const names = Array.from({ length: 25 }, (_, index) => `model-${index}`);
   stubFetch(requests, names);
@@ -189,7 +217,7 @@ it("asks the price batch for the current page only when the page turns", async (
 });
 
 it("shows an empty probe rate when the model has no probe samples", async () => {
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
   const requests: string[] = [];
   stubFetch(requests, ["gpt-unprobed"], {}, [
     {
@@ -235,7 +263,7 @@ it("shows an empty probe rate when the model has no probe samples", async () => 
 });
 
 it("shows a dash when neither probes nor platform requests have results", async () => {
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
   const requests: string[] = [];
   stubFetch(requests, ["gpt-no-results"], {}, [
     {
@@ -281,7 +309,7 @@ it("shows a dash when neither probes nor platform requests have results", async 
 });
 
 it("filters the catalogue by normalized model supplier", async () => {
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
   const requests: string[] = [];
   stubFetch(requests, ["deepseek-chat", "gemini-flash"], {
     "deepseek-chat": "DeepSeek AI",

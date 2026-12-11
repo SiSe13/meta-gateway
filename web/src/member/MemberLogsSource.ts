@@ -26,6 +26,7 @@ export const memberLogsSource: LogsSource = {
     if (filters.model) params.set("model", filters.model);
     if (filters.downstream_key_id) params.set("key_id", String(filters.downstream_key_id));
     if (filters.status === "failed") params.set("status", "error");
+    if (filters.slow_only) params.set("slow_only", "true");
     if (filters.q) params.set("q", filters.q);
     if (filters.since) params.set("since", filters.since);
     if (filters.until) params.set("until", filters.until);
@@ -65,7 +66,8 @@ function toProxyLog(row: RequestRow, index: number): ProxyLog {
     mapped_reasoning_effort: row.mapped_reasoning_effort ?? "",
     first_byte_ms: row.first_byte_ms ?? 0,
     stream: row.stream ?? false,
-    cost: row.cost ?? 0,
+    tokens_per_second: row.tokens_per_second ?? 0,
+    cost: row.cost ?? undefined,
     attempt: row.attempts ?? 1,
     // Upstream detail is not the member's to see, and the capability flags
     // remove the columns that would show it.
@@ -75,5 +77,6 @@ function toProxyLog(row: RequestRow, index: number): ProxyLog {
     upstream_model: "",
     client_family: row.client_family ?? "",
     client_ua: row.client_ua ?? "",
+    client_ip: row.client_ip ?? "",
   };
 }

@@ -17,12 +17,14 @@ it("preserves member-visible request detail without requesting admin data", asyn
             mapped_reasoning_effort: "medium",
             first_byte_ms: 250,
             stream: true,
+            tokens_per_second: 15.2,
             tokens: 15,
             prompt_tokens: 10,
             completion_tokens: 5,
             cost: 0.03,
             client_family: "Codex",
             client_ua: "codex_exec/0.155.1 (Windows 10.0.26300; x86_64)",
+            client_ip: "203.0.113.7",
             path: "/v1/responses",
             created_at: "2026-10-05T00:00:00Z",
             attempts: 1,
@@ -31,8 +33,16 @@ it("preserves member-visible request detail without requesting admin data", asyn
       ),
   );
   vi.stubGlobal("fetch", fetcher);
-  const rows = await memberLogsSource.logs({ downstream_key_id: 7, model: "gpt-test" });
+  const rows = await memberLogsSource.logs({
+    downstream_key_id: 7,
+    model: "gpt-test",
+    q: "req-1",
+    slow_only: true,
+  });
   expect(String(fetcher.mock.calls[0]?.[0])).toContain("/me/requests?");
+  const url = new URL(String(fetcher.mock.calls[0]?.[0]), "https://example.test");
+  expect(url.searchParams.get("q")).toBe("req-1");
+  expect(url.searchParams.get("slow_only")).toBe("true");
   expect(rows[0]).toMatchObject({
     downstream_key_id: 7,
     prompt_tokens: 10,
@@ -41,8 +51,10 @@ it("preserves member-visible request detail without requesting admin data", asyn
     mapped_reasoning_effort: "medium",
     first_byte_ms: 250,
     stream: true,
+    tokens_per_second: 15.2,
     client_family: "Codex",
     client_ua: "codex_exec/0.155.1 (Windows 10.0.26300; x86_64)",
+    client_ip: "203.0.113.7",
     path: "/v1/responses",
     cost: 0.03,
     channel_id: 0,

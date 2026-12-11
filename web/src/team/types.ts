@@ -190,7 +190,7 @@ export interface ImportedMember {
 }
 export interface ImportFailure {
   line: number;
-  input: string;
+  username: string;
   reason: string;
 }
 export interface ImportOutcome {
@@ -261,7 +261,9 @@ export interface RequestRow {
   mapped_reasoning_effort?: string;
   first_byte_ms?: number;
   stream?: boolean;
+  tokens_per_second?: number;
   attempts?: number;
+  client_ip?: string;
   key_name?: string;
   /** Client family guessed from the relay User-Agent, as shown in the admin log list. */
   client_family?: string;

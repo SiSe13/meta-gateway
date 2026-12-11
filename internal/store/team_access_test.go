@@ -38,6 +38,20 @@ func TestRevokedPersonalRoutingRefusesOnlyExplicitlyBoundKeys(t *testing.T) {
 	if err != nil || !access.Arranged("model") {
 		t.Fatalf("granted permission did not apply the arrangement: %v", err)
 	}
+
+	// The global visibility switch is also enforced at relay time: a hidden
+	// arrangement stops affecting keys immediately, and explicitly bound keys
+	// cannot keep using a feature the console and member APIs have disabled.
+	if _, err := db.Exec(`UPDATE team_settings SET branding_json=json_set(branding_json,'$.show_routing',json('false')) WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	access, err = db.DownstreamKey.ResolveTeamAccess(unbound)
+	if err != nil || access.Arranged("model") {
+		t.Fatalf("hidden personal routing still applied to unbound key: access=%+v err=%v", access, err)
+	}
+	if _, err := db.DownstreamKey.ResolveTeamAccess(bound); err == nil {
+		t.Fatal("explicitly bound key was not refused when personal routing was hidden")
+	}
 }
 
 // Multiple authorization groups combine model and channel grants; account

@@ -591,10 +591,19 @@ type InfoTipPosition = {
 
 export function InfoTip({
   label,
+  triggerLabel,
+  content,
+  bubbleClassName = "",
+  interactive = false,
   children,
   className = "",
 }: {
   label: string;
+  triggerLabel?: string;
+  content?: ReactNode;
+  bubbleClassName?: string;
+  /** Clickable details popover, including touch and keyboard activation. */
+  interactive?: boolean;
   children?: ReactNode;
   className?: string;
 }) {
@@ -603,8 +612,9 @@ export function InfoTip({
   const tooltipId = useId();
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
+  const [pinned, setPinned] = useState(false);
   const [position, setPosition] = useState<InfoTipPosition | null>(null);
-  const open = hovered || focused;
+  const open = hovered || focused || pinned;
 
   const placeBubble = useCallback(() => {
     const trigger = triggerRef.current;
@@ -680,10 +690,34 @@ export function InfoTip({
       () => {
         setHovered(false);
         setFocused(false);
+        setPinned(false);
       },
       { modal: false, transient: true, element: bubble },
     );
   }, [open]);
+
+  useEffect(() => {
+    if (!interactive || !pinned) return;
+    const dismiss = (event: PointerEvent) => {
+      const target = event.target;
+      if (
+        target instanceof Node &&
+        !triggerRef.current?.contains(target) &&
+        !bubbleRef.current?.contains(target)
+      ) {
+        setPinned(false);
+      }
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPinned(false);
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [interactive, pinned]);
 
   const bubble =
     open && typeof document !== "undefined"
@@ -691,13 +725,14 @@ export function InfoTip({
           <span
             ref={bubbleRef}
             id={tooltipId}
-            className="info-tip-bubble"
+            className={`info-tip-bubble ${bubbleClassName}`.trim()}
             data-placement={position?.placement ?? "below"}
             data-visible={position ? "true" : "false"}
             style={position ? { top: position.top, left: position.left } : { top: 0, left: 0 }}
-            role="tooltip"
+            role={interactive ? "dialog" : "tooltip"}
+            aria-label={interactive ? label : undefined}
           >
-            {label}
+            {content ?? label}
           </span>,
           document.body,
         )
@@ -709,13 +744,33 @@ export function InfoTip({
         ref={triggerRef}
         className={`info-tip ${className}`.trim()}
         tabIndex={0}
-        role={children ? undefined : "img"}
-        aria-label={children ? undefined : label}
+        role={interactive ? "button" : children ? (triggerLabel ? "img" : undefined) : "img"}
+        aria-label={triggerLabel ?? (children ? undefined : label)}
         aria-describedby={open ? tooltipId : undefined}
+        aria-haspopup={interactive ? "dialog" : undefined}
+        aria-expanded={interactive ? open : undefined}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
+        onClick={
+          interactive
+            ? (event) => {
+                event.stopPropagation();
+                setPinned((value) => !value);
+              }
+            : undefined
+        }
+        onKeyDown={
+          interactive
+            ? (event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  setPinned((value) => !value);
+                }
+              }
+            : undefined
+        }
       >
         {children ?? <Info size={13} aria-hidden="true" />}
       </span>
@@ -855,16 +910,21 @@ export function DataTable({
   children,
   empty,
   fill = false,
+  className = "",
 }: {
   headers: ReactNode[];
   children: ReactNode;
   empty?: boolean;
   /** 填满父级纵向布局中的剩余高度。 */
   fill?: boolean;
+  className?: string;
 }) {
   if (empty) return <Empty />;
   return (
-    <div className={`table-wrap${fill ? " is-fill" : ""}`} data-columns={headers.length}>
+    <div
+      className={`table-wrap${fill ? " is-fill" : ""}${className ? ` ${className}` : ""}`}
+      data-columns={headers.length}
+    >
       <table>
         <thead>
           <tr>

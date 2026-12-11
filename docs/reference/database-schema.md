@@ -6,7 +6,7 @@
 引擎是 SQLite（WAL 模式），迁移脚本是 `internal/store/NNN_*.sql`，按文件名的数字序执行。
 本页由生成器**实际迁移一个临时数据库再读回 schema**得出，所以它反映的是代码最终产生的结构，而不是对 SQL 文本的解析结果。
 
-当前：`internal/store/` 下 **161** 个 `.sql` 文件，其中 **161** 个已应用。两者不等是正常的——迁移历史上存在编号重复与退休：`026` / `027` / `028` 各有两个文件（按后缀安全排序），`060` 被 `067` 退休。
+当前：`internal/store/` 下 **164** 个 `.sql` 文件，其中 **164** 个已应用。两者不等是正常的——迁移历史上存在编号重复与退休：`026` / `027` / `028` 各有两个文件（按后缀安全排序），`060` 被 `067` 退休。
 
 ## 迁移铁律
 
@@ -67,7 +67,7 @@
 | `created_at` | TEXT | 是 | — | — |
 | `updated_at` | TEXT | 是 | — | — |
 
-### audit_events · 11 列
+### audit_events · 12 列
 
 | 列 | 类型 | NOT NULL | 默认值 | 主键 |
 | --- | --- | --- | --- | --- |
@@ -82,6 +82,7 @@
 | `status_code` | INTEGER | 是 | — | — |
 | `category` | TEXT | 是 | '' | — |
 | `created_at` | TEXT | 是 | datetime('now') | — |
+| `actor_name` | TEXT | 是 | '' | — |
 
 ### backup_records · 8 列
 
@@ -1201,7 +1202,7 @@
 
 ## 索引
 
-共 **91** 个索引。
+共 **92** 个索引。
 
 | 索引 | 表 | 唯一 |
 | --- | --- | --- |
@@ -1287,6 +1288,7 @@
 | `team_identities_user` | `team_identities` | — |
 | `team_invite_policies_policy` | `team_invite_policies` | — |
 | `team_invites_kind_idx` | `team_invites` | — |
+| `team_requests_created_at` | `team_requests` | — |
 | `team_requests_user_time` | `team_requests` | — |
 | `team_route_plans_default` | `team_route_plans` | 是 |
 | `team_route_plans_user` | `team_route_plans` | — |

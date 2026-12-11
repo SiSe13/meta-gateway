@@ -103,10 +103,41 @@ func (h *AdminHandler) createCredential(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
+	kind := normalizeCredentialKind(req.Kind)
+	if kind == "" {
+		writeError(w, http.StatusBadRequest, "kind must be api_key, session, access_token, or password")
+		return
+	}
+	req.Kind = kind
+	if strings.TrimSpace(req.AuthMode) != "" && !validCredentialAuthMode(req.AuthMode) {
+		writeError(w, http.StatusBadRequest, "auth_mode must be access_token, cookie, or auto")
+		return
+	}
 	authMode := normalizeCredentialAuthMode(req.AuthMode)
 	if req.Secret == "" && req.Cookie == "" {
 		writeError(w, http.StatusBadRequest, "secret or cookie is required")
 		return
+	}
+	// 先校验输入再做去重：否则非法 status 命中重复 Key 时会被当成成功返回。
+	if req.Status == "" {
+		req.Status = domain.StatusEnabled
+	}
+	if !validCredentialStatus(req.Status) {
+		writeError(w, http.StatusBadRequest, "status must be enabled, disabled, or auto_disabled")
+		return
+	}
+	metaJSON, metaErr := normalizeCredentialMeta(req.MetaJSON)
+	if metaErr != nil {
+		writeError(w, http.StatusBadRequest, metaErr.Error())
+		return
+	}
+	priority := domain.CredentialPriorityBalanced
+	if req.Priority != nil {
+		if !domain.ValidCredentialPriority(*req.Priority) {
+			writeError(w, http.StatusBadRequest, "priority must be between -100 and 100")
+			return
+		}
+		priority = *req.Priority
 	}
 	// 同一站点的 API Key 使用相同明文时复用已有记录，避免重复加入中继池。
 	// 只对 api_key 去重，账户令牌、Cookie 等凭据允许与 API Key 具有相同文本。
@@ -152,30 +183,6 @@ func (h *AdminHandler) createCredential(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "encryption failed")
-		return
-	}
-	if req.Status == "" {
-		req.Status = domain.StatusEnabled
-	}
-	if !validCredentialStatus(req.Status) {
-		writeError(w, http.StatusBadRequest, "status must be enabled or disabled")
-		return
-	}
-	metaJSON, metaErr := normalizeCredentialMeta(req.MetaJSON)
-	if metaErr != nil {
-		writeError(w, http.StatusBadRequest, metaErr.Error())
-		return
-	}
-	priority := domain.CredentialPriorityBalanced
-	if req.Priority != nil {
-		if !domain.ValidCredentialPriority(*req.Priority) {
-			writeError(w, http.StatusBadRequest, "priority must be between -100 and 100")
-			return
-		}
-		priority = *req.Priority
-	}
 	cred := &domain.Credential{
 		SiteID:    siteID,
 		Kind:      req.Kind,
@@ -192,6 +199,7 @@ func (h *AdminHandler) createCredential(w http.ResponseWriter, r *http.Request) 
 		writeStoreError(w, err)
 		return
 	}
+	markAuditResource(r, "credential", id)
 	created, err := h.db.Credential.GetByID(id)
 	if err != nil {
 		writeStoreError(w, err)
@@ -253,14 +261,23 @@ func (h *AdminHandler) updateCredential(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if req.Kind != "" {
-		existing.Kind = req.Kind
+		kind := normalizeCredentialKind(req.Kind)
+		if kind == "" {
+			writeError(w, http.StatusBadRequest, "kind must be api_key, session, access_token, or password")
+			return
+		}
+		existing.Kind = kind
 	}
-	if req.AuthMode != "" {
+	if strings.TrimSpace(req.AuthMode) != "" {
+		if !validCredentialAuthMode(req.AuthMode) {
+			writeError(w, http.StatusBadRequest, "auth_mode must be access_token, cookie, or auto")
+			return
+		}
 		existing.AuthMode = normalizeCredentialAuthMode(req.AuthMode)
 	}
 	if req.Status != "" {
 		if !validCredentialStatus(req.Status) {
-			writeError(w, http.StatusBadRequest, "status must be enabled or disabled")
+			writeError(w, http.StatusBadRequest, "status must be enabled, disabled, or auto_disabled")
 			return
 		}
 		existing.Status = req.Status
@@ -339,13 +356,33 @@ func (h *AdminHandler) updateCredential(w http.ResponseWriter, r *http.Request) 
 }
 
 func normalizeCredentialAuthMode(mode string) string {
-	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case "cookie":
-		return "cookie"
-	case "auto":
-		return "auto"
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	switch mode {
+	case "cookie", "auto":
+		return mode
 	default:
 		return "access_token"
+	}
+}
+
+// validCredentialAuthMode 校验管理接口显式提交的凭据认证模式。
+func validCredentialAuthMode(mode string) bool {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "", "access_token", "cookie", "auto":
+		return true
+	default:
+		return false
+	}
+}
+
+// normalizeCredentialKind 归一化并校验凭据类型，避免控制台精确匹配失效。
+func normalizeCredentialKind(kind string) string {
+	kind = strings.ToLower(strings.TrimSpace(kind))
+	switch kind {
+	case "api_key", "session", "access_token", "password":
+		return kind
+	default:
+		return ""
 	}
 }
 

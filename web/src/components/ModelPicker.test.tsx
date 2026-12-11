@@ -61,7 +61,7 @@ function row(name: string): HTMLElement {
 
 describe("ModelPicker", () => {
   beforeEach(() => {
-    localStorage.setItem("meta-gateway.locale", "zh-CN");
+    localStorage.setItem("balbo.locale", "zh-CN");
   });
   afterEach(() => cleanup());
 

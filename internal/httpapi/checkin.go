@@ -315,15 +315,25 @@ func (h *CheckinHandler) updateExternal(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "checkin_method must be POST or GET")
 		return
 	}
-	updated := *site
-	if name := strings.TrimSpace(req.Name); name != "" {
-		updated.Name = name
+	var namePatch, updatedBaseURL *string
+	if value := strings.TrimSpace(req.Name); value != "" {
+		namePatch = &value
 	}
 	if baseURL != "" {
-		updated.BaseURL = baseURL
+		baseURLValue := baseURL
+		updatedBaseURL = &baseURLValue
 	}
-	if err := h.db.Site.Update(&updated); err != nil {
+	if err := h.db.Site.UpdateFields(site.ID, namePatch, updatedBaseURL, nil, nil); err != nil {
 		writeStoreError(w, err)
+		return
+	}
+	updated, err := h.db.Site.GetByID(site.ID)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	if updated == nil {
+		writeError(w, http.StatusNotFound, "external check-in site not found")
 		return
 	}
 

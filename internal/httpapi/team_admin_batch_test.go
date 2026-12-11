@@ -281,9 +281,23 @@ func TestTeamMemberAdministration(t *testing.T) {
 	b := e.browser()
 	b.request("POST", "/auth/login", map[string]string{"username": "direct", "password": made.Password}, 200)
 
+	tooManyRows := "newuser,Imported\n" + strings.Repeat("x,Invalid\n", teamImportMaxLines)
+	usersBeforeImport := listTeamUsers(t, e)
+	tooMany := e.admin("POST", "/admin/team/users/import", map[string]any{"text": tooManyRows, "policy_id": 1}, 400)
+	var importLimitError map[string]string
+	if err := json.Unmarshal(tooMany, &importLimitError); err != nil {
+		t.Fatal(err)
+	}
+	if importLimitError["error"] != "import_too_many_lines" {
+		t.Fatalf("over-limit import error = %v, want import_too_many_lines", importLimitError)
+	}
+	if usersAfterImport := listTeamUsers(t, e); len(usersAfterImport) != len(usersBeforeImport) {
+		t.Fatalf("over-limit import partially wrote accounts: before=%d after=%d", len(usersBeforeImport), len(usersAfterImport))
+	}
+
 	// Paste a list: one good row, one duplicate, one with an unusable username.
 	importRaw := e.admin("POST", "/admin/team/users/import", map[string]any{
-		"text":      "# team roster\nimported,Imported One\nDIRECT,duplicate\ntaken,Imported Two,secret-password-9,2k\n",
+		"text":      "# team roster\nimported,Imported One\nDIRECT,duplicate,failed-secret-password\ntaken,Imported Two,secret-password-9,2k\n",
 		"policy_id": 1,
 	}, 200)
 	var imported struct {
@@ -293,16 +307,20 @@ func TestTeamMemberAdministration(t *testing.T) {
 			Password string `json:"password"`
 		} `json:"created"`
 		Failed []struct {
-			Line   int    `json:"line"`
-			Reason string `json:"reason"`
+			Line     int    `json:"line"`
+			Username string `json:"username"`
+			Reason   string `json:"reason"`
 		} `json:"failed"`
 	}
 	json.Unmarshal(importRaw, &imported)
 	if len(imported.Created) != 2 {
 		t.Fatalf("import created %+v, want 2 accounts", imported.Created)
 	}
-	if len(imported.Failed) != 1 || imported.Failed[0].Line != 3 {
+	if len(imported.Failed) != 1 || imported.Failed[0].Line != 3 || imported.Failed[0].Username != "direct" {
 		t.Fatalf("import failures = %+v, want the duplicate on line 3", imported.Failed)
+	}
+	if strings.Contains(string(importRaw), "failed-secret-password") {
+		t.Fatal("failed import response exposed the password from the rejected row")
 	}
 	generatedPassword := ""
 	suppliedPassword := ""
@@ -393,11 +411,19 @@ func TestTeamMemberAdministration(t *testing.T) {
 	if got := adminKeyCount(); got != 1 {
 		t.Fatalf("admin key list = %d before the delete, want the member's one key", got)
 	}
+	cachedKey, err := e.db.DownstreamKey.GetByID(memberKeyID)
+	if err != nil || cachedKey == nil || !cachedKey.Enabled {
+		t.Fatalf("warm member key cache: key=%+v err=%v", cachedKey, err)
+	}
 
 	// Delete removes the account and neutralizes its keys.
 	e.admin("POST", "/admin/team/users/bulk", map[string]any{"ids": []int64{directID}, "action": "delete"}, 200)
 	if item := userByID(t, e, directID); item != nil {
 		t.Fatal("deleted account is still listed")
+	}
+	revokedKey, err := e.db.DownstreamKey.GetByID(memberKeyID)
+	if err != nil || revokedKey == nil || revokedKey.Enabled || revokedKey.TeamDeletedAt == "" {
+		t.Fatalf("deleted account left stale key cache: key=%+v err=%v", revokedKey, err)
 	}
 	// The revoked key row outlives the account on purpose (history), so the two
 	// things that must hold are: it is gone from the live list, and it no longer
@@ -414,6 +440,41 @@ func TestTeamMemberAdministration(t *testing.T) {
 	json.Unmarshal(rawKeys, &keys)
 	if len(keys) != 0 {
 		t.Fatalf("a deleted account left %d usable keys behind", len(keys))
+	}
+}
+
+func TestBulkPauseRollsBackWhenSessionCleanupFails(t *testing.T) {
+	e := newTeamTestEnv(t)
+	e.enable()
+	member := e.member("atomic-pause", "member")
+	before := userByID(t, e, member.userID)
+	var sessionsBefore int
+	if err := e.db.QueryRow(`SELECT count(*) FROM team_sessions WHERE user_id=?`, member.userID).Scan(&sessionsBefore); err != nil {
+		t.Fatal(err)
+	}
+	if sessionsBefore == 0 {
+		t.Fatal("expected the member to have a live session")
+	}
+	if _, err := e.db.Exec(`CREATE TRIGGER fail_team_session_cleanup
+		BEFORE DELETE ON team_sessions
+		BEGIN SELECT RAISE(ABORT, 'injected session cleanup failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+
+	e.admin("POST", "/admin/team/users/bulk", map[string]any{
+		"ids": []int64{member.userID}, "action": "pause",
+	}, 500)
+
+	after := userByID(t, e, member.userID)
+	if after.Status != before.Status || after.Version != before.Version {
+		t.Fatalf("failed bulk pause partially changed the account: before=%+v after=%+v", before, after)
+	}
+	var sessionsAfter int
+	if err := e.db.QueryRow(`SELECT count(*) FROM team_sessions WHERE user_id=?`, member.userID).Scan(&sessionsAfter); err != nil {
+		t.Fatal(err)
+	}
+	if sessionsAfter != sessionsBefore {
+		t.Fatalf("failed bulk pause changed session count: before=%d after=%d", sessionsBefore, sessionsAfter)
 	}
 }
 

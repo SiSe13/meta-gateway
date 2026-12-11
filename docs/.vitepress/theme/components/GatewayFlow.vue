@@ -45,7 +45,7 @@ const upstream = [
 		</div>
 
 		<div class="gw-flow__core">
-			<p class="gw-flow__head">Meta Gateway</p>
+			<p class="gw-flow__head">Balbo</p>
 			<div class="gw-core">
 				<p class="gw-core__title">透明 pass-through</p>
 				<p class="gw-core__note">不改写请求语义 · 不注入提示词 · 不伪造响应</p>

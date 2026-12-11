@@ -236,7 +236,7 @@ export function Exchange({ embedded = false }: { embedded?: boolean } = {}) {
       const url = URL.createObjectURL(blob);
       const a = window.document.createElement("a");
       a.href = url;
-      a.download = `meta-gateway-${secrets ? "secret-" : "metadata-"}export.json`;
+      a.download = `balbo-${secrets ? "secret-" : "metadata-"}export.json`;
       a.click();
       URL.revokeObjectURL(url);
       return data;

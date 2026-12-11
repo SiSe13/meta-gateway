@@ -6,6 +6,8 @@
 
 “输入协议”是客户端发给网关的协议，“上游协议”是渠道实际收到的协议，“输出协议”是网关返回客户端的协议。除标明原生透传的路径外，转换经过 OpenAI Chat Completions 形态的中间格式。
 
+当前下游入口支持 OpenAI Chat、Responses 与 Anthropic Messages；Gemini 是上游渠道协议，不提供 Gemini 原生 `/v1beta/models/...` 下游入口。
+
 | 输入协议 | 上游协议与路径 | 输出协议 | 已实现的转换与主要边界 |
 | --- | --- | --- | --- |
 | OpenAI Chat | OpenAI 兼容渠道：原路径与正文透传 | OpenAI Chat | 网关不重塑 Chat 正文或响应。上游路径、模型别名等仍受路由配置影响。 |

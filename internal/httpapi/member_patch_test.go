@@ -26,7 +26,9 @@ func TestMemberPartialUpdatePreservesWeightAndCooling(t *testing.T) {
 	if err = db.RouteMember.RecordFailure(member, time.Now(), time.Hour, "failed"); err != nil {
 		t.Fatal(err)
 	}
-	status, _, raw := adminCall(t, srv.URL, http.MethodPut, fmt.Sprintf("/admin/route-members/%d", member), map[string]any{"priority": 9, "fail_count": 0, "cooldown_until": nil, "last_error": ""})
+	status, _, raw := adminCall(t, srv.URL, http.MethodPut, fmt.Sprintf("/admin/route-members/%d", member), map[string]any{
+		"id": member, "priority": 9, "fail_count": 0, "cooldown_until": nil, "last_error": "",
+	})
 	if status != 200 {
 		t.Fatalf("status=%d %s", status, raw)
 	}

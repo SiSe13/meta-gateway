@@ -129,9 +129,9 @@ describe("member workbench", () => {
     identity.token = "@team-cookie";
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
+    localStorage.setItem("balbo.locale", "en");
     // No deployment token: a member signs in with a cookie session.
-    localStorage.setItem("meta-gateway.team-console", "1");
+    localStorage.setItem("balbo.team-console", "1");
   });
   afterEach(() => {
     cleanup();

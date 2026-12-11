@@ -11,10 +11,13 @@ POST /admin/backups
 备份文件写到 `BACKUP_DIR`，命名格式固定：
 
 ```text
-meta-gateway-YYYYMMDDTHHMMSSZ-<12 位十六进制>.db
+balbo-YYYYMMDDTHHMMSSZ-<12 位十六进制>.db
 ```
 
 文件名带时间戳与随机后缀，**排序即时间序**，也不会因为同一秒内的两次备份互相覆盖。
+改名前生成的 `meta-gateway-*.db` 备份仍会被列出、轮转，也可以直接用于恢复。
+
+数据库文件本身默认是 `DATA_DIR/balbo.db`；升级前就存在的 `meta-gateway.db` 会被继续沿用，不会被改名或另建新库。
 
 生成后会**校验快照**再以**原子重命名**发布——所以 `BACKUP_DIR` 里不会出现一个「看起来存在但其实是半截」的备份。
 
@@ -33,7 +36,7 @@ curl -s -H "Authorization: Bearer <session_token>" https://<host>/admin/backups
 
 ```bash
 # 停掉服务后执行
-./bin/meta-gateway restore --from meta-gateway-20261005T120000Z-a1b2c3d4e5f6.db
+./bin/balbo restore --from balbo-20261005T120000Z-a1b2c3d4e5f6.db
 ```
 
 恢复流程：

@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Dialog, Field, Loading, ErrorState, TextInput } from "../components/ui";
 import { useI18n } from "../i18n";
@@ -21,20 +21,14 @@ import { ModelsWorkspace } from "../member/ModelsWorkspace";
  * The arrangement choice is remembered under the member app's own key, so a
  * plan selected before the move is still selected after it.
  */
-const PLAN_KEY = "meta-gateway.team.plan";
+const PLAN_KEY = "balbo.team.plan";
 
 export function MemberModelsPage() {
   const { locale } = useI18n();
   const t = teamText(locale);
   const { push } = useToast();
   const qc = useQueryClient();
-  const [planId, setPlanId] = useState(() => {
-    try {
-      return Number(localStorage.getItem(PLAN_KEY) ?? 0) || 0;
-    } catch {
-      return 0;
-    }
-  });
+  const [planSelection, setPlanSelection] = useState({ userID: 0, id: 0 });
   const [busy, setBusy] = useState(false);
   const [newPlanOpen, setNewPlanOpen] = useState(false);
   const [newPlanName, setNewPlanName] = useState("");
@@ -43,20 +37,41 @@ export function MemberModelsPage() {
     queryFn: ({ signal }) => accountRequest<Account>("/me", { signal }),
   });
   const userID = account.data?.user.id;
+  const planId = planSelection.userID === userID ? planSelection.id : 0;
   const canRoute = Boolean(account.data?.user.allow_routing && account.data?.branding.show_routing);
   const plans = useQuery({
     queryKey: ["user", userID, "plans"],
     queryFn: ({ signal }) => accountRequest<Plan[]>("/me/plans", { signal }),
     enabled: Boolean(userID) && canRoute,
   });
-  const selectPlan = useCallback((id: number) => {
-    setPlanId(id);
+  const selectPlan = useCallback(
+    (id: number) => {
+      if (!userID) return;
+      setPlanSelection({ userID, id });
+      try {
+        localStorage.setItem(`${PLAN_KEY}.${userID}`, String(id));
+      } catch {
+        /* optional preference */
+      }
+    },
+    [userID],
+  );
+  useEffect(() => {
+    if (!userID) return;
     try {
-      localStorage.setItem(PLAN_KEY, String(id));
+      const stored = Number(localStorage.getItem(`${PLAN_KEY}.${userID}`) ?? 0);
+      setPlanSelection({
+        userID,
+        id: Number.isSafeInteger(stored) && stored > 0 ? stored : 0,
+      });
     } catch {
-      /* optional preference */
+      setPlanSelection({ userID, id: 0 });
     }
-  }, []);
+  }, [userID]);
+  useEffect(() => {
+    if (!plans.data || planId === 0) return;
+    if (!plans.data.some((plan) => plan.id === planId && !plan.default)) selectPlan(0);
+  }, [planId, plans.data, selectPlan]);
   const createPlan = useCallback(async () => {
     const name = newPlanName.trim();
     if (!name || busy) return;
@@ -86,6 +101,7 @@ export function MemberModelsPage() {
         userID={account.data.user.id}
         locale={locale}
         canRoute={canRoute}
+        usageVisible={account.data.branding?.show_usage !== false}
         plans={plans.data ?? []}
         planId={planId}
         onPlanChange={selectPlan}

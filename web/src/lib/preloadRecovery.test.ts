@@ -69,7 +69,7 @@ describe("stale bundle recovery", () => {
     window.fire("vite:preloadError");
     reload.mockClear();
     // Pretend the previous recovery was long ago (a second deploy).
-    sessionStorage.setItem("meta-gateway.preload-reload", String(Date.now() - 60_000));
+    sessionStorage.setItem("balbo.preload-reload", String(Date.now() - 60_000));
     window.fire("vite:preloadError");
 
     expect(reload).toHaveBeenCalledTimes(1);

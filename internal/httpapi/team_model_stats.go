@@ -46,9 +46,7 @@ type memberModelStatsView struct {
 }
 
 func (h *TeamHandler) myModelStats(w http.ResponseWriter, r *http.Request) {
-	s, _ := h.settings()
-	if !s.Branding.ShowUsage {
-		teamFail(w, 403, "usage_disabled")
+	if !h.requireUsageEnabled(w) {
 		return
 	}
 	since, until, ok := parseTimeRange(w, r.URL.Query())

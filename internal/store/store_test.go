@@ -190,7 +190,7 @@ func TestMigrationsAreTrackedAndIdempotent(t *testing.T) {
 	db := openTestDB(t)
 	// Keep this in step with the newest NNN_*.sql file: it is the tripwire that
 	// catches a migration that silently failed to apply (or applied twice).
-	const wantMigrations = 161
+	const wantMigrations = 164
 	var count int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil {
 		t.Fatal(err)
@@ -311,8 +311,39 @@ func TestSiteDisableCascadesChannels(t *testing.T) {
 	}
 }
 
+func TestSiteUpdateFieldsPreserveOmittedValues(t *testing.T) {
+	db := openTestDB(t)
+	siteID, err := db.Site.Create(&domain.Site{
+		Name: "original", BaseURL: "https://old.example", Platform: "openai-compatible", Status: domain.StatusEnabled,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	name := "renamed"
+	if err := db.Site.UpdateFields(siteID, &name, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	baseURL := "https://new.example"
+	if err := db.Site.UpdateFields(siteID, nil, &baseURL, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	site, err := db.Site.GetByID(siteID)
+	if err != nil || site == nil {
+		t.Fatalf("get site: site=%+v err=%v", site, err)
+	}
+	if site.Name != "renamed" || site.BaseURL != "https://new.example" ||
+		site.Platform != "openai-compatible" || site.Status != domain.StatusEnabled {
+		t.Fatalf("partial updates lost another field: %+v", site)
+	}
+}
+
 func TestSiteDeleteCascadesChannelsModelsAndEmptyRoutes(t *testing.T) {
 	db := openTestDB(t)
+	unrelatedEmptyRouteID, err := db.Route.Create(&domain.Route{ModelPattern: "unrelated-empty", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
 	siteID, err := db.Site.Create(&domain.Site{
 		Name: "owned", BaseURL: "https://owned.example", Platform: "openai-compatible", Status: domain.StatusEnabled,
 	})
@@ -352,10 +383,18 @@ func TestSiteDeleteCascadesChannelsModelsAndEmptyRoutes(t *testing.T) {
 	if err != nil || route != nil {
 		t.Fatalf("empty route should be cleaned: route=%+v err=%v", route, err)
 	}
+	route, err = db.Route.GetByID(unrelatedEmptyRouteID)
+	if err != nil || route == nil {
+		t.Fatalf("unrelated empty route should survive: route=%+v err=%v", route, err)
+	}
 }
 
 func TestChannelDeleteCleansEmptyRoutes(t *testing.T) {
 	db := openTestDB(t)
+	unrelatedEmptyRouteID, err := db.Route.Create(&domain.Route{ModelPattern: "unrelated-channel-empty", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
 	siteID, _ := db.Site.Create(&domain.Site{
 		Name: "ch-del", BaseURL: "https://ch.example", Platform: "openai-compatible", Status: domain.StatusEnabled,
 	})
@@ -384,6 +423,10 @@ func TestChannelDeleteCleansEmptyRoutes(t *testing.T) {
 	route, err := db.Route.GetByModel("only-model")
 	if err != nil || route != nil {
 		t.Fatalf("empty route remains: route=%+v err=%v", route, err)
+	}
+	route, err = db.Route.GetByID(unrelatedEmptyRouteID)
+	if err != nil || route == nil {
+		t.Fatalf("unrelated empty route should survive: route=%+v err=%v", route, err)
 	}
 }
 
@@ -1715,6 +1758,32 @@ func TestProxyLogListFilter(t *testing.T) {
 	}
 	if len(empty) != 0 {
 		t.Fatalf("expected empty site/channel AND, got %v", mustIDs(empty))
+	}
+}
+
+func TestProxyLogSlowOnlyFiltersBeforeLimit(t *testing.T) {
+	db := openTestDB(t)
+	insert := func(requestID string, latency int) {
+		t.Helper()
+		if _, err := db.ProxyLog.Insert(&domain.ProxyLog{
+			RequestID: requestID,
+			Model:     "slow-filter",
+			Status:    200,
+			LatencyMs: latency,
+			Attempt:   1,
+		}); err != nil {
+			t.Fatalf("insert %s: %v", requestID, err)
+		}
+	}
+	insert("older-slow", store.SlowRequestThresholdMS)
+	insert("newer-fast", store.SlowRequestThresholdMS-1)
+
+	rows, err := db.ProxyLog.ListFilter(store.ProxyLogFilter{SlowOnly: true, Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].RequestID != "older-slow" {
+		t.Fatalf("slow-only limit returned %+v, want the older threshold-boundary request", rows)
 	}
 }
 

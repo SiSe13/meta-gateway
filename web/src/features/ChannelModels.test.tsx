@@ -194,8 +194,8 @@ describe("ChannelModelsPanel", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "zh-CN");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "zh-CN");
+    localStorage.setItem("balbo.admin-token", "test-token");
   });
 
   afterEach(() => {
@@ -334,12 +334,14 @@ describe("ChannelModelsPanel", () => {
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "删除" }));
     await waitFor(() => {
-      expect(deletions.filter((d) => d.includes("/admin/route-members/")).length).toBe(1);
+      expect(
+        deletions.filter((d) => /\/admin\/route-members\/\d+\/empty-route$/.test(d)).length,
+      ).toBe(1);
     });
-    // The emptied route disappears; the shared route (other channel's live
-    // member) survives.
-    expect(deletions.some((d) => /\/admin\/routes\/12$/.test(d))).toBe(true);
-    expect(deletions.some((d) => /\/admin\/routes\/13$/.test(d))).toBe(false);
+    // The backend decides in the same transaction whether the route is still
+    // empty; the UI must not delete routes from a stale overview snapshot.
+    expect(deletions.some((d) => /\/admin\/route-members\/22\/empty-route$/.test(d))).toBe(true);
+    expect(deletions.some((d) => /\/admin\/routes\/\d+$/.test(d))).toBe(false);
     expect(await screen.findByText(/已清理 1 个绑定，删除 1 条空路由/)).toBeInTheDocument();
   });
 
@@ -542,8 +544,64 @@ describe("ChannelModelsPanel", () => {
     expect(
       within(screen.getByText("hidden-real").closest("li")!).getByRole("checkbox"),
     ).toBeChecked();
+    expect(within(screen.getByText("hidden-real").closest("li")!).getByRole("textbox")).toHaveValue(
+      "outward-alias",
+    );
+    expect(
+      screen.getByText(
+        "当前上游清单有 3 个模型；另有 2 个已接入的真实模型未出现在清单中，可能是历史绑定或手动添加。已发现过的模型首次缺失后，还需连续 3 次完整同步仍未发现，才会自动清理；手动添加和无法安全拆分的通配绑定需人工处理。",
+      ),
+    ).toBeInTheDocument();
     const filter = screen.getByRole("radiogroup", { name: "按启用状态筛选" });
     expect(within(filter).getAllByRole("button")[0]).toHaveTextContent("5");
+  });
+
+  it("allows setting an alias on an attached model that is missing from discovery", async () => {
+    const customRoute = {
+      route: { id: 15, model_pattern: "legacy-real", enabled: true },
+      members: [
+        {
+          member: {
+            id: 26,
+            route_id: 15,
+            channel_id: 5,
+            enabled: true,
+            auto: false,
+            manual_override: true,
+          },
+        },
+      ],
+    };
+    const requests: { path: string; method: string; body?: BodyInit | null }[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      requests.push({ path, method: init?.method ?? "GET", body: init?.body });
+      if (path.includes("/admin/channels")) return jsonResponse([CHANNEL, AUTO_CHANNEL]);
+      if (path.includes("/admin/discovery/models")) return jsonResponse(MODELS);
+      if (path.includes("/admin/routes/overview"))
+        return jsonResponse([...ROUTE_OVERVIEWS, customRoute]);
+      if (path.endsWith("/model-alias")) return jsonResponse({ route_id: 16 });
+      return jsonResponse({ error: "unexpected" }, 500);
+    });
+    renderPanel();
+    await expandAllGroups();
+
+    const row = screen.getByText("legacy-real").closest("li")!;
+    fireEvent.change(within(row).getByRole("textbox"), {
+      target: { value: "legacy-public" },
+    });
+    fireEvent.click(within(row).getByRole("button", { name: "保存别名" }));
+    await waitFor(() => {
+      expect(requests.some((request) => request.path.endsWith("/model-alias"))).toBe(true);
+    });
+    const write = requests.find(
+      (request) => request.method !== "GET" && request.path.endsWith("/model-alias"),
+    );
+    expect(write?.path).toBe("/admin/channels/5/model-alias");
+    expect(JSON.parse(String(write?.body))).toEqual({
+      model: "legacy-real",
+      alias: "legacy-public",
+    });
   });
 
   it("shows the empty-state line when nothing matches", async () => {

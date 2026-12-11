@@ -271,10 +271,17 @@ func (s *RouteStore) Update(r *domain.Route) error {
 	if r.Enabled {
 		enabled = 1
 	}
-	_, err := s.db.Exec(`UPDATE routes SET model_pattern=?, enabled=?, routing_mode=?, mapping_json=?, notes=?, single_member_id=?, retry_times=NULLIF(?, ''), channel_retry_times=NULLIF(?, ''), max_reasoning_effort=?, max_concurrent=?, proxy_url=?, header_override=?, system_prompt=?, retry_config=?, payload_rules=?, stable_first=?, stable_first_denominator=?, stable_first_promote_requests=?, stable_first_requests=CASE WHEN ? = 1 AND stable_first IS NOT 1 THEN 0 ELSE ? END, sticky_session=?, model_group=?, image_edit_shim=?, updated_at=datetime('now') WHERE id=?`,
+	result, err := s.db.Exec(`UPDATE routes SET model_pattern=?, enabled=?, routing_mode=?, mapping_json=?, notes=?, single_member_id=?, retry_times=NULLIF(?, ''), channel_retry_times=NULLIF(?, ''), max_reasoning_effort=?, max_concurrent=?, proxy_url=?, header_override=?, system_prompt=?, retry_config=?, payload_rules=?, stable_first=?, stable_first_denominator=?, stable_first_promote_requests=?, stable_first_requests=CASE WHEN ? = 1 AND stable_first IS NOT 1 THEN 0 ELSE ? END, sticky_session=?, model_group=?, image_edit_shim=?, updated_at=datetime('now') WHERE id=?`,
 		r.ModelPattern, enabled, domain.NormalizeRoutingMode(r.RoutingMode), r.MappingJSON, r.Notes, nullableInt64Ptr(r.SingleMemberID), nullableInt(r.RetryTimes), nullableInt(r.ChannelRetryTimes), nullableString(r.MaxReasoningEffort), nullableInt(r.MaxConcurrent), nullableString(r.ProxyURL), nullableString(r.HeaderOverride), nullableString(r.SystemPrompt), nullableString(r.RetryConfig), nullableString(r.PayloadRules), nullableBool(r.StableFirst), nullableInt(r.StableFirstDenominator), nullableInt(r.StableFirstPromoteRequests), boolInt(r.StableFirst != nil && *r.StableFirst), r.StableFirstRequests, nullableBool(r.StickySession), strings.TrimSpace(r.ModelGroup), boolInt(r.ImageEditShim), r.ID)
 	if err != nil {
 		return fmt.Errorf("route update: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("route update rows: %w", err)
+	}
+	if affected == 0 {
+		return sql.ErrNoRows
 	}
 	return nil
 }
@@ -295,8 +302,16 @@ func (s *RouteStore) DeleteTx(tx *sql.Tx, id int64) error {
 }
 
 func deleteRoute(ex sqlExecutor, id int64) error {
-	if _, err := ex.Exec(`DELETE FROM routes WHERE id = ?`, id); err != nil {
+	result, err := ex.Exec(`DELETE FROM routes WHERE id = ?`, id)
+	if err != nil {
 		return fmt.Errorf("route delete: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("route delete rows: %w", err)
+	}
+	if affected == 0 {
+		return sql.ErrNoRows
 	}
 	return nil
 }
@@ -554,8 +569,11 @@ func (s *RouteMemberStore) RoutingCandidates(model, group string) (*domain.Route
 		LEFT JOIN credentials cred ON cred.id = c.credential_id
 		LEFT JOIN routes rt ON rt.id = rm.route_id
 		WHERE rm.route_id = ?
+		  AND (c.site_id IS NULL OR EXISTS (
+			SELECT 1 FROM sites s WHERE s.id = c.site_id AND s.status = ?
+		  ))
 		  AND (c.rate_limited_until IS NULL OR julianday(c.rate_limited_until) <= julianday('now'))
-		ORDER BY rm.priority DESC, rm.id`, route.ID)
+		ORDER BY rm.priority DESC, rm.id`, route.ID, domain.StatusEnabled)
 	if err != nil {
 		return nil, nil, fmt.Errorf("routing candidates: %w", err)
 	}
@@ -1078,9 +1096,6 @@ func (s *RouteMemberStore) DeleteAndDeleteRouteIfEmpty(id int64) (bool, error) {
 
 	var routeID int64
 	if err := tx.QueryRow(`SELECT route_id FROM route_members WHERE id = ?`, id).Scan(&routeID); err != nil {
-		if err == sql.ErrNoRows {
-			return false, nil
-		}
 		return false, fmt.Errorf("route member delete lookup: %w", err)
 	}
 	if err := deleteRouteMember(tx, id); err != nil {
@@ -1113,8 +1128,16 @@ func deleteRouteMember(ex sqlExecutor, id int64) error {
 	if _, err := ex.Exec(`UPDATE routes SET routing_mode='auto', single_member_id=NULL, updated_at=datetime('now') WHERE single_member_id = ?`, id); err != nil {
 		return fmt.Errorf("route member delete unpin: %w", err)
 	}
-	if _, err := ex.Exec(`DELETE FROM route_members WHERE id = ?`, id); err != nil {
+	result, err := ex.Exec(`DELETE FROM route_members WHERE id = ?`, id)
+	if err != nil {
 		return fmt.Errorf("route member delete: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("route member delete rows: %w", err)
+	}
+	if affected == 0 {
+		return sql.ErrNoRows
 	}
 	return nil
 }

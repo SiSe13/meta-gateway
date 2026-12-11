@@ -97,7 +97,7 @@ function renderField(value: string, models: string[], onChange: (next: string) =
 
 describe("ModelGroupsField", () => {
   beforeEach(() => {
-    localStorage.setItem("meta-gateway.locale", "en");
+    localStorage.setItem("balbo.locale", "en");
   });
   afterEach(() => cleanup());
 

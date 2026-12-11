@@ -178,8 +178,8 @@ func TestSendNowRecordsAnUpstreamFailure(t *testing.T) {
 	if event.OK {
 		t.Fatalf("event = %+v, want a failure", event)
 	}
-	if event.Error == "" || event.StatusCode != 500 {
-		t.Errorf("event = %+v, want the upstream status and its detail", event)
+	if event.Error != "upstream returned HTTP 500" || event.StatusCode != 500 {
+		t.Errorf("event = %+v, want only a safe upstream status summary", event)
 	}
 	events, err := db.Channel.RecentKeepaliveEvents(10)
 	if err != nil {
@@ -187,5 +187,30 @@ func TestSendNowRecordsAnUpstreamFailure(t *testing.T) {
 	}
 	if len(events) != 1 || events[0].OK {
 		t.Fatalf("footprint = %+v, want one failed call", events)
+	}
+	if events[0].Error != event.Error || events[0].Error == caller.result.Error {
+		t.Fatalf("persisted error = %q, want safe summary %q", events[0].Error, event.Error)
+	}
+}
+
+func TestSendNowDoesNotPersistTransportError(t *testing.T) {
+	db, caller, channelID := keepaliveServiceFixture(t, domain.CallPolicyAllowProbe)
+	caller.result = proxy.DirectTestResult{Model: "first-fetched", Error: "https://user:secret@ka.example?key=secret: timeout"}
+	service := NewService(db, caller, nil, nil)
+	service.SetConfig(Config{DefaultIdleDays: 15})
+
+	event, err := service.SendNow(context.Background(), channelID)
+	if err != nil {
+		t.Fatalf("SendNow: %v", err)
+	}
+	if event.Error != "keepalive request failed" {
+		t.Fatalf("event error = %q, want generic safe failure", event.Error)
+	}
+	events, err := db.Channel.RecentKeepaliveEvents(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].Error != event.Error {
+		t.Fatalf("persisted events = %+v, want generic safe failure", events)
 	}
 }

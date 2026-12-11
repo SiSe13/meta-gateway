@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -112,9 +111,12 @@ type TransitPassiveAggregate struct {
 // operators paste what they have; the discovery file is always read from the
 // host root, which is where the protocol defines it.
 func ResolveTransitDiscovery(ctx context.Context, client *http.Client, rawURL string) (*TransitDiscovery, string, error) {
-	parsed, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil || parsed.Host == "" {
-		return nil, "", fmt.Errorf("invalid probe source url")
+	if err := ValidateSourceURL(rawURL); err != nil {
+		return nil, "", err
+	}
+	parsed, err := parseHTTPSourceURL(rawURL)
+	if err != nil {
+		return nil, "", err
 	}
 	base := parsed.Scheme + "://" + parsed.Host
 	body, err := getBody(ctx, client, base+"/.well-known/ai-transit.json")
@@ -123,7 +125,7 @@ func ResolveTransitDiscovery(ctx context.Context, client *http.Client, rawURL st
 	}
 	var discovery TransitDiscovery
 	if err := json.Unmarshal(body, &discovery); err != nil {
-		return nil, "", fmt.Errorf("the site publishes no transit discovery document: %w", err)
+		return nil, "", fmt.Errorf("the site publishes no valid transit discovery document")
 	}
 	if strings.TrimSpace(discovery.SnapshotURL) == "" {
 		return nil, "", fmt.Errorf("the transit discovery document names no snapshot url")

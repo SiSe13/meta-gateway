@@ -15,7 +15,7 @@ const MAX_ROWS = 12;
 /** How many rows the API is asked for: enough to survive a burst of notices. */
 const FETCH_ROWS = 60;
 
-const SEEN_KEY = "meta-gateway.site-news-seen";
+const SEEN_KEY = "balbo.site-news-seen";
 
 /**
  * 上游站点消息：what each upstream site publishes on its own notice board.

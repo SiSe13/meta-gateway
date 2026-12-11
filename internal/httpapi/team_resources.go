@@ -10,10 +10,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	chimw "github.com/go-chi/chi/v5/middleware"
 	"github.com/lan/balbo/internal/auth"
 	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/store"
 )
 
 type teamKeyView struct {
@@ -142,9 +144,15 @@ func (h *TeamHandler) validateKey(w http.ResponseWriter, r *http.Request, in *te
 		return false
 	}
 	if in.PlanID > 0 {
-		access, err := h.userAccess(teamActor(r).User.ID)
+		if _, ok := h.routingAllowed(w, r); !ok {
+			return false
+		}
 		var count int
-		if err != nil || !access.AllowRouting || h.db.QueryRow(`SELECT count(*) FROM team_route_plans WHERE id=? AND user_id=?`, in.PlanID, teamActor(r).User.ID).Scan(&count) != nil || count != 1 {
+		if err := h.db.QueryRow(`SELECT count(*) FROM team_route_plans WHERE id=? AND user_id=?`, in.PlanID, teamActor(r).User.ID).Scan(&count); err != nil {
+			teamFail(w, http.StatusInternalServerError, "load_failed")
+			return false
+		}
+		if count != 1 {
 			teamFail(w, 403, "invalid_plan")
 			return false
 		}
@@ -219,6 +227,10 @@ func (h *TeamHandler) updateKey(w http.ResponseWriter, r *http.Request) {
 	}
 	if patch.PlanID != nil {
 		in.PlanID = *patch.PlanID
+	} else {
+		// 仅校验本次明确提交的绑定；未提交 plan_id 时，PATCH 必须保留旧值，
+		// 不能因功能开关或账号权限变化而阻止名称、有效期等无关字段更新。
+		in.PlanID = 0
 	}
 	if !h.validateKey(w, r, &in) {
 		return
@@ -339,9 +351,16 @@ func (h *TeamHandler) adminCandidates(w http.ResponseWriter, r *http.Request) {
 	teamJSON(w, 200, items)
 }
 func (h *TeamHandler) myCandidates(w http.ResponseWriter, r *http.Request) {
+	s, settingsOK := h.settingsForRequest(w)
+	if !settingsOK {
+		return
+	}
 	a, err := h.userAccess(teamActor(r).User.ID)
-	s, _ := h.settings()
-	if err != nil || !a.AllowRouting || !s.Branding.ShowRouting {
+	if err != nil {
+		teamFail(w, http.StatusServiceUnavailable, "authorization_unavailable")
+		return
+	}
+	if !a.AllowRouting || !s.Branding.ShowRouting {
 		teamFail(w, 403, "routing_not_allowed")
 		return
 	}
@@ -499,9 +518,16 @@ func (h *TeamHandler) validateArrangement(w http.ResponseWriter, a *domain.TeamA
 }
 
 func (h *TeamHandler) routingAllowed(w http.ResponseWriter, r *http.Request) (*domain.TeamAccess, bool) {
+	s, settingsOK := h.settingsForRequest(w)
+	if !settingsOK {
+		return nil, false
+	}
 	a, err := h.userAccess(teamActor(r).User.ID)
-	s, _ := h.settings()
-	if err != nil || !a.AllowRouting || !s.Branding.ShowRouting {
+	if err != nil {
+		teamFail(w, http.StatusServiceUnavailable, "authorization_unavailable")
+		return a, false
+	}
+	if !a.AllowRouting || !s.Branding.ShowRouting {
 		teamFail(w, 403, "routing_not_allowed")
 		return a, false
 	}
@@ -516,7 +542,6 @@ func (h *TeamHandler) myPlans(w http.ResponseWriter, r *http.Request) {
 		teamFail(w, 500, "load_failed")
 		return
 	}
-	defer rows.Close()
 	items := []teamPlan{}
 	for rows.Next() {
 		var p teamPlan
@@ -535,6 +560,14 @@ func (h *TeamHandler) myPlans(w http.ResponseWriter, r *http.Request) {
 		p.Default = isDefault == 1
 		items = append(items, p)
 	}
+	if err := rows.Err(); err != nil {
+		teamFail(w, 500, "load_failed")
+		return
+	}
+	if err := rows.Close(); err != nil {
+		teamFail(w, 500, "load_failed")
+		return
+	}
 	teamJSON(w, 200, items)
 }
 func (h *TeamHandler) savePlan(w http.ResponseWriter, r *http.Request) {
@@ -547,6 +580,10 @@ func (h *TeamHandler) savePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.TrimSpace(in.Name) == "" || len(in.Name) > 80 {
+		teamFail(w, 400, "invalid_plan")
+		return
+	}
+	if !(domain.TeamRouteArrangement{Routes: in.Routes}).Valid() {
 		teamFail(w, 400, "invalid_plan")
 		return
 	}
@@ -660,9 +697,7 @@ func (h *TeamHandler) RelayMiddleware(next http.Handler) http.Handler {
 	})
 }
 func (h *TeamHandler) myRequests(w http.ResponseWriter, r *http.Request) {
-	s, _ := h.settings()
-	if !s.Branding.ShowUsage {
-		teamFail(w, 403, "usage_disabled")
+	if !h.requireUsageEnabled(w) {
 		return
 	}
 	since, until, ok := parseTimeRange(w, r.URL.Query())
@@ -692,12 +727,23 @@ func (h *TeamHandler) myRequests(w http.ResponseWriter, r *http.Request) {
 	modelExpression := `COALESCE((SELECT model FROM usage_records WHERE request_id=q.request_id AND user_id=q.user_id ORDER BY id DESC LIMIT 1),
 		(SELECT model FROM proxy_logs WHERE request_id=q.request_id AND downstream_key_id=q.key_id ORDER BY id DESC LIMIT 1),'')`
 	if model := strings.TrimSpace(r.URL.Query().Get("model")); model != "" {
-		if len(model) > 256 {
+		if utf8.RuneCountInString(model) > maxProxyLogFilterRunes {
 			teamFail(w, 400, "invalid_request")
 			return
 		}
 		where += ` AND ` + modelExpression + `=?`
 		args = append(args, model)
+	}
+	if raw := strings.TrimSpace(r.URL.Query().Get("slow_only")); raw != "" {
+		slowOnly, err := strconv.ParseBool(raw)
+		if err != nil {
+			teamFail(w, 400, "invalid_request")
+			return
+		}
+		if slowOnly {
+			where += ` AND q.latency_ms>=?`
+			args = append(args, store.SlowRequestThresholdMS)
+		}
 	}
 	switch r.URL.Query().Get("status") {
 	case "", "all":
@@ -710,12 +756,13 @@ func (h *TeamHandler) myRequests(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if search := strings.TrimSpace(r.URL.Query().Get("q")); search != "" {
-		if len(search) > 128 {
+		if utf8.RuneCountInString(search) > 128 {
 			teamFail(w, 400, "invalid_request")
 			return
 		}
-		where += ` AND instr(q.request_id,?)>0`
-		args = append(args, search)
+		// 成员只能检索自己可见的模型、入口路径和请求 ID，不查询上游错误或内部地址。
+		where += ` AND (instr(` + modelExpression + `,?)>0 OR instr(q.path,?)>0 OR instr(q.request_id,?)>0)`
+		args = append(args, search, search, search)
 	}
 	rows, err := h.db.Query(`SELECT q.request_id,q.key_id,q.path,q.status,q.latency_ms,q.created_at,
 		`+modelExpression+`,
@@ -727,13 +774,20 @@ func (h *TeamHandler) myRequests(w http.ResponseWriter, r *http.Request) {
 		(SELECT SUM(cache_creation_tokens) FROM usage_records WHERE request_id=q.request_id AND user_id=q.user_id),
 		(SELECT COUNT(*) FROM proxy_logs WHERE request_id=q.request_id AND downstream_key_id=q.key_id),
 		COALESCE((SELECT name FROM downstream_keys WHERE id=q.key_id AND user_id=q.user_id),''),
-		COALESCE((SELECT client_family FROM proxy_logs WHERE request_id=q.request_id AND downstream_key_id=q.key_id ORDER BY id DESC LIMIT 1),''),
-		COALESCE((SELECT client_ua FROM proxy_logs WHERE request_id=q.request_id AND downstream_key_id=q.key_id ORDER BY id DESC LIMIT 1),''),
-		COALESCE((SELECT reasoning_effort FROM proxy_logs WHERE request_id=q.request_id AND downstream_key_id=q.key_id ORDER BY id DESC LIMIT 1),''),
-		COALESCE((SELECT mapped_reasoning_effort FROM proxy_logs WHERE request_id=q.request_id AND downstream_key_id=q.key_id ORDER BY id DESC LIMIT 1),''),
-		COALESCE((SELECT first_byte_ms FROM proxy_logs WHERE request_id=q.request_id AND downstream_key_id=q.key_id ORDER BY id DESC LIMIT 1),0),
-		COALESCE((SELECT stream FROM proxy_logs WHERE request_id=q.request_id AND downstream_key_id=q.key_id ORDER BY id DESC LIMIT 1),0)
-		FROM team_requests q WHERE `+where+` ORDER BY q.rowid DESC LIMIT 200`, args...)
+		COALESCE(pl.client_family,''),
+		COALESCE(pl.client_ua,''),
+		COALESCE(pl.reasoning_effort,''),
+		COALESCE(pl.mapped_reasoning_effort,''),
+		COALESCE(pl.first_byte_ms,0),
+		COALESCE(pl.stream,0),
+		COALESCE(pl.tokens_per_second,0),
+		COALESCE(pl.client_ip,'')
+		FROM team_requests q
+		LEFT JOIN proxy_logs pl ON pl.id = (
+			SELECT MAX(candidate.id) FROM proxy_logs candidate
+			WHERE candidate.request_id=q.request_id AND candidate.downstream_key_id=q.key_id
+		)
+		WHERE `+where+` ORDER BY q.rowid DESC LIMIT 200`, args...)
 	if err != nil {
 		teamFail(w, 500, "load_failed")
 		return
@@ -764,19 +818,29 @@ func (h *TeamHandler) myRequests(w http.ResponseWriter, r *http.Request) {
 		ClientFamily string `json:"client_family,omitempty"`
 		ClientUA     string `json:"client_ua,omitempty"`
 		// 只读取当前账户令牌对应的最终尝试，补齐成员可见的推理强度和首字节耗时。
-		ReasoningEffort       string `json:"reasoning_effort,omitempty"`
-		MappedReasoningEffort string `json:"mapped_reasoning_effort,omitempty"`
-		FirstByteMS           int64  `json:"first_byte_ms"`
-		Stream                bool   `json:"stream"`
+		ReasoningEffort       string  `json:"reasoning_effort,omitempty"`
+		MappedReasoningEffort string  `json:"mapped_reasoning_effort,omitempty"`
+		FirstByteMS           int64   `json:"first_byte_ms"`
+		Stream                bool    `json:"stream"`
+		TokensPerSecond       float64 `json:"tokens_per_second"`
+		ClientIP              string  `json:"client_ip,omitempty"`
 	}
 	items := []item{}
 	for rows.Next() {
 		var v item
-		if rows.Scan(&v.RequestID, &v.KeyID, &v.Path, &v.Status, &v.Latency, &v.CreatedAt, &v.Model, &v.Tokens, &v.Cost, &v.PromptTokens, &v.CompletionTokens, &v.CacheReadTokens, &v.CacheCreationTokens, &v.Attempts, &v.KeyName, &v.ClientFamily, &v.ClientUA, &v.ReasoningEffort, &v.MappedReasoningEffort, &v.FirstByteMS, &v.Stream) != nil {
+		if rows.Scan(&v.RequestID, &v.KeyID, &v.Path, &v.Status, &v.Latency, &v.CreatedAt, &v.Model, &v.Tokens, &v.Cost, &v.PromptTokens, &v.CompletionTokens, &v.CacheReadTokens, &v.CacheCreationTokens, &v.Attempts, &v.KeyName, &v.ClientFamily, &v.ClientUA, &v.ReasoningEffort, &v.MappedReasoningEffort, &v.FirstByteMS, &v.Stream, &v.TokensPerSecond, &v.ClientIP) != nil {
 			teamFail(w, 500, "load_failed")
 			return
 		}
 		items = append(items, v)
+	}
+	if err := rows.Err(); err != nil {
+		teamFail(w, 500, "load_failed")
+		return
+	}
+	if err := rows.Close(); err != nil {
+		teamFail(w, 500, "load_failed")
+		return
 	}
 	teamJSON(w, 200, items)
 }

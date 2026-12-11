@@ -1,8 +1,10 @@
 package store
 
 import (
-	"github.com/lan/balbo/internal/domain"
+	"database/sql"
 	"strings"
+
+	"github.com/lan/balbo/internal/domain"
 )
 
 // UpdateConfiguration is the full configuration form, with an explicit flag
@@ -63,6 +65,16 @@ func (s *RouteMemberStore) PatchConfiguration(r *domain.RouteMember, fields map[
 	}
 	updates = append(updates, "updated_at=datetime('now')")
 	args = append(args, r.ID)
-	_, err := s.db.Exec("UPDATE route_members SET "+strings.Join(updates, ",")+" WHERE id=?", args...)
-	return err
+	result, err := s.db.Exec("UPDATE route_members SET "+strings.Join(updates, ",")+" WHERE id=?", args...)
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }

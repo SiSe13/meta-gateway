@@ -61,8 +61,8 @@ func TestDeterministicRFC6238Vector(t *testing.T) {
 }
 
 func TestURIShape(t *testing.T) {
-	uri := totp.URI("MetaGateway", "admin", "ABCDEFGHIJKLMNOPQRSTUVWX234567")
-	if uri != "otpauth://totp/MetaGateway:admin?secret=ABCDEFGHIJKLMNOPQRSTUVWX234567&issuer=MetaGateway&algorithm=SHA1&digits=6&period=30" {
+	uri := totp.URI("Balbo", "admin", "ABCDEFGHIJKLMNOPQRSTUVWX234567")
+	if uri != "otpauth://totp/Balbo:admin?secret=ABCDEFGHIJKLMNOPQRSTUVWX234567&issuer=Balbo&algorithm=SHA1&digits=6&period=30" {
 		t.Fatalf("uri = %s", uri)
 	}
 }

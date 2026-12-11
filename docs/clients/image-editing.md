@@ -1,6 +1,6 @@
 # 图片生成与编辑
 
-Meta Gateway 的原生图片入口是 `POST /v1/images/generations` 和 `POST /v1/images/edits`。图片编辑不是 `/edit`，也不要求图片模型支持 `/v1/chat/completions`。
+Balbo 的原生图片入口是 `POST /v1/images/generations` 和 `POST /v1/images/edits`。图片编辑不是 `/edit`，也不要求图片模型支持 `/v1/chat/completions`。
 
 | 模型/上游形态 | 生成 | 编辑 | 工作台默认编码 |
 | --- | --- | --- | --- |

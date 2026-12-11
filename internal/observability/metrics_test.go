@@ -16,7 +16,12 @@ func TestRegistryUsesBoundedHTTPLabels(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := output.String()
-	for _, expected := range []string{`meta_gateway_ready 1`, `method="GET"`, `route="/admin/sites/{id}"`, `status_class="2xx"`, `scope="admin"`} {
+	for _, expected := range []string{
+		`balbo_ready 1`, `meta_gateway_ready 1`,
+		`balbo_http_requests_total{method="GET"`, `meta_gateway_http_requests_total{method="GET"`,
+		`balbo_rate_limit_rejections_total{scope="admin"} 1`, `meta_gateway_rate_limit_rejections_total{scope="admin"} 1`,
+		`route="/admin/sites/{id}"`, `status_class="2xx"`,
+	} {
 		if !strings.Contains(text, expected) {
 			t.Fatalf("missing %q in %s", expected, text)
 		}

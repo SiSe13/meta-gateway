@@ -25,8 +25,8 @@ describe("database backups panel", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "zh-CN");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "zh-CN");
+    localStorage.setItem("balbo.admin-token", "test-token");
     createObjectURLDescriptor = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
     revokeObjectURLDescriptor = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
   });

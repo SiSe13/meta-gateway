@@ -41,6 +41,10 @@ func TestGCDeletesOrphansAndKeepsValidRows(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO proxy_logs (request_id, channel_id, route_id, model, status, created_at) VALUES ('orphan-log', 9999, 9999, 'x', 200, datetime('now'))`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.Exec(`INSERT INTO decision_snapshots (request_id, route_id, selected_channel_id, model, attempt, payload, created_at)
+		VALUES ('orphan-decision', 9999, 9999, 'x', 1, '{}', datetime('now'))`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.Exec(`INSERT INTO channel_health_history (channel_id, ok, latency_ms, verdict, probed_at) VALUES (9999, 0, 5, 'timeout', datetime('now'))`); err != nil {
 		t.Fatal(err)
 	}
@@ -59,6 +63,12 @@ func TestGCDeletesOrphansAndKeepsValidRows(t *testing.T) {
 	var kept int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM proxy_logs WHERE request_id = 'orphan-log'`).Scan(&kept); err != nil || kept != 1 {
 		t.Fatalf("orphan proxy log kept = %d, err = %v, want 1", kept, err)
+	}
+	if res.DecisionSnaps != 0 {
+		t.Fatalf("decision_snapshots deleted = %d, want 0 (audit history is age-pruned)", res.DecisionSnaps)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM decision_snapshots WHERE request_id = 'orphan-decision'`).Scan(&kept); err != nil || kept != 1 {
+		t.Fatalf("orphan decision snapshot kept = %d, err = %v, want 1", kept, err)
 	}
 	if res.HealthHistory != 1 {
 		t.Fatalf("health_history deleted = %d, want 1", res.HealthHistory)

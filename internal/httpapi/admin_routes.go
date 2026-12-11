@@ -40,6 +40,19 @@ func (h *AdminHandler) listRouteOverviews(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, routes)
 }
 
+func (h *AdminHandler) requireRouteExists(w http.ResponseWriter, id int64) bool {
+	route, err := h.db.Route.GetByID(id)
+	if err != nil {
+		writeStoreError(w, err)
+		return false
+	}
+	if route == nil {
+		writeError(w, http.StatusNotFound, "route not found")
+		return false
+	}
+	return true
+}
+
 func (h *AdminHandler) createRoute(w http.ResponseWriter, r *http.Request) {
 	// auto_match_channel_ids is a create-time directive, not route state: it
 	// attaches one member per listed channel that verifiably serves the model,
@@ -57,6 +70,7 @@ func (h *AdminHandler) createRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rt := body.Route
+	rt.ModelPattern = strings.TrimSpace(rt.ModelPattern)
 	if rt.ModelPattern == "" {
 		writeError(w, http.StatusBadRequest, "model_pattern is required")
 		return
@@ -76,6 +90,7 @@ func (h *AdminHandler) createRoute(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
+	markAuditResource(r, "route", id)
 	h.modelsCache.Invalidate()
 	// A model that was just routed should not need a manual catalog sync: the
 	// built-in classifier lands inline and the external indexes are consulted
@@ -176,12 +191,16 @@ func (h *AdminHandler) updateRoute(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !h.requireRouteExists(w, id) {
+		return
+	}
 	var rt domain.Route
 	if err := decodeJSON(w, r, &rt, 0, false); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
 	rt.ID = id
+	rt.ModelPattern = strings.TrimSpace(rt.ModelPattern)
 	if rt.ModelPattern == "" {
 		writeError(w, http.StatusBadRequest, "model_pattern is required")
 		return
@@ -209,7 +228,7 @@ func (h *AdminHandler) updateRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if updated == nil {
-		writeError(w, http.StatusInternalServerError, "route vanished after update")
+		writeError(w, http.StatusNotFound, "route not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)
@@ -218,6 +237,9 @@ func (h *AdminHandler) updateRoute(w http.ResponseWriter, r *http.Request) {
 func (h *AdminHandler) deleteRoute(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
 	if !ok {
+		return
+	}
+	if !h.requireRouteExists(w, id) {
 		return
 	}
 	if err := h.db.Route.Delete(id); err != nil {
@@ -237,6 +259,9 @@ func (h *AdminHandler) listRouteMembers(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
+	if !h.requireRouteExists(w, routeID) {
+		return
+	}
 	members, err := h.db.RouteMember.ListByRoute(routeID)
 	if err != nil {
 		writeStoreError(w, err)
@@ -248,6 +273,9 @@ func (h *AdminHandler) listRouteMembers(w http.ResponseWriter, r *http.Request) 
 func (h *AdminHandler) createRouteMember(w http.ResponseWriter, r *http.Request) {
 	routeID, ok := pathID(w, r, "routeId")
 	if !ok {
+		return
+	}
+	if !h.requireRouteExists(w, routeID) {
 		return
 	}
 	var rm domain.RouteMember
@@ -289,6 +317,7 @@ func (h *AdminHandler) createRouteMember(w http.ResponseWriter, r *http.Request)
 		writeStoreError(w, err)
 		return
 	}
+	markAuditResource(r, "route_member", id)
 	created, err := h.db.RouteMember.GetByID(id)
 	if err != nil {
 		writeStoreError(w, err)
@@ -330,8 +359,35 @@ func (h *AdminHandler) updateRouteMember(w http.ResponseWriter, r *http.Request)
 		writeError(w, 400, "invalid member fields")
 		return
 	}
+	for _, identity := range []struct {
+		name string
+		want int64
+	}{
+		{"id", id},
+		{"route_id", existing.RouteID},
+		{"channel_id", existing.ChannelID},
+	} {
+		if value, ok := input[identity.name]; ok {
+			var supplied int64
+			if err := json.Unmarshal(value, &supplied); err != nil || supplied != identity.want {
+				writeError(w, http.StatusBadRequest, "route member identity cannot be changed")
+				return
+			}
+		}
+	}
 	fields := map[string]bool{}
 	for name, value := range input {
+		switch name {
+		case "priority", "weight", "enabled", "auto", "manual_override", "mapping_json", "group_name",
+			"price_prompt_per_1k", "price_completion_per_1k", "price_cache_per_1k", "price_per_request",
+			"price_tiers", "price_schedule":
+		case "id", "route_id", "channel_id", "auto_disabled", "fail_count", "cooldown_until", "last_error",
+			"created_at", "updated_at", "price_source", "price_updated_at":
+			continue
+		default:
+			writeError(w, http.StatusBadRequest, "unknown or read-only member field")
+			return
+		}
 		if strings.TrimSpace(string(value)) != "null" {
 			fields[name] = true
 		}
@@ -427,6 +483,9 @@ func (h *AdminHandler) renameRouteMemberGroup(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
+	if !h.requireRouteExists(w, routeID) {
+		return
+	}
 	var body struct {
 		From string `json:"from"`
 		To   string `json:"to"`
@@ -458,6 +517,9 @@ func (h *AdminHandler) deleteRouteMemberGroup(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
+	if !h.requireRouteExists(w, routeID) {
+		return
+	}
 	name, err := url.PathUnescape(chi.URLParam(r, "name"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid group name")
@@ -476,6 +538,9 @@ func (h *AdminHandler) deleteRouteMemberGroup(w http.ResponseWriter, r *http.Req
 func (h *AdminHandler) copyRouteMemberGroup(w http.ResponseWriter, r *http.Request) {
 	routeID, ok := pathID(w, r, "routeId")
 	if !ok {
+		return
+	}
+	if !h.requireRouteExists(w, routeID) {
 		return
 	}
 	var body struct {

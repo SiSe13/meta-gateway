@@ -1,5 +1,5 @@
 /**
- * Shared inspection of import documents (AAH backups and Meta Gateway exchange
+ * Shared inspection of import documents (AAH backups and Balbo exchange
  * packages). Kept framework-free so the console pages and the setup wizard
  * agree on what a file contains before either of them sends it to the backend.
  */

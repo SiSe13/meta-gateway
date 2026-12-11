@@ -132,7 +132,7 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 	// relays keep one client whose transport is rebuilt when they change. The
 	// pool sizes ride along, which is why they are set here and not in
 	// NewClient's caller.
-	var liveOutbound, liveImage *outbound.LiveClient
+	var liveOutbound, liveImage, liveSiteProbe, liveSiteNews *outbound.LiveClient
 	if dependencies.LiveOutbound != nil {
 		liveOutbound = dependencies.LiveOutbound
 		outboundClient = liveOutbound.Client
@@ -249,6 +249,7 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 		http.Redirect(w, request, target, http.StatusPermanentRedirect)
 	}))
 	teamHandler := NewTeamHandler(db, enc)
+	teamHandler.trustedProxy = clientIPs
 	// 根路径与开发环境保持一致，直接进入控制台首页。
 	r.Get("/", handleLanding)
 	r.Head("/", handleLanding)
@@ -528,9 +529,17 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 	// The hook binds the SSRF policy once, the way the outbound client above
 	// does, so probe requests follow the console-configured global proxy
 	// without ever inheriting the environment's.
-	siteProbeService := siteprobe.NewService(db, logger, func(req *http.Request) (*url.URL, error) {
+	publicReadProxy := func(req *http.Request) (*url.URL, error) {
 		return globalProxy.ForRequest(req, outboundPolicy)
+	}
+	liveSiteProbe = outbound.NewLiveClient(outboundPolicy, outbound.ClientOptions{
+		ResponseHeaderTimeout: cfg.OutboundResponseHeaderTimeout,
+		TLSHandshakeTimeout:   cfg.OutboundTLSHandshakeTimeout,
+		MaxIdleConns:          cfg.OutboundMaxIdleConns,
+		MaxIdleConnsPerHost:   cfg.OutboundMaxIdleConnsPerHost,
+		Proxy:                 publicReadProxy,
 	})
+	siteProbeService := siteprobe.NewService(db, logger, liveSiteProbe.Client)
 	siteProbeScheduler := siteprobe.NewScheduler(siteProbeService,
 		time.Duration(cfg.SiteProbeIntervalSeconds)*time.Second,
 		time.Duration(cfg.SiteProbeJitterSeconds)*time.Second,
@@ -543,9 +552,14 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 	// /api/status → data.announcements). Read-only, public endpoints, no token —
 	// the same network view as the probe collector, bound to the console's global
 	// proxy the same way and never to the environment's.
-	siteNewsService := sitenews.NewService(db, logger, func(req *http.Request) (*url.URL, error) {
-		return globalProxy.ForRequest(req, outboundPolicy)
+	liveSiteNews = outbound.NewLiveClient(outboundPolicy, outbound.ClientOptions{
+		ResponseHeaderTimeout: cfg.OutboundResponseHeaderTimeout,
+		TLSHandshakeTimeout:   cfg.OutboundTLSHandshakeTimeout,
+		MaxIdleConns:          cfg.OutboundMaxIdleConns,
+		MaxIdleConnsPerHost:   cfg.OutboundMaxIdleConnsPerHost,
+		Proxy:                 publicReadProxy,
 	})
+	siteNewsService := sitenews.NewService(db, logger, liveSiteNews.Client)
 	siteNewsScheduler := sitenews.NewScheduler(siteNewsService,
 		time.Duration(cfg.SiteNewsIntervalSeconds)*time.Second, 0, logger)
 	siteNewsScheduler.Start()
@@ -706,12 +720,10 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 					DefaultIdleDays: defaultIdleDays,
 				})
 			},
-			// Outbound limits hot reload. The two relays share one client each, so the
-			// transport underneath them is rebuilt here and the next request picks up
-			// the new timeouts; the connect timeout lives on the policy's dialer. The
-			// image client keeps its own, longer ceiling. An embedder that injected
-			// its own client keeps it untouched (both live clients are nil then),
-			// which is the documented contract for injected dependencies.
+			// Outbound limits hot reload rebuilds every gateway-owned transport; the
+			// connect timeout lives on the shared policy dialer. Image writes keep
+			// their longer header ceiling, while public site reads use the normal one.
+			// Injected relay clients remain caller-owned and are not rebuilt.
 			SetOutboundLimits: func(limits runtimeconfig.OutboundLimits) {
 				outboundPolicy.SetDialTimeout(limits.ConnectTimeout)
 				if liveOutbound != nil {
@@ -725,6 +737,22 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 				if liveImage != nil {
 					liveImage.Rebuild(outbound.ClientOptions{
 						ResponseHeaderTimeout: limits.ImageHeaderTimeout,
+						TLSHandshakeTimeout:   limits.TLSTimeout,
+						MaxIdleConns:          limits.MaxIdleConns,
+						MaxIdleConnsPerHost:   limits.MaxIdleConnsPerHost,
+					})
+				}
+				if liveSiteProbe != nil {
+					liveSiteProbe.Rebuild(outbound.ClientOptions{
+						ResponseHeaderTimeout: limits.HeaderTimeout,
+						TLSHandshakeTimeout:   limits.TLSTimeout,
+						MaxIdleConns:          limits.MaxIdleConns,
+						MaxIdleConnsPerHost:   limits.MaxIdleConnsPerHost,
+					})
+				}
+				if liveSiteNews != nil {
+					liveSiteNews.Rebuild(outbound.ClientOptions{
+						ResponseHeaderTimeout: limits.HeaderTimeout,
 						TLSHandshakeTimeout:   limits.TLSTimeout,
 						MaxIdleConns:          limits.MaxIdleConns,
 						MaxIdleConnsPerHost:   limits.MaxIdleConnsPerHost,

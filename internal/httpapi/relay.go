@@ -800,9 +800,17 @@ func (h *RelayHandler) ensureQuota(w http.ResponseWriter, r *http.Request) bool 
 	}
 	// Tenant group quota: enforced on top of the key quota. Absent groups are
 	// unlimited (Group.Get returns a zero-quota group for unknown names).
-	if groupName := key.GroupName; groupName != "" && h.db.Group != nil {
+	if groupName := key.GroupName; groupName != "" {
+		if h.db.Group == nil {
+			writeError(w, http.StatusServiceUnavailable, "group quota unavailable")
+			return false
+		}
 		group, err := h.db.Group.Get(groupName)
-		if err == nil && groupQuotaExceeded(group) {
+		if err != nil || group == nil {
+			writeError(w, http.StatusServiceUnavailable, "group quota unavailable")
+			return false
+		}
+		if groupQuotaExceeded(group) {
 			writeError(w, http.StatusPaymentRequired, "group quota exceeded")
 			return false
 		}

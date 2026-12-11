@@ -70,7 +70,7 @@ describe("action menus and overlays", () => {
   });
 
   it("closes the menu before its parent dialog on Escape", () => {
-    localStorage.setItem("meta-gateway.locale", "en");
+    localStorage.setItem("balbo.locale", "en");
     const close = vi.fn();
     render(
       <I18nProvider>
@@ -117,7 +117,7 @@ describe("action menus and overlays", () => {
   });
 
   it("keeps a pending destructive action visible until it settles", () => {
-    localStorage.setItem("meta-gateway.locale", "en");
+    localStorage.setItem("balbo.locale", "en");
     const close = vi.fn();
     const confirm = vi.fn();
     render(

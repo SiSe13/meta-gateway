@@ -176,6 +176,27 @@ func TestCreateCredentialSkipsDuplicateAPIKeyForSameSite(t *testing.T) {
 	if duplicate["id"] != first["id"] || duplicate["meta_json"] != `{"name":"original"}` || duplicate["priority"] != float64(domain.CredentialPriorityPreferred) {
 		t.Fatalf("duplicate should preserve the existing credential: first=%v duplicate=%v", first, duplicate)
 	}
+	// 重复 Key 不能绕过其它字段的输入校验。
+	invalidRequests := []struct {
+		name   string
+		fields map[string]any
+	}{
+		{name: "status", fields: map[string]any{"status": "bogus"}},
+		{name: "metadata", fields: map[string]any{"meta_json": `{"platform_user_id":0}`}},
+		{name: "priority", fields: map[string]any{"priority": domain.CredentialPriorityMax + 1}},
+	}
+	for _, tc := range invalidRequests {
+		t.Run(tc.name, func(t *testing.T) {
+			request := map[string]any{"kind": "api_key", "secret": "same-key"}
+			for key, value := range tc.fields {
+				request[key] = value
+			}
+			status, _, _ := adminCall(t, srv.URL, "POST", path, request)
+			if status != http.StatusBadRequest {
+				t.Fatalf("invalid %s on duplicate key returned %d, want 400", tc.name, status)
+			}
+		})
+	}
 	credentials, err := db.Credential.ListBySite(siteID)
 	if err != nil {
 		t.Fatal(err)

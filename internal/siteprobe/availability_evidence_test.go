@@ -158,6 +158,28 @@ func TestRatioOnlyReadingStillGetsACell(t *testing.T) {
 	}
 }
 
+func TestExternalHistoryIndexDropsInvalidMetrics(t *testing.T) {
+	db, service, siteID, _ := newEvidenceFixture(t)
+	now := time.Now().UTC()
+	points := []store.ExternalHistoryPoint{
+		{SiteID: siteID, Source: SourceWatchbot, RawModel: "valid", Ratio: 0.9,
+			RequestCount: 10, SuccessCount: 9, FailureCount: 1, At: now},
+		{SiteID: siteID, Source: SourceWatchbot, RawModel: "invalid", Ratio: 1.2,
+			RequestCount: 10, SuccessCount: 10, At: now},
+	}
+	if err := db.AppendSiteProbeExternalHistory(points); err != nil {
+		t.Fatalf("append external history: %v", err)
+	}
+
+	index := service.externalHistoryIndex(now.Add(-time.Hour))
+	if got := len(index[externalKey(siteID, "valid")]); got != 1 {
+		t.Fatalf("valid history points = %d, want 1", got)
+	}
+	if got := len(index[externalKey(siteID, "invalid")]); got != 0 {
+		t.Fatalf("invalid history points = %d, want 0", got)
+	}
+}
+
 // newEvidenceFixture opens a store with one site and one channel on it — the two
 // things every reading the panel shows is keyed by.
 func newEvidenceFixture(t *testing.T) (*store.DB, *Service, int64, int64) {
@@ -180,7 +202,7 @@ func newEvidenceFixture(t *testing.T) (*store.DB, *Service, int64, int64) {
 	if err != nil {
 		t.Fatalf("create channel: %v", err)
 	}
-	service := NewService(db, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	service := NewService(db, slog.New(slog.NewTextHandler(io.Discard, nil)), siteProbeTestClient(t))
 	return db, service, siteID, channelID
 }
 

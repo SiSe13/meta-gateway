@@ -25,6 +25,12 @@ describe("system log action labels", () => {
     expect(auditActionLabel("admin.admin.create", (key) => translate("zh-CN", key))).toBe(
       "创建管理员",
     );
+    expect(auditActionLabel("team.user.concurrency", (key) => translate("zh-CN", key))).toBe(
+      "调整成员并发上限",
+    );
+    expect(auditActionLabel("self_update.apply", (key) => translate("zh-CN", key))).toBe(
+      "执行服务端更新",
+    );
   });
 
   it("translates standard admin resources and verbs", () => {
@@ -55,10 +61,10 @@ describe("system log actor and resource labels", () => {
     ).toBe("主力通道");
   });
 
-  it("keeps the localized ID fallback for deleted or unnamed records", () => {
+  it("keeps the localized resource ID for deleted or unnamed records", () => {
     expect(auditActorLabel({ actor_kind: "user", actor_id: 7 } as never, t)).toBe("团队成员");
     expect(auditResourceLabel({ resource_kind: "channel", resource_id: 12 } as never, t)).toBe(
-      "通道",
+      "通道 #12",
     );
   });
 });

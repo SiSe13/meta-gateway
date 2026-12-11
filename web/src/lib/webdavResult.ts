@@ -26,6 +26,9 @@ const messageKeys: Record<string, string> = {
   "invalid request": "exchange.webdavResult.invalidRequest",
   "invalid webdav url": "exchange.webdavResult.invalidUrl",
   "no channels with credentials to back up": "exchange.webdavResult.noCredentials",
+  "remote file is not a balbo exchange backup; upload skipped":
+    "exchange.webdavResult.remoteBackupUnsupported",
+  // 改名前版本返回的旧文案，滚动升级期间仍可能出现。
   "remote file is not a meta gateway exchange backup; upload skipped":
     "exchange.webdavResult.remoteBackupUnsupported",
   "scheduled webdav import disabled": "exchange.webdavResult.importDisabled",

@@ -16,7 +16,7 @@ afterEach(() => {
 
 // 名称选择不改变后端的渠道关联，也不静默丢弃失效关联。
 it("shows excluded channel names and saves selected ids", async () => {
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
   const saved: Record<string, unknown>[] = [];
   vi.stubGlobal(
     "fetch",

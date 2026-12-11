@@ -52,6 +52,8 @@ import { useI18n } from "../i18n";
 import { useSession } from "../session";
 import { useOperatingMode } from "../hooks/useOperatingMode";
 import { memberKeysSource } from "../member/MemberKeysSource";
+import { accountRequest } from "../team/transport";
+import type { Account, Plan } from "../team/types";
 import { parseQuotaInput } from "./keys/quotaInput";
 import { mappingRealName } from "../lib/alias";
 import {
@@ -360,6 +362,15 @@ function aliasReals(overview: RouteOverview): string[] {
 export function Keys() {
   const { client, role } = useSession();
   const member = role === "member";
+  const memberAccount = useQuery({
+    queryKey: ["me", "account"],
+    queryFn: ({ signal }) => accountRequest<Account>("/me", { signal }),
+    enabled: member,
+    staleTime: 60_000,
+  });
+  const memberCanBindPlans = Boolean(
+    memberAccount.data?.user.allow_routing && memberAccount.data.branding.show_routing,
+  );
   const service = useMemo(() => api(client!), [client]);
   // The tenant-group vocabulary belongs to the multi-user area, so it is shown
   // only while that area is on. Resolved here, in the console's own wrapper:
@@ -396,7 +407,16 @@ export function Keys() {
           },
     [client, member, service],
   );
-  return <KeysView source={source} caps={member ? MEMBER_KEY_CAPS : ADMIN_KEY_CAPS} team={team} />;
+  const caps = member ? { ...MEMBER_KEY_CAPS, planBinding: memberCanBindPlans } : ADMIN_KEY_CAPS;
+  return (
+    <KeysView
+      source={source}
+      caps={caps}
+      team={team}
+      routePlanScope={memberAccount.data?.user.id}
+      usageVisible={!member || memberAccount.data?.branding?.show_usage !== false}
+    />
+  );
 }
 
 /**
@@ -413,6 +433,8 @@ export function KeysView({
   caps,
   team = false,
   extraRowActions,
+  routePlanScope,
+  usageVisible = true,
 }: {
   source: KeysSource;
   caps: KeysCapabilities;
@@ -426,6 +448,9 @@ export function KeysView({
   team?: boolean;
   /** Member-only actions appended to each row ("connect", …). */
   extraRowActions?: (key: DownstreamKey) => ActionMenuItem[];
+  /** Account key for private plan queries; prevents cross-member cache reuse. */
+  routePlanScope?: number;
+  usageVisible?: boolean;
 }) {
   const { t } = useI18n();
   useCurrency();
@@ -484,6 +509,7 @@ export function KeysView({
   const usage = useQuery({
     queryKey: ["usage-summary", caps.upstream ? "admin" : "member"],
     queryFn: ({ signal }) => source.usageSummary(signal),
+    enabled: usageVisible,
   });
   const modelRoutes = useQuery({
     queryKey: ["route-overviews", caps.upstream ? "admin" : "member"],
@@ -496,6 +522,12 @@ export function KeysView({
   const metadata = useQuery({
     queryKey: ["model-metadata", caps.upstream ? "admin" : "member"],
     queryFn: ({ signal }) => source.modelMetadata(signal),
+  });
+  const routePlans = useQuery({
+    queryKey: ["member-route-plans", routePlanScope],
+    queryFn: ({ signal }) => source.routePlans!(signal),
+    enabled: caps.planBinding && !!source.routePlans,
+    staleTime: 60_000,
   });
   const tenantGroups = useQuery({
     queryKey: ["key-groups"],
@@ -844,23 +876,27 @@ export function KeysView({
             },
             {
               label: t("keys.stat.usedTokens"),
-              value:
-                query.isPending || usage.isPending || usage.isError
+              value: !usageVisible
+                ? "—"
+                : query.isPending || usage.isPending || usage.isError
                   ? "—"
                   : formatTokens(usage.data?.total_tokens ?? totalUsed),
               tone: "info",
             },
             {
               label: t("keys.stat.requests"),
-              value:
-                usage.isPending || usage.isError
+              value: !usageVisible
+                ? "—"
+                : usage.isPending || usage.isError
                   ? "—"
                   : formatNumber(usage.data?.request_count ?? 0),
               tone: "warning",
             },
           ]}
         />
-        {usage.isError ? <ErrorState error={usage.error} retry={() => usage.refetch()} /> : null}
+        {usageVisible && usage.isError ? (
+          <ErrorState error={usage.error} retry={() => usage.refetch()} />
+        ) : null}
 
         <Panel className="ops-list-panel">
           <div className="workspace-filter-row keys-toolbar">
@@ -1189,6 +1225,10 @@ export function KeysView({
           modelsByGroup={modelsByGroup}
           routeGroupNames={caps.upstream ? (routeGroups.data?.groups ?? []) : []}
           tenantGroupNames={showTeam ? (tenantGroups.data?.groups ?? []) : []}
+          canBindPlan={caps.planBinding}
+          routePlans={routePlans.data ?? []}
+          routePlansPending={routePlans.isPending && caps.planBinding}
+          routePlansError={routePlans.error}
         />
       )}
       {edit && (
@@ -1222,6 +1262,7 @@ export function KeysView({
                 // "no route group", and `|| undefined` would omit it instead.
                 route_group_name: v.route_group_name ?? "",
                 group_name: v.group_name ?? "",
+                ...(v.plan_id !== undefined ? { plan_id: v.plan_id } : {}),
                 reset_used: v.reset_used,
               },
             })
@@ -1231,6 +1272,10 @@ export function KeysView({
           modelsByGroup={modelsByGroup}
           routeGroupNames={caps.upstream ? (routeGroups.data?.groups ?? []) : []}
           tenantGroupNames={showTeam ? (tenantGroups.data?.groups ?? []) : []}
+          canBindPlan={caps.planBinding}
+          routePlans={routePlans.data ?? []}
+          routePlansPending={routePlans.isPending && caps.planBinding}
+          routePlansError={routePlans.error}
         />
       )}
       {created && (
@@ -1323,6 +1368,10 @@ function KeyDialog({
   modelsByGroup,
   routeGroupNames,
   tenantGroupNames = [],
+  canBindPlan = false,
+  routePlans = [],
+  routePlansPending = false,
+  routePlansError,
 }: {
   mode: "create" | "edit";
   initial?: DownstreamKey;
@@ -1336,6 +1385,10 @@ function KeyDialog({
   routeGroupNames: string[];
   /** Tenant groups a token can be bound to; empty hides the field entirely. */
   tenantGroupNames?: string[];
+  canBindPlan?: boolean;
+  routePlans?: Plan[];
+  routePlansPending?: boolean;
+  routePlansError?: unknown;
 }) {
   const { t } = useI18n();
   const [name, setName] = useState(initial?.name ?? "");
@@ -1376,6 +1429,7 @@ function KeyDialog({
   const [allowedIPs, setAllowedIPs] = useState(initial?.allowed_ips ?? "");
   const [routeGroup, setRouteGroup] = useState(initial?.route_group_name ?? "");
   const [tenantGroup, setTenantGroup] = useState(initial?.group_name ?? "");
+  const [planID, setPlanID] = useState(String(initial?.plan_id ?? 0));
   const [resetUsed, setResetUsed] = useState(false);
   // Progressive disclosure: billing, model scoping and advanced controls are
   // folded sections so the common path (name + scopes) stays two steps.
@@ -1395,7 +1449,8 @@ function KeyDialog({
       (initial?.expires_at ?? "").trim() ||
       (initial?.allowed_ips ?? "").trim() ||
       (initial?.route_group_name ?? "").trim() ||
-      (initial?.group_name ?? "").trim()
+      (initial?.group_name ?? "").trim() ||
+      (initial?.plan_id ?? 0) > 0
     ) {
       setOpenAdvanced(true);
     }
@@ -1418,6 +1473,25 @@ function KeyDialog({
     Boolean(name.trim()) &&
     quotasValid &&
     (mode === "edit" || !useCustomToken || (trimmedCustom.length >= 16 && !customTooShort));
+  const initialPlanID = initial?.plan_id ?? 0;
+  const showPlanBinding = canBindPlan || (mode === "edit" && initialPlanID > 0);
+  const planOptions = [
+    { value: "0", label: t("keys.planFollowDefault") },
+    ...routePlans.map((plan) => ({
+      value: String(plan.id),
+      label: plan.default ? `${plan.name} (${t("keys.planPersonalDefault")})` : plan.name,
+    })),
+    ...(initialPlanID > 0 && !routePlans.some((plan) => plan.id === initialPlanID)
+      ? [
+          {
+            value: String(initialPlanID),
+            label: t(canBindPlan ? "keys.planLoadingCurrent" : "keys.planUnavailableCurrent", {
+              id: initialPlanID,
+            }),
+          },
+        ]
+      : []),
+  ];
 
   return (
     <Dialog
@@ -1447,6 +1521,9 @@ function KeyDialog({
                 allowed_ips: allowedIPs.trim() || undefined,
                 route_group_name: routeGroup.trim() || undefined,
                 group_name: tenantGroup.trim() || undefined,
+                ...(showPlanBinding && Number(planID) !== initialPlanID
+                  ? { plan_id: Number(planID) }
+                  : {}),
                 reset_used: mode === "edit" ? resetUsed : undefined,
               });
             }}
@@ -1631,6 +1708,22 @@ function KeyDialog({
                 ]}
               />
             </Field>
+            {showPlanBinding ? (
+              <Field label={t("keys.personalPlan")} hint={t("keys.personalPlanHint")}>
+                <SearchableSelect
+                  ariaLabel={t("keys.personalPlan")}
+                  value={planID}
+                  disabled={pending || routePlansPending}
+                  onChange={setPlanID}
+                  options={planOptions}
+                />
+                {routePlansPending ? (
+                  <span className="field-hint">{t("common.loading")}</span>
+                ) : routePlansError ? (
+                  <ErrorState error={routePlansError} />
+                ) : null}
+              </Field>
+            ) : null}
             <div className="split is-tight">
               <Field label={t("keys.expiresAt")} hint={t("keys.expiresAtHint")}>
                 <HeroDatePicker

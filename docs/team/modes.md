@@ -35,7 +35,7 @@
 
 - 偏好只能**收紧**：个人上限不会超过站点设置，也绕不过模型级重试规则。
 - 页面同时显示「站点默认」与按本人偏好计算出的「生效值」，避免看不出差别在哪。
-- 关闭跨渠道转移不改变同渠道 Key 池策略；图像等非幂等请求照旧不重试。
+- 关闭跨渠道转移不改变同渠道模型成员回退与 Key 池策略；图像等非幂等请求照旧不重试。
 - 站长未开放时该面板只读，直接调 API 也会被拒绝（`403 preferences_not_allowed`）。
 
 ## 开启团队模式
@@ -178,7 +178,7 @@ npm run typecheck
 npm test -- --run
 npm run build
 cd ..
-go build -o bin/meta-gateway ./cmd/server
+go build -o bin/balbo ./cmd/server
 ```
 
 `npm run build` 产出**单一**控制台产物到 `internal/webui/dist`，由 `go:embed` 编进二进制。**成员与管理员用的是同一份构建**——角色由服务端按账号判定，前端不做第二套产物。

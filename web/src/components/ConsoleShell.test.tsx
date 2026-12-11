@@ -7,7 +7,7 @@ import { I18nProvider } from "../i18n";
 import { ConsoleShell } from "./ConsoleShell";
 import { Button, Page, PageActions } from "./ui";
 
-beforeEach(() => localStorage.setItem("meta-gateway.locale", "en"));
+beforeEach(() => localStorage.setItem("balbo.locale", "en"));
 afterEach(() => {
   cleanup();
   localStorage.clear();

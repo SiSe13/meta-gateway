@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 
-const STORAGE_KEY = "meta-gateway.plugin-nav-hidden";
+const STORAGE_KEY = "balbo.plugin-nav-hidden";
 // Same-tab listeners need an event of their own: the `storage` event only fires
 // in other tabs, so hiding a plugin would not move the sidebar until reload.
-const CHANGE_EVENT = "meta-gateway:plugin-nav-changed";
+const CHANGE_EVENT = "balbo:plugin-nav-changed";
 
 /**
  * Which plugins are hidden from the sidebar.

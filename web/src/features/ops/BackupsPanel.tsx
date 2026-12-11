@@ -133,7 +133,7 @@ export function BackupsPanel() {
       )}
       <p className="muted panel-note is-spaced">
         {t("ops.restoreNote", {
-          cmd: "meta-gateway restore --from <backup-name>",
+          cmd: "balbo restore --from <backup-name>",
         })}
       </p>
     </Panel>

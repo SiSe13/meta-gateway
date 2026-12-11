@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -436,6 +437,79 @@ func TestTeamKeyPartialPatchPreservesOmittedFields(t *testing.T) {
 	}
 }
 
+func TestTeamKeyPlanCanBeUnboundAfterRoutingPermissionIsRevoked(t *testing.T) {
+	e := newTeamTestEnv(t)
+	e.enable()
+	member := e.member("alice", "member")
+	if _, err := e.db.Exec(`UPDATE team_users SET allow_routing=1 WHERE id=?`, member.userID); err != nil {
+		t.Fatal(err)
+	}
+	result, err := e.db.Exec(
+		`INSERT INTO team_route_plans(user_id,name,members_json,is_default) VALUES(?,?,?,0)`,
+		member.userID, "Pinned", `[]`,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	planID, err := result.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.Exec(`UPDATE team_settings SET branding_json=json_set(branding_json,'$.show_routing',json('false')) WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	member.request("POST", "/me/keys", teamKeyInput{Name: "hidden-plan", PlanID: planID}, 403)
+	if _, err := e.db.Exec(`UPDATE team_settings SET branding_json=json_set(branding_json,'$.show_routing',json('true')) WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	created := member.request("POST", "/me/keys", teamKeyInput{Name: "pinned", PlanID: planID}, 201)
+	var key struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal(created, &key); err != nil {
+		t.Fatal(err)
+	}
+	var boundPlan int64
+	if err := e.db.QueryRow(`SELECT team_plan_id FROM downstream_keys WHERE id=?`, key.ID).Scan(&boundPlan); err != nil {
+		t.Fatal(err)
+	}
+	if boundPlan != planID {
+		t.Fatalf("created key plan=%d, want %d", boundPlan, planID)
+	}
+
+	if _, err := e.db.Exec(`UPDATE team_settings SET branding_json=json_set(branding_json,'$.show_routing',json('false')) WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	member.request("PATCH", fmt.Sprintf("/me/keys/%d", key.ID), map[string]string{"name": "renamed"}, 200)
+	if err := e.db.QueryRow(`SELECT team_plan_id FROM downstream_keys WHERE id=?`, key.ID).Scan(&boundPlan); err != nil {
+		t.Fatal(err)
+	}
+	if boundPlan != planID {
+		t.Fatalf("unrelated key update changed plan=%d, want %d", boundPlan, planID)
+	}
+	if _, err := e.db.Exec(`UPDATE team_settings SET branding_json=json_set(branding_json,'$.show_routing',json('true')) WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := e.db.Exec(`UPDATE team_users SET allow_routing=0 WHERE id=?`, member.userID); err != nil {
+		t.Fatal(err)
+	}
+	member.request("PATCH", fmt.Sprintf("/me/keys/%d", key.ID), map[string]string{"name": "renamed-again"}, 200)
+	if err := e.db.QueryRow(`SELECT team_plan_id FROM downstream_keys WHERE id=?`, key.ID).Scan(&boundPlan); err != nil {
+		t.Fatal(err)
+	}
+	if boundPlan != planID {
+		t.Fatalf("unrelated update after permission revocation changed plan=%d, want %d", boundPlan, planID)
+	}
+	member.request("PATCH", fmt.Sprintf("/me/keys/%d", key.ID), map[string]int64{"plan_id": 0}, 200)
+	if err := e.db.QueryRow(`SELECT team_plan_id FROM downstream_keys WHERE id=?`, key.ID).Scan(&boundPlan); err != nil {
+		t.Fatal(err)
+	}
+	if boundPlan != 0 {
+		t.Fatalf("revoked member could not unbind plan; plan=%d", boundPlan)
+	}
+}
+
 func TestTeamConcurrentKeyLimitAndInviteSingleUse(t *testing.T) {
 	e := newTeamTestEnv(t)
 	e.enable()
@@ -564,6 +638,17 @@ func TestTeamRoutingGrantRevocationAndUsageOwnership(t *testing.T) {
 	if !bytes.Contains(records, []byte(`"tokens":3`)) {
 		t.Fatalf("request usage %s", records)
 	}
+	modelMatches := alice.request("GET", "/me/requests?q=team-model", nil, 200)
+	if !bytes.Contains(modelMatches, []byte(`"model":"team-model"`)) {
+		t.Fatalf("member search did not find its model: %s", modelMatches)
+	}
+	pathMatches := alice.request("GET", "/me/requests?q=completions", nil, 200)
+	if !bytes.Contains(pathMatches, []byte(`"path":"/v1/chat/completions"`)) {
+		t.Fatalf("member search did not find its request path: %s", pathMatches)
+	}
+	if unmatched := alice.request("GET", "/me/requests?q=not-a-request", nil, 200); string(unmatched) != "[]\n" {
+		t.Fatalf("unmatched member search returned rows: %s", unmatched)
+	}
 	// The member sees the same client identity the admin list shows, the raw
 	// User-Agent included: the family is "unknown" for anything the classifier
 	// was not taught (this test client is not in the list), and the string is
@@ -573,6 +658,9 @@ func TestTeamRoutingGrantRevocationAndUsageOwnership(t *testing.T) {
 	}
 	if string(bob.request("GET", "/me/requests", nil, 200)) != "[]\n" {
 		t.Fatal("another user's requests leaked")
+	}
+	if string(bob.request("GET", "/me/requests?q=team-model", nil, 200)) != "[]\n" {
+		t.Fatal("another user's model appeared in member search")
 	}
 	// A grant narrowed after the arrangement was saved still wins: the
 	// arrangement names B, but the policy no longer grants it.
@@ -610,6 +698,31 @@ func TestTeamPasswordRecoveryRevokesSessions(t *testing.T) {
 	b.request("GET", "/me", nil, 401)
 }
 
+func TestTeamPlanRejectsInvalidArrangementBeforeSaving(t *testing.T) {
+	e := newTeamTestEnv(t)
+	e.enable()
+	member := e.member("alice", "member")
+	if _, err := e.db.Exec(`UPDATE team_users SET allow_routing=1 WHERE id=?`, member.userID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.Exec(`UPDATE team_policies SET all_models=1 WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	plan := teamPlan{Name: "Too many models", Routes: make(map[string][]domain.TeamRouteEntry, 501)}
+	for i := 0; i < 501; i++ {
+		plan.Routes[fmt.Sprintf("model-%03d", i)] = []domain.TeamRouteEntry{}
+	}
+	member.request("POST", "/me/plans", plan, http.StatusBadRequest)
+
+	var count int
+	if err := e.db.QueryRow(`SELECT count(*) FROM team_route_plans WHERE user_id=?`, member.userID).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("invalid plan persisted; count=%d", count)
+	}
+}
+
 func TestTeamLegacyPersonalKeyRemainsIndependent(t *testing.T) {
 	e := newTeamTestEnv(t)
 	hash, raw, err := auth.NewToken()
@@ -640,6 +753,60 @@ func TestTeamLegacyPersonalKeyRemainsIndependent(t *testing.T) {
 	c := w.Result().Cookies()[0]
 	if !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteLaxMode {
 		t.Fatal("session cookie missing protections")
+	}
+}
+
+func TestTeamCookieTrustsForwardedHTTPSOnlyFromTrustedProxy(t *testing.T) {
+	e := newTeamTestEnv(t)
+	h := NewTeamHandler(e.db, e.enc)
+	h.trustedProxy, _ = newClientIPResolver([]string{"10.0.0.0/8"}, nil)
+
+	for _, tc := range []struct {
+		name       string
+		remoteAddr string
+		proto      string
+		wantSecure bool
+	}{
+		{name: "trusted proxy", remoteAddr: "10.0.0.2:44321", proto: "https", wantSecure: true},
+		{name: "untrusted peer", remoteAddr: "192.0.2.2:44321", proto: "https", wantSecure: false},
+		{name: "trusted proxy over http", remoteAddr: "10.0.0.2:44321", proto: "http", wantSecure: false},
+		{name: "ambiguous proxy chain", remoteAddr: "10.0.0.2:44321", proto: "https,http", wantSecure: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "http://gateway.example/auth/oauth/github/start", nil)
+			r.RemoteAddr = tc.remoteAddr
+			r.Header.Set("X-Forwarded-Proto", tc.proto)
+			if got := h.secureCookie(r); got != tc.wantSecure {
+				t.Fatalf("secureCookie() = %t, want %t", got, tc.wantSecure)
+			}
+		})
+	}
+}
+
+func TestMemberViewsFailClosedWhenBrandingSettingsAreUnreadable(t *testing.T) {
+	e := newTeamTestEnv(t)
+	h := NewTeamHandler(e.db, e.enc)
+	if _, err := e.db.Exec(`UPDATE team_settings SET branding_json='{' WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.WithValue(context.Background(), teamPrincipalKey{}, &teamPrincipal{
+		User: &TeamUser{ID: 1},
+	})
+	for name, handler := range map[string]http.HandlerFunc{
+		"requests":           h.myRequests,
+		"model stats":        h.myModelStats,
+		"latency histogram":  h.myLatencyHistogram,
+		"routing candidates": h.myCandidates,
+		"routing plans":      h.myPlans,
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "/me/requests", nil).WithContext(ctx)
+			w := httptest.NewRecorder()
+			handler(w, r)
+			if w.Code != http.StatusInternalServerError {
+				t.Fatalf("status=%d body=%s; unreadable authorization settings must fail closed", w.Code, w.Body)
+			}
+		})
 	}
 }
 

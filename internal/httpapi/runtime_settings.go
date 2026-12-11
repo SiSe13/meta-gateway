@@ -3,10 +3,8 @@ package httpapi
 import (
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/lan/balbo/internal/checkin"
 	"github.com/lan/balbo/internal/runtimeconfig"
 )
 
@@ -50,16 +48,6 @@ func (h *RuntimeSettingsHandler) putRuntimeSettings(w http.ResponseWriter, r *ht
 		var validationErr *runtimeconfig.ValidationError
 		if errors.As(err, &validationErr) {
 			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		if errors.Is(err, checkin.ErrInvalidCron) || err.Error() == "checkin_cron is invalid" {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		// Validation errors are client-facing.
-		msg := err.Error()
-		if msg != "" && (strings.Contains(msg, "must be") || strings.Contains(msg, "out of range") || strings.Contains(msg, "invalid")) {
-			writeError(w, http.StatusBadRequest, msg)
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "failed to update runtime settings")

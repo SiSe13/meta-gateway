@@ -11,6 +11,8 @@ provider → GET /auth/oauth/{provider}/callback → 网关校验 → 建立会�
 
 state + PKCE 存在**签名 cookie** 里（HMAC 用 `MASTER_KEY` 派生），**不依赖内存也不依赖会话**；回调要求 state 匹配。
 
+HTTPS 由反向代理终止时，应在团队品牌设置中填写 HTTPS `api_base_url`，或将代理网段加入 `TRUSTED_PROXY_CIDRS`，并让代理发送单个 `X-Forwarded-Proto: https`。网关只信任来自已配置代理的该标头，以便为 OAuth 状态和登录会话 cookie 设置 `Secure`；来自其他来源的转发头会被忽略。
+
 自动注册只会创建或复用**自己**的账户；`team_identities` 靠唯一索引 `(provider, subject)` 防并发双建，撞索引时**回退去读已存在的那条**，而不是报错给用户。
 
 ## 二、端点会分裂成两个视角（最容易踩的坑）

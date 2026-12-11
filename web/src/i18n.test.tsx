@@ -18,7 +18,7 @@ describe("i18n", () => {
   });
 
   it("prefers saved locale over browser language", () => {
-    localStorage.setItem("meta-gateway.locale", "en");
+    localStorage.setItem("balbo.locale", "en");
     vi.stubGlobal("navigator", { language: "zh-CN" });
     expect(detectLocale()).toBe("en");
     vi.unstubAllGlobals();
@@ -29,7 +29,7 @@ describe("i18n", () => {
     expect(result.current.t("app.nav.channels")).toBeTruthy();
     act(() => result.current.setLocale("zh-CN"));
     expect(result.current.locale).toBe("zh-CN");
-    expect(localStorage.getItem("meta-gateway.locale")).toBe("zh-CN");
+    expect(localStorage.getItem("balbo.locale")).toBe("zh-CN");
     expect(document.documentElement.lang).toBe("zh-CN");
     expect(result.current.t("app.nav.channels")).toBe("站点管理");
     expect(result.current.t("assets.refreshResult", { models: 2, routes: 1 })).toContain("2");

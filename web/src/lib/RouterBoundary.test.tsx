@@ -21,7 +21,7 @@ import { useUnsavedChanges } from "./unsavedChanges";
 
 beforeEach(() => {
   localStorage.clear();
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => ({

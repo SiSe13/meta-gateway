@@ -3,6 +3,7 @@ package runtimeconfig
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -11,6 +12,7 @@ import (
 	"github.com/lan/balbo/internal/checkin"
 	"github.com/lan/balbo/internal/config"
 	"github.com/lan/balbo/internal/healthsweep"
+	"github.com/lan/balbo/internal/probe"
 	"github.com/lan/balbo/internal/proxy"
 	"github.com/lan/balbo/internal/ratelimit"
 	"github.com/lan/balbo/internal/routing"
@@ -199,7 +201,8 @@ type OutboundLimits struct {
 
 // Snapshot is the effective runtime view returned to Admin UI.
 type Snapshot struct {
-	Source       string     `json:"source"` // environment | admin_override
+	Source string `json:"source"` // environment | admin_override
+	// HasOverride 表示数据库仍保留管理员覆盖项；启动回退后仍需允许操作员清除它。
 	HasOverride  bool       `json:"has_override"`
 	Editable     Editable   `json:"editable"`
 	EnvBootstrap Editable   `json:"env_bootstrap"`
@@ -289,15 +292,16 @@ type Appliers struct {
 
 // Controller loads, validates, persists, and applies runtime settings.
 type Controller struct {
-	mu       sync.RWMutex
-	updateMu sync.Mutex
-	env      Editable
-	cfg      *config.Config
-	store    *store.RuntimeSettingsStore
-	appliers Appliers
-	current  Editable
-	source   string
-	updated  *time.Time
+	mu          sync.RWMutex
+	updateMu    sync.Mutex
+	env         Editable
+	cfg         *config.Config
+	store       *store.RuntimeSettingsStore
+	appliers    Appliers
+	current     Editable
+	source      string
+	hasOverride bool
+	updated     *time.Time
 	// sticky 缓存当前生效的会话粘性存储；TTL 不变时复用，避免保存任意设置就清空会话绑定。
 	sticky *routing.StickyStore
 }
@@ -348,6 +352,8 @@ func New(cfg *config.Config, settingsStore *store.RuntimeSettingsStore, appliers
 		// (discovery only fills the candidate snapshot until models are
 		// explicitly adopted); Admin can override it here.
 		DefaultModelSyncMode: "manual",
+		ProbeMaxTokens:       probe.DefaultMaxTokens,
+		ProbeConcurrency:     probe.DefaultConcurrency,
 		// External site-probe cadence: env bootstrap for a hot-reloadable
 		// setting, so an operator can speed the round up without a restart.
 		SiteProbeIntervalSeconds: cfg.SiteProbeIntervalSeconds,
@@ -386,7 +392,7 @@ func New(cfg *config.Config, settingsStore *store.RuntimeSettingsStore, appliers
 	return c
 }
 
-// Bootstrap loads DB overrides (if any) and applies them once at process start.
+// Bootstrap 恢复并应用持久化设置；override 无法应用时回退到环境配置。
 func (c *Controller) Bootstrap() error {
 	if c == nil {
 		return nil
@@ -396,24 +402,47 @@ func (c *Controller) Bootstrap() error {
 		return err
 	}
 	if row == nil || !row.HasOverride {
-		c.applyLocked(c.env)
+		if err := c.applyWithError(c.env); err != nil {
+			return fmt.Errorf("runtime settings environment apply failed: %w", err)
+		}
+		c.mu.Lock()
+		c.current = c.env
+		c.source = "environment"
+		c.hasOverride = false
+		c.updated = nil
+		c.mu.Unlock()
 		return nil
+	}
+	fallbackToEnvironment := func(cause error) error {
+		applyErr := c.applyWithError(c.env)
+		c.mu.Lock()
+		c.current = c.env
+		c.source = "environment"
+		c.hasOverride = true
+		c.updated = nil
+		c.mu.Unlock()
+		if applyErr != nil {
+			return fmt.Errorf("%w (environment fallback apply failed: %v)", cause, applyErr)
+		}
+		return cause
 	}
 	editable := c.rowToEditableWithEnv(row)
 	if err := Validate(editable); err != nil {
-		// Fall back to env if stored row is corrupt.
-		c.applyLocked(c.env)
-		return fmt.Errorf("runtime settings override invalid, using env: %w", err)
+		return fallbackToEnvironment(fmt.Errorf("runtime settings override invalid, using env: %w", err))
+	}
+	if err := c.applyWithError(editable); err != nil {
+		return fallbackToEnvironment(fmt.Errorf("runtime settings override apply failed, using env: %w", err))
 	}
 	c.mu.Lock()
 	c.current = editable
 	c.source = "admin_override"
+	c.hasOverride = true
+	c.updated = nil
 	if !row.UpdatedAt.IsZero() {
 		updated := row.UpdatedAt
 		c.updated = &updated
 	}
 	c.mu.Unlock()
-	c.applyLocked(editable)
 	return nil
 }
 
@@ -426,7 +455,7 @@ func (c *Controller) Snapshot() Snapshot {
 	}
 	return Snapshot{
 		Source:             c.source,
-		HasOverride:        c.source == "admin_override",
+		HasOverride:        c.hasOverride,
 		Editable:           c.current,
 		EnvBootstrap:       c.env,
 		UpdatedAt:          c.updated,
@@ -456,6 +485,7 @@ func maskToken(token string) string {
 func (c *Controller) Update(next Editable) (Snapshot, error) {
 	c.updateMu.Lock()
 	defer c.updateMu.Unlock()
+	next = c.withProbeDefaults(next)
 	if err := Validate(next); err != nil {
 		return Snapshot{}, &ValidationError{Err: err}
 	}
@@ -555,6 +585,7 @@ func (c *Controller) Update(next Editable) (Snapshot, error) {
 	// (and what a later save re-sends).
 	c.current = c.withOutboundDefaults(next)
 	c.source = "admin_override"
+	c.hasOverride = true
 	c.updated = &now
 	c.mu.Unlock()
 	return c.Snapshot(), nil
@@ -587,6 +618,17 @@ func (c *Controller) withOutboundDefaults(values Editable) Editable {
 	}
 	if values.RelayMaxImageMB <= 0 {
 		values.RelayMaxImageMB = megabytesOrZero(c.cfg.RelayMaxImageBytes)
+	}
+	return values
+}
+
+// withProbeDefaults keeps legacy zero values aligned with the probe worker's defaults.
+func (c *Controller) withProbeDefaults(values Editable) Editable {
+	if values.ProbeMaxTokens == 0 {
+		values.ProbeMaxTokens = c.env.ProbeMaxTokens
+	}
+	if values.ProbeConcurrency == 0 {
+		values.ProbeConcurrency = c.env.ProbeConcurrency
 	}
 	return values
 }
@@ -630,13 +672,10 @@ func (c *Controller) ClearOverride() (Snapshot, error) {
 	c.mu.Lock()
 	c.current = c.env
 	c.source = "environment"
+	c.hasOverride = false
 	c.updated = nil
 	c.mu.Unlock()
 	return c.Snapshot(), nil
-}
-
-func (c *Controller) applyLocked(values Editable) {
-	_ = c.applyWithError(values)
 }
 
 func (c *Controller) applyWithError(values Editable) error {
@@ -646,17 +685,17 @@ func (c *Controller) applyWithError(values Editable) error {
 	}
 	if c.appliers.SetGlobalProxy != nil {
 		if err := c.appliers.SetGlobalProxy(values.ProxyURL); err != nil {
-			return fmt.Errorf("proxy_url is invalid: %w", err)
+			return &ValidationError{Err: fmt.Errorf("proxy_url is invalid: %w", err)}
 		}
 	}
 	if c.appliers.SetDiscoveryCron != nil {
 		if err := c.appliers.SetDiscoveryCron(values.DiscoveryCron); err != nil {
-			return fmt.Errorf("discovery_cron is invalid: %w", err)
+			return fmt.Errorf("apply discovery cron: %w", err)
 		}
 	}
 	if c.appliers.SetDBGCCron != nil {
 		if err := c.appliers.SetDBGCCron(values.DBGCCron); err != nil {
-			return fmt.Errorf("db_gc_cron is invalid: %w", err)
+			return fmt.Errorf("apply database GC schedule: %w", err)
 		}
 	}
 	if c.appliers.SetProbeSchedule != nil {
@@ -669,7 +708,7 @@ func (c *Controller) applyWithError(values Editable) error {
 			ChannelIDs:       values.ProbeChannels,
 			Models:           values.ProbeModels,
 		}); err != nil {
-			return fmt.Errorf("probe_cron is invalid: %w", err)
+			return fmt.Errorf("apply probe schedule: %w", err)
 		}
 	}
 	if c.appliers.RelayLimiter != nil {
@@ -686,6 +725,9 @@ func (c *Controller) applyWithError(values Editable) error {
 	}
 	if c.appliers.CheckinSched != nil {
 		if err := c.appliers.CheckinSched.SetSchedule(values.CheckinCron, values.CheckinEnabled); err != nil {
+			if errors.Is(err, checkin.ErrInvalidCron) {
+				return &ValidationError{Err: err}
+			}
 			return err
 		}
 	}
@@ -880,6 +922,8 @@ func rowToEditable(row *store.RuntimeSettingsRow) Editable {
 		StableFirstEnabled:                row.StableFirstEnabled == 1,
 		StableFirstDenominator:            row.StableFirstDenominator,
 		StableFirstPromoteRequests:        row.StableFirstPromoteRequests,
+		RecoveryProbeEnabled:              row.RecoveryProbeEnabled == 1,
+		RecoveryProbeIntervalSeconds:      row.RecoveryProbeIntervalSeconds,
 		FaultProtectionEnabled:            row.FaultProtectionEnabled == 1,
 		StickyEnabled:                     row.StickyEnabled == 1,
 		StickyTTLMinutes:                  row.StickyTTLMinutes,
@@ -901,6 +945,9 @@ func rowToEditable(row *store.RuntimeSettingsRow) Editable {
 		SiteProbeIntervalSeconds:          row.SiteProbeIntervalSeconds,
 		SiteProbeJitterSeconds:            row.SiteProbeJitterSeconds,
 		SiteNewsIntervalSeconds:           row.SiteNewsIntervalSeconds,
+		KeepaliveEnabled:                  row.KeepaliveEnabled,
+		KeepaliveCheckIntervalSeconds:     row.KeepaliveCheckIntervalSeconds,
+		KeepaliveDefaultIdleDays:          row.KeepaliveDefaultIdleDays,
 		OutboundConnectTimeoutSeconds:     row.OutboundConnectTimeoutSeconds,
 		OutboundHeaderTimeoutSeconds:      row.OutboundHeaderTimeoutSeconds,
 		OutboundImageHeaderTimeoutSeconds: row.OutboundImageHeaderTimeoutSeconds,
@@ -915,7 +962,7 @@ func rowToEditable(row *store.RuntimeSettingsRow) Editable {
 // rowToEditableWithEnv resolves NULL (unset) override fields against the env
 // bootstrap so an older override row cannot accidentally zero new settings.
 func (c *Controller) rowToEditableWithEnv(row *store.RuntimeSettingsRow) Editable {
-	editable := rowToEditable(row)
+	editable := c.withProbeDefaults(rowToEditable(row))
 	if !editable.CrossChannelFailoverEnabled && row.CrossChannelFailoverEnabled == -1 {
 		editable.CrossChannelFailoverEnabled = c.env.CrossChannelFailoverEnabled
 	}
@@ -1150,6 +1197,12 @@ func Validate(values Editable) error {
 	// here, so a negative threshold is rejected rather than silently coerced.
 	if values.ProbeAutoDisable < 0 {
 		return fmt.Errorf("probe_auto_disable must be >= 0")
+	}
+	if values.ProbeMaxTokens < 0 || values.ProbeMaxTokens > probe.MaxTokensCeiling {
+		return fmt.Errorf("probe_max_tokens must be between 0 and %d", probe.MaxTokensCeiling)
+	}
+	if values.ProbeConcurrency < 0 || values.ProbeConcurrency > probe.ConcurrencyCeiling {
+		return fmt.Errorf("probe_concurrency must be between 0 and %d", probe.ConcurrencyCeiling)
 	}
 	if values.DefaultModelSyncMode != "auto" && values.DefaultModelSyncMode != "manual" {
 		return fmt.Errorf("default_model_sync_mode must be auto or manual")

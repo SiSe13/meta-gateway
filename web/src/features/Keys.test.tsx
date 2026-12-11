@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useEffect } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { I18nProvider, translate } from "../i18n";
-import { SessionProvider } from "../session";
+import { SessionProvider, useSession } from "../session";
 import { ToastProvider } from "../toast";
 import { Keys, KeysView } from "./Keys";
 import { MEMBER_KEY_CAPS, type KeysSource } from "./keys/KeysSource";
@@ -17,6 +18,14 @@ function LocationProbe() {
       {location.search}
     </div>
   );
+}
+
+function MemberKeysSession() {
+  const { connectMember } = useSession();
+  useEffect(() => {
+    connectMember({ role: "member", csrf: "member-csrf" });
+  }, [connectMember]);
+  return <Keys />;
 }
 
 function renderKeys(initialEntry = "/keys") {
@@ -118,8 +127,8 @@ describe("Keys page", () => {
     setCurrency({ symbol: "$", rate: 1 });
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "en");
+    localStorage.setItem("balbo.admin-token", "test-token");
   });
 
   afterEach(() => {
@@ -451,7 +460,7 @@ describe("Keys page", () => {
   ])(
     "sends the route group and spend limit when editing a key ($locale)",
     async ({ locale, group, label }) => {
-      localStorage.setItem("meta-gateway.locale", locale);
+      localStorage.setItem("balbo.locale", locale);
       const t = (key: string) => translate(locale, key);
       // Both controls collected a value the update never sent, and an omitted
       // field means "keep what is stored": picking a route group or a spend
@@ -572,6 +581,150 @@ describe("Keys page", () => {
     // The tenant group is the multi-user module's vocabulary: a member is
     // never shown which group their token is bound to.
     expect(screen.queryByText("Tenant group")).not.toBeInTheDocument();
+  });
+
+  it("lets a member bind a key to a plan and unbind it back to the moving default", async () => {
+    const updateKey = vi.fn(async () => undefined);
+    const source: KeysSource = {
+      keys: async () => [
+        {
+          id: 23,
+          name: "research-key",
+          enabled: true,
+          plan_id: 31,
+          created_at: "2026-12-01",
+          has_token: true,
+        },
+      ],
+      discoveredModels: async () => [],
+      usageSummary: async () => ({ request_count: 0, total_tokens: 0, cost: 0 }) as never,
+      routeOverviews: async () => [],
+      routeGroups: async () => ({ groups: [] }),
+      routePlans: async () => [
+        { id: 31, name: "Research", default: false, routes: {} },
+        { id: 32, name: "Personal", default: true, routes: {} },
+      ],
+      modelMetadata: async () => ({ items: [] }),
+      updateKey,
+    };
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <I18nProvider>
+          <ToastProvider>
+            <MemoryRouter>
+              <KeysView source={source} caps={{ ...MEMBER_KEY_CAPS, planBinding: true }} />
+            </MemoryRouter>
+          </ToastProvider>
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("research-key")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Edit settings" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit token settings" });
+    const planPicker = within(dialog).getByRole("button", { name: "Personal routing plan" });
+    expect(planPicker).toHaveTextContent("Research");
+    fireEvent.click(planPicker);
+    fireEvent.click(await screen.findByRole("option", { name: "Follow current default" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(updateKey).toHaveBeenCalledWith(23, expect.objectContaining({ plan_id: 0 })),
+    );
+  });
+
+  it("sends the selected personal plan when creating a member key", async () => {
+    const createKey = vi.fn(async () => ({ id: 24, token: "new-member-token" }));
+    const source: KeysSource = {
+      keys: async () => [],
+      discoveredModels: async () => [],
+      usageSummary: async () => ({ request_count: 0, total_tokens: 0, cost: 0 }) as never,
+      routeOverviews: async () => [],
+      routeGroups: async () => ({ groups: [] }),
+      routePlans: async () => [{ id: 31, name: "Research", default: false, routes: {} }],
+      modelMetadata: async () => ({ items: [] }),
+      createKey,
+    };
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <I18nProvider>
+          <ToastProvider>
+            <MemoryRouter>
+              <KeysView source={source} caps={{ ...MEMBER_KEY_CAPS, planBinding: true }} />
+            </MemoryRouter>
+          </ToastProvider>
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(firstCreateKeyButton());
+    const dialog = await screen.findByRole("dialog", { name: "Create downstream key" });
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "research-key" } });
+    fireEvent.click(within(dialog).getByText("Advanced"));
+    const planPicker = within(dialog).getByRole("button", { name: "Personal routing plan" });
+    await waitFor(() => expect(planPicker).toBeEnabled());
+    fireEvent.click(planPicker);
+    fireEvent.click(await screen.findByRole("option", { name: "Research" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+
+    await waitFor(() =>
+      expect(createKey).toHaveBeenCalledWith(expect.objectContaining({ plan_id: 31 })),
+    );
+  });
+
+  it("does not query or show personal plans when routing permission is off", async () => {
+    localStorage.setItem("balbo.locale", "en");
+    const paths: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const path = String(input);
+        paths.push(path);
+        if (path === "/me") {
+          return jsonResponse({
+            user: { id: 4, role: "member", allow_routing: false },
+            branding: { show_routing: true },
+          });
+        }
+        if (path === "/me/usage/summary") {
+          return jsonResponse({
+            request_count: 0,
+            prompt_tokens: 0,
+            completion_tokens: 0,
+            total_tokens: 0,
+            cost: 0,
+          });
+        }
+        return jsonResponse([]);
+      }),
+    );
+
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <I18nProvider>
+          <ToastProvider>
+            <SessionProvider>
+              <MemoryRouter>
+                <MemberKeysSession />
+              </MemoryRouter>
+            </SessionProvider>
+          </ToastProvider>
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(firstCreateKeyButton());
+    const dialog = await screen.findByRole("dialog", { name: "Create downstream key" });
+    fireEvent.click(within(dialog).getByText("Advanced"));
+    expect(within(dialog).queryByText("Personal routing plan")).not.toBeInTheDocument();
+    await waitFor(() => expect(paths).toContain("/me"));
+    expect(paths).not.toContain("/me/plans");
   });
 
   it("shows compact token usage in the management table with one-click copy", async () => {

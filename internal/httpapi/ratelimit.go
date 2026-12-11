@@ -19,8 +19,7 @@ const (
 	loginGlobalBurst         = 60
 )
 
-// Rejected admin probes are audited, and an unauthenticated client is what drives
-// them, so the audit writer keeps its own per-client budget (see auditAdmin).
+// 401/403 在管理员限流前产生，429 可在限流后被持续重放；审计写入另按客户端限流。
 const (
 	auditFailureRatePerMinute = 30
 	auditFailureBurst         = 10

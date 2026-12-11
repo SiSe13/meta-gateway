@@ -11,8 +11,8 @@ afterEach(() => {
   localStorage.clear();
 });
 function mount(children: ReactNode) {
-  localStorage.setItem("meta-gateway.locale", "en");
-  localStorage.setItem("meta-gateway.admin-token", "session-token");
+  localStorage.setItem("balbo.locale", "en");
+  localStorage.setItem("balbo.admin-token", "session-token");
   return render(
     <QueryClientProvider
       client={
@@ -86,7 +86,7 @@ it("claims the owner account by confirming the token and TOTP, then clears sensi
       screen.queryByLabelText("Current deployment token (ADMIN_TOKEN)"),
     ).not.toBeInTheDocument(),
   );
-  expect(localStorage.getItem("meta-gateway.admin-token")).toBe("rotated-owner-token");
+  expect(localStorage.getItem("balbo.admin-token")).toBe("rotated-owner-token");
 });
 
 it("refuses to submit a password that does not match its confirmation", async () => {

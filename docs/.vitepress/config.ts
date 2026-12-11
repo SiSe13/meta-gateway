@@ -67,14 +67,14 @@ const zhTheme: DefaultTheme.Config = {
 	},
 	footer: {
 		message: '本仓库遵循仓库根目录 LICENSE 中的许可条款。',
-		copyright: 'Meta Gateway — 自托管 AI 网关',
+		copyright: 'Balbo — 自托管 AI 网关',
 	},
 }
 
 export default defineConfig({
 	base,
 	srcExclude: ['node_modules/**', 'marketing/**', 'screenshots/**', 'icons/**', 'public/**'],
-	title: 'Meta Gateway',
+	title: 'Balbo',
 	description: '自托管 AI 网关与管理控制台：多渠道路由、协议互译、用量计费与审计。',
 	lang: 'zh-CN',
 	cleanUrls: true,
@@ -146,7 +146,7 @@ export default defineConfig({
 		root: {
 			label: '简体中文',
 			lang: 'zh-CN',
-			title: 'Meta Gateway',
+			title: 'Balbo',
 			description: '自托管 AI 网关与管理控制台：多渠道路由、协议互译、用量计费与审计。',
 			themeConfig: zhTheme,
 		},

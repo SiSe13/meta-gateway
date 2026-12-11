@@ -974,6 +974,7 @@ export const en: Dict = {
   "dashboard.resultServerError": "5xx",
   "dashboard.resultOther": "Other",
   "dashboard.topModels": "Top models (24h)",
+  "dashboard.usageDisabled": "Usage records are currently unavailable.",
   "dashboard.siteNews": "Upstream notices",
   "announcements.title": "Site announcements",
   "announcements.ownSiteHint":
@@ -1263,6 +1264,10 @@ export const en: Dict = {
     "Switching never touches already adopted models. Auto → on demand keeps what is adopted and stops adopting new ones; on demand → auto adopts whatever the list is missing on the next sync.",
   "channels.modelsTotalStat": "Models",
   "channels.modelsTotalHint": "Union of models discovered upstream and every attached real model",
+  "channels.modelsUpstreamStat": "Upstream list",
+  "channels.modelsUpstreamHint": "Models found in the most recent successful upstream sync",
+  "channels.modelsOutsideCatalogHint":
+    "The current upstream list has {current} models; {count} attached real models are not listed and may be historical bindings or manual additions. After a previously discovered model first goes missing, 3 further consecutive complete syncs must confirm its absence before automatic cleanup; manual additions and wildcard bindings that cannot be safely isolated need manual review.",
   "channels.modelsAdoptedStat": "Adopted",
   "channels.modelsAdoptedHint": "Models wired into routing (including manually disabled ones)",
   "channels.modelsSummaryHint":
@@ -1514,6 +1519,15 @@ export const en: Dict = {
     "This site has no compatible account key-list API. You can manually add an API key.",
   "channels.keySyncModels": "Sync models",
   "channels.keySyncModelsHint": "Fetch the upstream model list separately for each enabled key",
+  "channels.keySyncOne": "Sync this key",
+  "channels.keySyncOneHint": "Fetch and update the model list using only this API key",
+  "channels.keySyncOneResult": "This key synced {n} models.",
+  "channels.keyModelAlias": "Model alias",
+  "channels.keyModelAliasHint":
+    "Set an outward name for a concrete model from this key. Aliases are scoped to the channel and upstream model, so same-named models on other keys in this channel share the alias.",
+  "channels.keyModelAliasModel": "Select upstream model",
+  "channels.keyModelAliasValue": "Outward model alias",
+  "channels.keyModelAliasPlaceholder": "Enter the outward model name",
   "channels.keyModelsOutOfScope":
     "{n} selected models are missing from this key's synced list; the upstream will most likely answer 404.",
   "channels.keyModelsSelected": "{n} models selected",
@@ -2148,7 +2162,7 @@ export const en: Dict = {
   "sticky.escapes": "Escapes",
   "sticky.ttl": "TTL",
   "sticky.minutes": "{n} min",
-  "sticky.col.key": "Session key",
+  "sticky.col.key": "Session fingerprint",
   "sticky.col.channel": "Channel",
   "sticky.col.expires": "Expires",
   "sticky.empty": "No active sessions yet.",
@@ -2256,6 +2270,13 @@ export const en: Dict = {
   "keys.routeGroupHint":
     "Bound to a group, this Key prefers members of that group in every model's candidate pool; if that group is missing or empty it falls back to the default group, then to every candidate (availability first, not access isolation). Empty = no group filtering at all, so every group's members are eligible; to use only the default group, pick `default` from the list.",
   "keys.routeGroupNone": "Empty = no group filtering",
+  "keys.personalPlan": "Personal routing plan",
+  "keys.personalPlanHint":
+    "Follow the current personal default, or pin this key to one plan. A pinned plan only affects models arranged in that plan.",
+  "keys.planFollowDefault": "Follow current default",
+  "keys.planPersonalDefault": "Personal default",
+  "keys.planLoadingCurrent": "Loading plan (ID: {id})",
+  "keys.planUnavailableCurrent": "Unavailable plan (ID: {id}); you can unbind it",
   "keys.customToken": "Secret",
   "keys.customTokenHint":
     "At least 16 characters. Stored as a hash only — leave blank and uncheck to let the server generate mg-…",
@@ -2392,6 +2413,12 @@ export const en: Dict = {
   "logsPage.stat.p95": "95% of requests finish within",
   "logsPage.stat.p99": "99% of requests finish within",
   "logsPage.duration": "Duration",
+  "logsPage.durationTotal": "Total time",
+  "logsPage.latency": "Latency",
+  "logsPage.outputTps": "Output TPS",
+  "logsPage.requestType": "Type",
+  "logsPage.requestType.stream": "Stream",
+  "logsPage.requestType.compaction": "Compaction",
   "logsPage.seconds": "{n} s",
   "logsPage.cacheReadShort": "Cache ↓ {n}",
   "logsPage.upstreamRequestId": "Upstream request ID",
@@ -2409,9 +2436,29 @@ export const en: Dict = {
   "logsPage.decisionUnavailable":
     "The channel actually selected was not recorded for this attempt.",
   "logsPage.decisionSkipped": "skipped",
-  "logsPage.replayWillFailover": "Will try another channel",
-  "logsPage.replayStopped": "Channel failover stopped",
-  "logsPage.replayReason.cross_channel_retry_allowed": "Cross-channel failover is allowed",
+  "logsPage.replayWillFailover": "Cross-channel retry is permitted (if a candidate remains)",
+  "logsPage.replayStopped": "Cross-channel retry is not permitted",
+  "logsPage.replayReason.cross_channel_retry_allowed":
+    "The request passes cross-channel retry policy (an eligible candidate must still exist)",
+  "logsPage.replayReason.existing_retry_policy":
+    "The current request may be resent on the same key",
+  "logsPage.replayReason.key_rotation_after_refusal":
+    "This failure permits trying the next key in the pool",
+  "logsPage.replayReason.same_key_retry_budget_exhausted":
+    "The same-key resend budget is exhausted",
+  "logsPage.replayReason.explicit_refusal":
+    "The upstream explicitly refused the request; policy may allow another credential or channel",
+  "logsPage.replayReason.upstream_succeeded": "The upstream succeeded; no retry is needed",
+  "logsPage.replayReason.local_prepare_rejection":
+    "Local request preparation rejected the request before it was sent upstream",
+  "logsPage.replayReason.no_credential": "No usable credential is available on this channel",
+  "logsPage.replayReason.cached_native_responses_miss":
+    "This channel is already known not to support the native Responses endpoint",
+  "logsPage.replayReason.codex_page_context_repair": "Retried after repairing Codex context",
+  "logsPage.replayReason.responses_image_detail_downgrade":
+    "Retried after adjusting Responses image detail",
+  "logsPage.replayReason.responses_protocol_fallback":
+    "Native Responses was unavailable; trying the Chat translation",
   "logsPage.replayReason.tool_execution_uncertain":
     "Tool execution is uncertain; retries stopped to avoid running it twice",
   "logsPage.replayReason.upstream_accepted_stream_failed":
@@ -2459,6 +2506,21 @@ export const en: Dict = {
   "logsPage.detail.keyFingerprintHint":
     "sha256 prefix of the upstream credential that served this attempt (never the key itself). Two rows sharing it were served by the same upstream key.",
   "logsPage.billing.explanation": "Request billing explanation",
+  "logsPage.billing.tokenDetails": "Token details",
+  "logsPage.billing.token.input": "Input tokens",
+  "logsPage.billing.token.output": "Output tokens",
+  "logsPage.billing.token.cacheRead": "Cache read tokens",
+  "logsPage.billing.token.cacheWrite": "Cache write tokens",
+  "logsPage.billing.token.total": "Total tokens",
+  "logsPage.billing.costDetails": "Cost details",
+  "logsPage.billing.amount.input": "Input cost",
+  "logsPage.billing.amount.output": "Output cost",
+  "logsPage.billing.amount.cacheRead": "Cache read cost",
+  "logsPage.billing.amount.cacheWrite": "Cache write cost",
+  "logsPage.billing.rawAmount": "Raw cost",
+  "logsPage.billing.calculatedAmount": "After multipliers",
+  "logsPage.billing.userCharge": "User charge",
+  "logsPage.billing.attempt": "Billing attempt {n}",
   "logsPage.billing.status": "Billing status",
   "logsPage.billing.owner": "Rule owner",
   "logsPage.billing.revision": "Rule revision",
@@ -2533,6 +2595,12 @@ export const en: Dict = {
   "systemLogs.action.admin.admin.create": "Created an administrator",
   "systemLogs.action.admin.admin.update": "Updated administrator settings",
   "systemLogs.action.team.mode.update": "Changed team mode",
+  "systemLogs.action.operator.claim": "Created the owner account",
+  "systemLogs.action.self_update.apply": "Applied a server update",
+  "systemLogs.action.team.user.concurrency": "Changed member concurrency",
+  "systemLogs.action.team.users.quota": "Changed member quotas",
+  "systemLogs.action.team.oauth.unlink": "Unlinked third-party sign-in",
+  "systemLogs.action.team.plan.update": "Updated a subscription plan",
   "systemLogs.part.create": "Create",
   "systemLogs.part.update": "Update",
   "systemLogs.part.delete": "Delete",
@@ -2581,6 +2649,11 @@ export const en: Dict = {
   "systemLogs.resource.backup": "Backup",
   "systemLogs.resource.admin": "Admin settings",
   "systemLogs.resource.team": "Team settings",
+  "systemLogs.resource.audit_event": "System logs",
+  "systemLogs.resource.operator": "Owner account",
+  "systemLogs.allResources": "All objects",
+  "systemLogs.outcomeFilter": "Result filter",
+  "systemLogs.resourceFilter": "Object filter",
   "systemLogs.actor.admin": "Administrator",
   "systemLogs.actor.user": "Team member",
   "systemLogs.category.validation": "Submitted data did not pass validation",
@@ -3127,11 +3200,14 @@ export const en: Dict = {
   "routing.routeEnabled": "Route enabled",
   "routing.autoMatchLabel": "Auto-match channels serving this model",
   "routing.autoMatchHint":
-    "On save, scan every enabled channel's model list (models.csv and the discovery snapshot) and attach all channels serving this model as route members in one step — no per-channel manual adding.",
+    "Preview enabled channels' model lists (models.csv and discovery snapshots) before saving, then choose which channels to attach as route members.",
   "routing.autoMatchSelected":
     "{total} channel(s) serve this model, {selected} selected — only checked ones are attached on save",
   "routing.autoMatchNone": "No enabled channel serves this model; nothing will be attached",
-  "routing.autoMatchUnknown": "Match count unavailable; saving still applies the current toggle",
+  "routing.autoMatchUnknown":
+    "Matching failed. Change the match scope to retry, or turn off auto-match to create an empty route.",
+  "routing.autoMatchSelectAtLeastOne":
+    "Select at least one channel; to create an empty route, turn off auto-match.",
   "routing.retryOverrideTitle": "Retry overrides",
   "routing.retryRounds": "Retry rounds",
   "routing.retryRoundsHint":
@@ -3314,6 +3390,9 @@ export const en: Dict = {
   "ops.runCleanup": "Run cleanup",
   "ops.olderEvents": "Older events",
   "ops.newestEvents": "Newest events",
+  "ops.previousEvents": "Previous batch",
+  "systemLogs.cleanupNoPolicy":
+    "No log retention policy is configured (retention days and rows are both 0), so cleanup removes nothing. Configure a retention policy in settings first.",
   "ops.createBackup": "Create backup",
   "ops.creatingBackup": "Creating...",
   "ops.backupCreated": "Backup {name} ready ({size}, {time})",
@@ -3595,7 +3674,7 @@ export const en: Dict = {
   "ops.runtime.saveFailed": "Save failed",
   "ops.runtime.crossChannelFailover": "Cross-channel failover",
   "ops.runtime.crossChannelFailoverHint":
-    "When disabled, each request uses only its first selected channel. The retry limit is retained for when this is enabled again; same-channel API-key rotation is unchanged.",
+    "When disabled, a request will not move to another channel. RETRY_TIMES is retained for when this is enabled again; other model members on the current channel, same-key re-sends and key-pool rotation remain available. A stateless text POST may already have run upstream before a timeout/5xx, so retries can add duplicate provider charges; the gateway cannot guarantee exactly-once execution.",
   "ops.runtime.updateCheck": "Check for updates",
   "ops.runtime.updateCheckHint":
     "Periodically check this project's repository for releases and show a notice when a newer version is available. Off = no version-check requests. Env: UPDATE_CHECK_ENABLED.",
@@ -3614,11 +3693,11 @@ export const en: Dict = {
     "Updating to {target}: pulling the image and swapping containers — this page refreshes when done…",
   "ops.runtime.oneClickDone": "Updated to {target} successfully",
   "ops.runtime.oneClickFailed":
-    "The update did not finish in time — the old container may have been restored. Check docker logs -f meta-gateway-next, or run docker compose pull && docker compose up -d manually.",
+    "The update did not finish in time — the old container may have been restored. Check docker logs -f <gateway-container>-next, or run docker compose pull && docker compose up -d manually.",
   "ops.runtime.updateHelp":
     "Container deployments update through Docker itself (the console cannot safely restart its own container). Run this in the project directory:",
   "ops.runtime.updateAutoHint":
-    "Or enable automatic updates once: new releases are pulled and the container restarted automatically (checked hourly, meta-gateway only).",
+    "Or enable automatic updates once: new releases are pulled and the container restarted automatically (checked hourly, gateway service only).",
   "ops.runtime.copy": "Copy",
   "ops.runtime.copied": "Copied",
   "ops.runtime.copyFailed": "Copy failed - please copy the command manually",
@@ -3632,10 +3711,10 @@ export const en: Dict = {
   "ops.runtime.updateNotYet": "Not checked yet",
   "ops.runtime.retryTimes": "Retry rounds",
   "ops.runtime.retryTimesHint":
-    "How many failover rounds are attempted after a failure: each round tries one more channel (0 = first channel only). Within each round the same key is re-sent channel-retry-times times before moving on. Env: RETRY_TIMES.",
+    "Maximum actual changes to a new channel (0 = no channel changes). Remaining model variants on the current channel are tried first and do not consume this budget; same-key re-sends use the Same-key re-sends setting. Env: RETRY_TIMES.",
   "ops.runtime.channelRetryTimes": "Same-key re-sends",
   "ops.runtime.channelRetryTimesHint":
-    "How many times a retryable request is re-sent on the same upstream key before moving to the next key and then the next channel (0 = no re-send). Network jitter is retried without cooldown or failure penalties.",
+    "How many times a retryable request is re-sent on the same upstream key before moving to the next key and then the next channel (0 = no re-send). Cross-channel fallback still follows the global switch, team policy and retry budget. Network errors count toward health tracking; only the first transport failure may skip cooldown, while repeated failures can trigger it.",
   "ops.runtime.imagesFailover": "Fail over image requests",
   "ops.runtime.imagesFailoverHint":
     "Off by default. When on, a failed image generation is retried on the next key and then the next channel; the base scope replays only failures that provably preceded generation (429/503/529/530 and outright 4xx). How far the replay set reaches — 5xx, timeouts — is chosen in the dialog when you turn it on. Env: IMAGES_FAILOVER_ENABLED.",
@@ -4121,6 +4200,7 @@ export const en: Dict = {
   "workbench.cap.kindRerank": "Rerank",
   "workbench.cap.kindModeration": "Moderation",
   "logsPage.search": "Search model, error, path, request ID",
+  "logsPage.memberSearch": "Search model, path, request ID",
   "logsPage.loadLimit": "Rows loaded",
   "logsPage.loadLimitOption": "{count} rows",
 

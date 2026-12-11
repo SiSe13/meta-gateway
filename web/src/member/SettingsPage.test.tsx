@@ -55,7 +55,7 @@ const account: Account = {
 
 beforeEach(() => {
   localStorage.clear();
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
 });
 afterEach(() => {
   cleanup();
@@ -63,7 +63,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function mount(redeemError = false, redemptionsError = false, emptyRedemptions = false) {
+function mount(
+  redeemError = false,
+  redemptionsError = false,
+  emptyRedemptions = false,
+  currentAccount: Account = account,
+) {
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
     if (path === "/me/redeem" && redeemError)
@@ -130,7 +135,7 @@ function mount(redeemError = false, redemptionsError = false, emptyRedemptions =
   render(
     <QueryClientProvider client={queryClient}>
       <I18nProvider>
-        <SettingsPage account={account} t={teamText("en")} onDisconnected={onDisconnected} />
+        <SettingsPage account={currentAccount} t={teamText("en")} onDisconnected={onDisconnected} />
       </I18nProvider>
     </QueryClientProvider>,
   );
@@ -182,6 +187,19 @@ it("shows personal information, credit and sessions without preference panels", 
   expect(screen.queryByText("Interface preferences")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Current password")).not.toBeInTheDocument();
   expect(await screen.findAllByRole("button", { name: "Revoke" })).toHaveLength(2);
+});
+
+it("hides usage totals and skips the summary request when usage visibility is disabled", async () => {
+  const hiddenAccount: Account = {
+    ...account,
+    branding: { ...account.branding, show_usage: false },
+  };
+  const { fetcher } = mount(false, false, false, hiddenAccount);
+
+  expect(await screen.findByText("Test User")).toBeInTheDocument();
+  expect(screen.queryByText("Total usage")).not.toBeInTheDocument();
+  expect(screen.queryByText("API requests")).not.toBeInTheDocument();
+  expect(fetcher.mock.calls.some(([path]) => path === "/me/usage/summary")).toBe(false);
 });
 
 it("loads redemption history only after opening the dialog and shows service errors there", async () => {

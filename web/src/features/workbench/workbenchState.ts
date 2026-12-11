@@ -84,7 +84,7 @@ const RUNS_KEY = "workbench.runs";
 const FORM_KEY = "workbench.image-form";
 const PLAYGROUND_KEY = "workbench.playground";
 const LEGACY_KEYS = [RUNS_KEY, FORM_KEY, PLAYGROUND_KEY] as const;
-const LOCAL_STATE_PREFIX = "meta-gateway.state.";
+const LOCAL_STATE_PREFIX = "balbo.state.";
 
 let legacyCleanup: Promise<void> | null = null;
 

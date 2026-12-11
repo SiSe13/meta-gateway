@@ -88,11 +88,11 @@ describe("console state store", () => {
   it("falls back to localStorage when IndexedDB is missing", async () => {
     expect(typeof globalThis.indexedDB).toBe("undefined");
     await writeConsoleState("probe", { value: 1 });
-    expect(JSON.parse(localStorage.getItem("meta-gateway.state.probe")!)).toEqual({ value: 1 });
+    expect(JSON.parse(localStorage.getItem("balbo.state.probe")!)).toEqual({ value: 1 });
     expect(await readConsoleState("probe")).toEqual({ value: 1 });
     await writeConsoleState("probe", null);
     expect(await readConsoleState("probe")).toBeNull();
-    expect(localStorage.getItem("meta-gateway.state.probe")).toBeNull();
+    expect(localStorage.getItem("balbo.state.probe")).toBeNull();
   });
 
   it("keeps console state in IndexedDB when the browser provides it", async () => {
@@ -103,7 +103,7 @@ describe("console state store", () => {
     expect(await readConsoleState("workbench.runs")).toEqual(payload);
     // The state lives in ONE store: nothing is duplicated into localStorage,
     // whose budget is what IndexedDB exists here to avoid.
-    expect(localStorage.getItem("meta-gateway.state.workbench.runs")).toBeNull();
+    expect(localStorage.getItem("balbo.state.workbench.runs")).toBeNull();
     // The object store is created by the upgrade, once, and the database is
     // opened once for the whole session.
     expect([...fake.stores]).toEqual(["state"]);

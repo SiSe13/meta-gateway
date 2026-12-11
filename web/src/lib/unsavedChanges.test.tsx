@@ -7,7 +7,7 @@ import { leavesDirtyZone, useUnsavedChanges } from "./unsavedChanges";
 
 beforeEach(() => {
   localStorage.clear();
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
 });
 
 afterEach(() => {

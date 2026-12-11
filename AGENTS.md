@@ -1,8 +1,8 @@
-# AGENTS.md — Meta Gateway 仓库协作指南
+# AGENTS.md — Balbo 仓库协作指南
 
 本文件供 AI 编码代理（Codex / Claude / Cursor / WorkBuddy 等）阅读。目标是让你在**不读完全部源码**的情况下，也能安全、正确地改动这个仓库。
 
-> 项目一句话：**Meta Gateway 是一个自托管的 AI 网关 + 管理控制台**。对下游暴露 OpenAI / Anthropic 兼容协议，对上游聚合多个渠道（站点）的账号与模型，做路由、故障转移、用量计费与审计。架构上坚持**透明 pass-through**：不改写请求语义、不注入提示词、不伪造响应。
+> 项目一句话：**Balbo 是一个自托管的 AI 网关 + 管理控制台**。对下游暴露 OpenAI / Anthropic 兼容协议，对上游聚合多个渠道（站点）的账号与模型，做路由、故障转移、用量计费与审计。架构上坚持**透明 pass-through**：不改写请求语义、不注入提示词、不伪造响应。
 
 ---
 
@@ -16,14 +16,14 @@ go vet ./...                   # 静态检查
 go test ./internal/...         # 后端测试（默认短模式）
 go test ./internal/proxy/ -run TestXxx -v   # 单测定位
 gofmt -l .                     # 格式化检查（CI 会卡）
-go build -o bin/meta-gateway ./cmd/server   # 构建二进制
+go build -o bin/balbo ./cmd/server   # 构建二进制
 ```
 
 本地开发启动（最小必需环境变量）：
 
 ```bash
 MASTER_KEY=test-key-32-chars-long!!!!!!! METRICS_TOKEN=test \
-  ./bin/meta-gateway
+  ./bin/balbo
 ```
 
 首次启动后从服务端日志读取一次性初始化码，在控制台创建站长账号和密码。`ADMIN_TOKEN` 仅用于兼容旧部署登录。
@@ -110,7 +110,7 @@ docker compose config --quiet   # 再跑 Compose E2E（见 ci.yml 第 11 步）
 `portal_retirement_test.go` 的重开测试，以及 `internal/backup/{service_test.go,team_restore_test.go}`
 （`Restore` 写完库后重开）。
 
-> `OpenTest` 遇到 dataDir 里**已有** `meta-gateway.db` 会直接报错（**不覆盖**）。这条守卫是刻意的：
+> `OpenTest` 遇到 dataDir 里**已有** `balbo.db`（或旧名 `meta-gateway.db`）会直接报错（**不覆盖**）。这条守卫是刻意的：
 > 这个改动最容易犯的错就是把「重开」误转成 `OpenTest`，而拷贝模板盖掉 fixture 会让测试
 > **静默变样**。有守卫就只会大声失败——实测已抓到两处。
 
@@ -665,7 +665,10 @@ curl -s -H "Authorization: Bearer <session_token>" \
 （`attempts[]`）在列表响应里按尝试顺序附带。全文检索横跨整条链路（FTS 与 LIKE 兜底一致）。
 改日志相关代码时不要破坏这个口径：给列表加筛选时想清楚它过滤的是请求还是尝试。
 
-排查"上游报错"类问题时，先看 `proxy_logs` 里的 upstream status 与 body ——
+排查"上游报错"类问题时，先看 `proxy_logs` 里的 upstream status。为避免上游回显凭据或请求正文，
+`proxy_logs.error_detail`、`probe_results.error` 与 `keepalive_events.error` 只保留状态摘要或通用失败类别；
+普通 `/v1` 错误正文仍透明返回给客户端，但不会持久化进网关日志；后台探测/保活只记录状态摘要。
+具体正文从客户端响应或上游控制台查看。
 本项目是透明网关，**多数"网关的 bug"其实是上游协议不匹配**（例如某上游的 `/v1/images/edits`
 只收 JSON、multipart 直接 415）。
 
@@ -688,7 +691,7 @@ curl -s -H "Authorization: Bearer <session_token>" \
 - **界面入口可配置**（`web/src/lib/topBar.ts` + 设置 → 外观 →「自定义界面入口」）：两类——
   顶栏控件 `TOP_BAR_CONTROLS`（search / update / theme / language，两个主题包的 `Chrome.tsx` 各自读
   `useTopBarControls()`）与**导航项**（按 path 记录在 `hiddenNav`，`App.tsx` 用它过滤渲染的导航）。
-  preference 存 localStorage（`meta-gateway.topbar-items`），带**旧格式迁移**：早期存的是扁平
+  preference 存 localStorage（`balbo.topbar-items`，旧键 `meta-gateway.*` 启动时由 `storageMigration.ts` 迁移），带**旧格式迁移**：早期存的是扁平
   `{checkin,update,theme,language}`，读取时把 `checkin` 映射成 `hiddenNav:["/checkins"]`，其余键仍是控件。
   顶栏的入口图标与导航标签**同源**（导航项来自 `web/src/lib/chromeNav.ts`，App 与面板共用一份），
   改标签只改 i18n，不在两处重复写死。退出登录不参与开关（它是控制台唯一一处登出）。

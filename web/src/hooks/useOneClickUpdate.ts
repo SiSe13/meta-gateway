@@ -13,7 +13,7 @@ export interface UpdateFailure {
    *  translate it; `reason` then carries the data (version and tag). */
   code?: "notNewer";
 }
-const STORAGE = "meta-gateway.update-watch";
+const STORAGE = "balbo.update-watch";
 const BUDGET = 16 * 60_000;
 // How long an executor may take before the console stops assuming it is merely
 // slow. A watchtower pull plus recreate is seconds; minutes means something is

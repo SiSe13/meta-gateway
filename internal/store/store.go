@@ -153,7 +153,7 @@ func openWithMaxConns(dataDir string, maxOpenConns int, migrate bool) (*DB, erro
 // names are silently ignored. URI construction also matters on Windows (and
 // for paths containing spaces, '#', or '?').
 func sqliteDSN(dataDir string) (string, error) {
-	path, err := filepath.Abs(filepath.Join(dataDir, databaseFileName))
+	path, err := filepath.Abs(DatabasePath(dataDir))
 	if err != nil {
 		return "", err
 	}

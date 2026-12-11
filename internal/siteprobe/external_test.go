@@ -3,6 +3,7 @@ package siteprobe
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -41,6 +42,10 @@ func TestFetchExternalCatalogMatchesSitesByHostAndDropsUnknownOnes(t *testing.T)
 		{
 			"siteName": "没见过", "siteUrl": "https://nobody.example/pricing",
 			"rawModelName": "glm-5.2", "successRatio": 0.1,
+		},
+		{
+			"siteName": "异常比例", "siteUrl": "https://stat.p2.example/status/ai",
+			"rawModelName": "gpt-5", "successRatio": -0.1, "requestCount": 10, "failureCount": 10,
 		},
 	}))
 	defer directory.Close()
@@ -122,7 +127,7 @@ func TestReportUsesDirectoryReadingsWhenNothingElseExists(t *testing.T) {
 	routeID, _ := db.Route.Create(&domain.Route{ModelPattern: "cn:glm-5.2", Enabled: true})
 	memberID, _ := db.RouteMember.Create(&domain.RouteMember{RouteID: routeID, ChannelID: channelID, Enabled: true, Auto: true, Weight: 100})
 
-	service := NewService(db, nil, nil)
+	service := NewService(db, nil, siteProbeTestClient(t))
 	if _, err := service.CollectSite(context.Background(), domain.Site{
 		ID: siteID, Name: "价格站", BaseURL: upstream.URL, Platform: "new-api",
 		ProbeSourceEnabled: true, ProbeAuto: true,
@@ -190,6 +195,26 @@ func TestDirectoryReadingsMustBeFresh(t *testing.T) {
 	fresh := store.SiteProbeExternal{Source: SourceWatchbot, SiteID: 1, RawModel: "glm-5.2", Ratio: 0.2, ServiceState: "failed", AcquisitionState: "fresh"}
 	if !externalReadingIsUsable(fresh) {
 		t.Fatal("a fresh reading was rejected")
+	}
+	allFailed := store.SiteProbeExternal{Source: SourceWatchbot, SiteID: 1, RawModel: "glm-5.2",
+		Ratio: 0, RequestCount: 12, FailureCount: 12, ServiceState: "failed", AcquisitionState: "fresh"}
+	if !externalReadingIsUsable(allFailed) {
+		t.Fatal("a measured 0% success rate was rejected")
+	}
+	for name, invalid := range map[string]store.SiteProbeExternal{
+		"negative ratio":              {AcquisitionState: "fresh", Ratio: -0.1, RequestCount: 10, FailureCount: 10},
+		"ratio above one":             {AcquisitionState: "fresh", Ratio: 1.1, RequestCount: 10, SuccessCount: 10},
+		"NaN ratio":                   {AcquisitionState: "fresh", Ratio: math.NaN(), RequestCount: 10},
+		"infinite ratio":              {AcquisitionState: "fresh", Ratio: math.Inf(1), RequestCount: 10},
+		"negative requests":           {AcquisitionState: "fresh", Ratio: 0.5, RequestCount: -1},
+		"successes exceed requests":   {AcquisitionState: "fresh", Ratio: 0.5, RequestCount: 10, SuccessCount: 11},
+		"failures exceed requests":    {AcquisitionState: "fresh", Ratio: 0.5, RequestCount: 10, FailureCount: 11},
+		"success and failure overlap": {AcquisitionState: "fresh", Ratio: 0.6, RequestCount: 10, SuccessCount: 6, FailureCount: 5},
+		"ratio contradicts successes": {AcquisitionState: "fresh", Ratio: 0, RequestCount: 10, SuccessCount: 10},
+	} {
+		if externalReadingIsUsable(invalid) {
+			t.Errorf("%s was accepted as actionable third-party evidence", name)
+		}
 	}
 	// The console regression: the directory's current bucket is empty, so
 	// serviceState reads no_samples — while the directory's own dashboard still
@@ -282,8 +307,8 @@ func TestSyncExternalRecordsItsOutcome(t *testing.T) {
 	}}))
 	defer directory.Close()
 
-	service := NewService(db, nil, nil)
-	count, err := service.SyncExternal(context.Background(), directory.URL)
+	service := NewService(db, nil, siteProbeTestClient(t))
+	count, err := service.SyncExternal(context.Background(), directory.URL+"/feed?token=catalog-secret")
 	if err != nil {
 		t.Fatalf("sync: %v", err)
 	}
@@ -322,6 +347,9 @@ func TestSyncExternalRecordsItsOutcome(t *testing.T) {
 	if state.Error == "" || state.AttemptedAt.IsZero() {
 		t.Fatalf("state after a failed sync = %+v, want the failure visible", state)
 	}
+	if strings.Contains(state.Error, dead.URL) || strings.Contains(state.CatalogURL, "token=") {
+		t.Fatalf("failed sync state exposes source details: %+v", state)
+	}
 	if state.SyncedAt.IsZero() || state.Readings != 1 {
 		t.Fatalf("a failed sync erased the last good snapshot: %+v", state)
 	}
@@ -356,7 +384,7 @@ func TestExternalIndexKeepsTheGroupWithTheMostEvidence(t *testing.T) {
 		t.Fatalf("store external: %v", err)
 	}
 
-	service := NewService(db, nil, nil)
+	service := NewService(db, nil, siteProbeTestClient(t))
 	index, err := service.externalIndex()
 	if err != nil {
 		t.Fatalf("index: %v", err)
@@ -420,7 +448,7 @@ func TestCatalogPriceFillsTheGapTheSiteLeaves(t *testing.T) {
 		t.Fatalf("catalog row: %v", err)
 	}
 
-	service := NewService(db, nil, nil)
+	service := NewService(db, nil, siteProbeTestClient(t))
 	if _, err := service.CollectSite(context.Background(), domain.Site{
 		ID: siteID, Name: "价格站", BaseURL: upstream.URL, Platform: "new-api",
 		ProbeSourceEnabled: true, ProbeAuto: true,

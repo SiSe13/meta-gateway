@@ -241,6 +241,11 @@ func (s *BalanceSweeper) run(parent context.Context) {
 		} else if n > 0 {
 			s.logger.Info("proxy log prune", "deleted", n)
 		}
+		if n, err := s.db.PruneTeamRequests(s.proxyLogRetentionDays); err != nil {
+			s.logger.Warn("member request prune failed", "error", err, "deleted", n)
+		} else if n > 0 {
+			s.logger.Info("member request prune", "deleted", n)
+		}
 	}
 	if s.usageRetentionDays > 0 {
 		if n, err := s.db.PruneUsageRecords(s.usageRetentionDays); err != nil {

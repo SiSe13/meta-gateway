@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -55,6 +56,8 @@ func TestReplayRiskStopReasonMatrix(t *testing.T) {
 		{"missing result", toolRequest, nil, false, "missing_result"},
 		{"account bound regardless of refusal", accountRequest, response(http.StatusTooManyRequests, ""), false, "account_bound"},
 		{"tool transport ambiguity", toolRequest, &relay.Result{Err: io.ErrUnexpectedEOF, WrittenWithoutReply: true}, false, "tool_execution_uncertain"},
+		{"tool dial failure before write is safe", toolRequest, &relay.Result{Err: errors.New("dial tcp: connection refused")}, false, ""},
+		{"tool local adapter failure is not a transport failover", toolRequest, &relay.Result{Err: adapters.ErrInvalidURL}, false, "tool_execution_uncertain"},
 		{"tool canceled before write can fail over", toolRequest, &relay.Result{Err: context.Canceled}, false, ""},
 		{"tool canceled after write remains uncertain", toolRequest, &relay.Result{Err: context.Canceled, WrittenWithoutReply: true}, false, "tool_execution_uncertain"},
 		{"account-bound cancellation cannot migrate", accountRequest, &relay.Result{Err: context.Canceled}, false, "account_bound"},
@@ -88,6 +91,32 @@ func TestReplayRiskStopReasonMatrix(t *testing.T) {
 	}
 	if got, err := io.ReadAll(result.Body); err != nil || string(got) != body {
 		t.Fatalf("body after policy check = %q, err=%v", got, err)
+	}
+}
+
+// TestToolRequestPreWriteTransportFailureFailsOver 验证 relay 确认未写出请求时可安全切换渠道。
+func TestToolRequestPreWriteTransportFailureFailsOver(t *testing.T) {
+	upstream := &queuedRelay{results: []*relay.Result{
+		{Err: errors.New("dial tcp 10.0.0.1:443: connect: connection refused")},
+		response(http.StatusOK, `{"choices":[{"message":{"content":"backup answer"}}]}`),
+	}}
+	service, _, _, lowMemberID := setupProxy(t, upstream)
+	service.SetChannelRetryTimes(0)
+
+	result, meta := service.ForwardWithMeta(context.Background(), Request{
+		RequestID: "tool-prewrite-failover", Model: "model", Method: http.MethodPost,
+		OpenAIPath: "chat/completions",
+		Body:       []byte(`{"messages":[{"role":"user","content":"run"}],"tools":[{"type":"function","function":{"name":"run"}}]}`),
+	})
+	if result == nil || result.Err != nil || result.StatusCode != http.StatusOK || meta == nil {
+		t.Fatalf("result=%+v meta=%+v, want backup success", result, meta)
+	}
+	if result.Body != nil {
+		_ = result.Body.Close()
+	}
+	if len(upstream.calls) != 2 || !strings.Contains(upstream.calls[1], "low.example") ||
+		meta.ChannelID != channelOfMember(t, service.db, lowMemberID) {
+		t.Fatalf("calls=%v meta=%+v, want failover to the backup channel", upstream.calls, meta)
 	}
 }
 
@@ -193,6 +222,56 @@ func TestToolRequestDoesNotReplayAmbiguousFailureWithIdempotencyKey(t *testing.T
 		decision.ReasonCode != "tool_execution_uncertain" ||
 		decision.AllowSameKeyRetry || decision.AllowKeyRotation || decision.AllowCrossChannelFailover {
 		t.Fatalf("unexpected replay audit: %+v", decision)
+	}
+}
+
+// TestAmbiguousToolFailureCoolsChannelWithoutReplaying 保障当前请求不重放，但后续请求会避开故障渠道。
+func TestAmbiguousToolFailureCoolsChannelWithoutReplaying(t *testing.T) {
+	upstream := &queuedRelay{results: []*relay.Result{
+		response(http.StatusInternalServerError, `{"error":{"message":"uncertain"}}`),
+		response(http.StatusOK, `{"choices":[{"message":{"content":"backup answer"}}]}`),
+	}}
+	service, db, highMemberID, lowMemberID := setupProxy(t, upstream)
+
+	req := Request{
+		RequestID: "tool-ambiguous-cooldown", Model: "model", Method: http.MethodPost,
+		OpenAIPath: "chat/completions",
+		Body:       []byte(`{"messages":[{"role":"user","content":"run"}],"tools":[{"type":"function","function":{"name":"run"}}]}`),
+	}
+	first, _ := service.ForwardWithMeta(context.Background(), req)
+	if first == nil || first.StatusCode != http.StatusInternalServerError || len(upstream.calls) != 1 {
+		t.Fatalf("first result=%+v calls=%v, want one non-replayed upstream failure", first, upstream.calls)
+	}
+	if first.Body != nil {
+		_ = first.Body.Close()
+	}
+
+	high, err := db.RouteMember.GetByID(highMemberID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if high.CooldownUntil == nil || !high.CooldownUntil.After(service.now()) {
+		t.Fatalf("ambiguous upstream failure must cool the member: %+v", high)
+	}
+	low, err := db.RouteMember.GetByID(lowMemberID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if low.CooldownUntil != nil {
+		t.Fatalf("unused backup member was cooled: %+v", low)
+	}
+
+	req.RequestID += "-next"
+	second, meta := service.ForwardWithMeta(context.Background(), req)
+	if second == nil || second.Err != nil || second.StatusCode != http.StatusOK {
+		t.Fatalf("next request result=%+v, want backup success", second)
+	}
+	if second.Body != nil {
+		_ = second.Body.Close()
+	}
+	if len(upstream.calls) != 2 || !strings.Contains(upstream.calls[1], "low.example") ||
+		meta == nil || meta.ChannelID != low.ChannelID {
+		t.Fatalf("next request calls=%v meta=%+v, want the cooled channel's backup", upstream.calls, meta)
 	}
 }
 

@@ -3,7 +3,10 @@ package probe
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -22,6 +25,7 @@ type fakeRelay struct {
 	calls   int
 	sawFlag bool
 	release chan struct{}
+	result  *relay.Result
 
 	mu       sync.Mutex
 	prompts  []string
@@ -85,6 +89,9 @@ func (f *fakeRelay) ChatCompletionsWithMeta(_ context.Context, req proxy.Request
 
 	if release != nil {
 		<-release
+	}
+	if f.result != nil {
+		return f.result, &proxy.AttemptMeta{ChannelID: req.PreferChannelID}
 	}
 	status := http.StatusOK
 	if !ok[req.PreferChannelID] {
@@ -179,6 +186,58 @@ func TestProbeRunRecordsResultsAndHealth(t *testing.T) {
 	}
 	if item, ok := byChannel[1]; !ok || !item.OK {
 		t.Errorf("channel 1 health = %+v (found=%v), want a successful record", item, ok)
+	}
+}
+
+func TestProbeHistoryNeverPersistsUpstreamBodyOrTransportError(t *testing.T) {
+	const secret = "sk-upstream-secret"
+	tests := []struct {
+		name   string
+		result *relay.Result
+		want   string
+	}{
+		{
+			name: "http response",
+			result: &relay.Result{
+				StatusCode: http.StatusUnauthorized,
+				Body:       io.NopCloser(strings.NewReader(`{"error":"` + secret + `"}`)),
+			},
+			want: "upstream returned HTTP 401",
+		},
+		{
+			name:   "transport error",
+			result: &relay.Result{Err: errors.New("request https://user:" + secret + "@up.example failed")},
+			want:   "upstream request failed",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			db, err := store.OpenTest(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+
+			channelID := newProbeFixture(t, db, "redaction-model")
+			fake := &fakeRelay{result: tc.result}
+			service := NewService(db, fake, nil)
+			task, err := service.Start(context.Background(), []Pair{{ChannelID: channelID, Model: "redaction-model"}}, Options{})
+			if err != nil {
+				t.Fatalf("start: %v", err)
+			}
+			waitForTask(t, db, task.ID)
+
+			results, err := db.ListProbeResults(task.ID, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(results) != 1 || results[0].Error != tc.want {
+				t.Fatalf("probe results = %+v, want safe error %q", results, tc.want)
+			}
+			if strings.Contains(results[0].Error, secret) {
+				t.Fatalf("probe history persisted upstream secret: %q", results[0].Error)
+			}
+		})
 	}
 }
 

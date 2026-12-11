@@ -814,6 +814,17 @@ func TestProxyLogsListFilters(t *testing.T) {
 		t.Fatalf("failed filter got %v", got)
 	}
 
+	if _, err := db.Exec(`UPDATE proxy_logs SET latency_ms=6000 WHERE request_id='req-a-ok'`); err != nil {
+		t.Fatal(err)
+	}
+	status, logs, body = getLogs("/admin/proxy-logs?slow_only=true&limit=1")
+	if status != http.StatusOK {
+		t.Fatalf("slow-only filter status=%d body=%s", status, body)
+	}
+	if got := requestIDs(logs); strings.Join(got, ",") != "req-a-ok" {
+		t.Fatalf("slow-only filter before limit got %v, want older slow request", got)
+	}
+
 	status, logs, body = getLogs("/admin/proxy-logs?limit=2")
 	if status != http.StatusOK {
 		t.Fatalf("limit status=%d body=%s", status, body)
@@ -830,6 +841,32 @@ func TestProxyLogsListFilters(t *testing.T) {
 		t.Fatalf("before_id page got %v", got)
 	}
 
+	for _, hop := range []struct {
+		upstreamID string
+		status     int
+	}{
+		{upstreamID: "upstream-earlier-hop", status: 502},
+		{upstreamID: "upstream-final-hop", status: 200},
+	} {
+		id, err := db.ProxyLog.Insert(&domain.ProxyLog{
+			RequestID: "req-upstream-id-chain", ChannelID: chA, Model: "gpt-chain",
+			Status: hop.status, UpstreamRequestID: hop.upstreamID, Attempt: 1,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.ProxyLog.MarkSuperseded("req-upstream-id-chain", id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	status, logs, body = getLogs("/admin/proxy-logs?upstream_request_id=upstream-earlier-hop")
+	if status != http.StatusOK {
+		t.Fatalf("earlier upstream request filter status=%d body=%s", status, body)
+	}
+	if got := requestIDs(logs); strings.Join(got, ",") != "req-upstream-id-chain" {
+		t.Fatalf("earlier upstream request filter got %v, want the failover request", got)
+	}
+
 	for _, badPath := range []string{
 		"/admin/proxy-logs?site_id=0",
 		"/admin/proxy-logs?channel_id=abc",
@@ -837,6 +874,7 @@ func TestProxyLogsListFilters(t *testing.T) {
 		"/admin/proxy-logs?downstream_key_id=0",
 		"/admin/proxy-logs?before_id=-1",
 		"/admin/proxy-logs?status=banana",
+		"/admin/proxy-logs?slow_only=maybe",
 		"/admin/proxy-logs?limit=0",
 		"/admin/proxy-logs?limit=9999",
 	} {

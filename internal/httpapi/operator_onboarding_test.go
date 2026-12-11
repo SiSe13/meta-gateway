@@ -58,6 +58,21 @@ func TestOperatorClaimClosesTheUpgradePath(t *testing.T) {
 	e.admin("POST", "/admin/operator/claim", map[string]string{
 		"username": "boss", "password": "boss-password-123", "token": "team-admin-secret",
 	}, 200)
+	var auditEvents []struct {
+		Action string `json:"action"`
+	}
+	if err := json.Unmarshal(e.admin("GET", "/admin/audit-events?limit=100", nil, 200), &auditEvents); err != nil {
+		t.Fatal(err)
+	}
+	claimEvents := 0
+	for _, event := range auditEvents {
+		if event.Action == "operator.claim" {
+			claimEvents++
+		}
+	}
+	if claimEvents != 1 {
+		t.Fatalf("operator claim audit events = %d, want one detailed event: %+v", claimEvents, auditEvents)
+	}
 
 	var after onboardingState
 	if err := json.Unmarshal(e.admin("GET", "/admin/operator/onboarding", nil, 200), &after); err != nil {

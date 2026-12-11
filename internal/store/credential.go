@@ -388,9 +388,16 @@ func normalizeAuthMode(mode string) string {
 
 func (s *CredentialStore) Delete(id int64) error {
 	// 删除凭据会级联清除该 Key 的模型快照；渠道绑定由外键置空，渠道模型与路由保留以便换 Key 后复用。
-	_, err := s.db.Exec(`DELETE FROM credentials WHERE id = ?`, id)
+	result, err := s.db.Exec(`DELETE FROM credentials WHERE id = ?`, id)
 	if err != nil {
 		return fmt.Errorf("credential delete: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("credential delete rows: %w", err)
+	}
+	if affected == 0 {
+		return sql.ErrNoRows
 	}
 	s.invalidate(id)
 	return nil

@@ -12,8 +12,8 @@ afterEach(() => {
   localStorage.clear();
 });
 it("offers personal/team setup and does not advance after saving sync defaults fails", async () => {
-  localStorage.setItem("meta-gateway.locale", "en");
-  localStorage.setItem("meta-gateway.admin-token", "test");
+  localStorage.setItem("balbo.locale", "en");
+  localStorage.setItem("balbo.admin-token", "test");
   const fetcher = vi.fn(async (input: RequestInfo | URL) => {
     const path = String(input);
     if (path === "/admin/mode")
@@ -56,8 +56,8 @@ it("offers personal/team setup and does not advance after saving sync defaults f
 });
 
 it("adds the selected site type when creating the first upstream site", async () => {
-  localStorage.setItem("meta-gateway.locale", "en");
-  localStorage.setItem("meta-gateway.admin-token", "test");
+  localStorage.setItem("balbo.locale", "en");
+  localStorage.setItem("balbo.admin-token", "test");
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
     if (path === "/admin/mode")

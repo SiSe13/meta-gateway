@@ -37,7 +37,7 @@ func TestOnlineBackupAndOfflineRestore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create backup: %v", err)
 	}
-	safeName := regexp.MustCompile(`^meta-gateway-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}\.db$`)
+	safeName := regexp.MustCompile(`^balbo-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}\.db$`)
 	if record.Status != "success" || record.SizeBytes <= 0 || len(record.Checksum) != 64 || !safeName.MatchString(record.Name) {
 		t.Fatalf("record=%+v", record)
 	}
@@ -177,6 +177,7 @@ func TestRestoreMovesActiveWALAlongsideRollback(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
+	// 旧部署的数据目录只有 meta-gateway.db：恢复必须写回这个文件，而不是另建 balbo.db。
 	active := filepath.Join(dataDir, "meta-gateway.db")
 	if err := copyExclusive(filepath.Join(service.dir, record.Name), active); err != nil {
 		t.Fatal(err)
@@ -196,5 +197,11 @@ func TestRestoreMovesActiveWALAlongsideRollback(t *testing.T) {
 	}
 	if _, err := os.Stat(active + "-wal"); !os.IsNotExist(err) {
 		t.Fatalf("active WAL sidecar should not remain, err=%v", err)
+	}
+	if _, err := os.Stat(active); err != nil {
+		t.Fatalf("legacy database file not restored in place: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dataDir, "balbo.db")); !os.IsNotExist(err) {
+		t.Fatalf("restore created a second database file, err=%v", err)
 	}
 }

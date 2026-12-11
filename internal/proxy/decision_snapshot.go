@@ -24,7 +24,7 @@ import (
 // round is 1-based and matches the proxy_logs row this selection produces, so
 // the log UI can show the decision behind EACH attempt.
 func (s *Service) insertDecisionSnapshot(req Request, decision routing.Decision, round int) int64 {
-	snapshot := decisionSnapshotPayload{Explanation: decision.Explanation}
+	snapshot := decisionSnapshotPayload{Explanation: decisionSnapshotExplanation(decision)}
 	if len(req.HookDecisions) > 0 {
 		snapshot.HookDecisions = req.HookDecisions
 	}
@@ -46,7 +46,7 @@ func (s *Service) insertDecisionSnapshot(req Request, decision routing.Decision,
 
 func (s *Service) updateDecisionSnapshotReplay(req Request, decision routing.Decision, snapshotID int64, attempts []ReplayDecision) {
 	snapshot := decisionSnapshotPayload{
-		Explanation:     decision.Explanation,
+		Explanation:     decisionSnapshotExplanation(decision),
 		HookDecisions:   req.HookDecisions,
 		ReplayDecisions: attempts,
 	}
@@ -57,6 +57,12 @@ func (s *Service) updateDecisionSnapshotReplay(req Request, decision routing.Dec
 	if err := s.db.UpdateDecisionSnapshotPayload(snapshotID, payload); err != nil {
 		log.Printf("proxy: replay decision snapshot request_id=%s: %v", req.RequestID, err)
 	}
+}
+
+func decisionSnapshotExplanation(decision routing.Decision) routing.Explanation {
+	explanation := decision.Explanation
+	explanation.SessionKey = ""
+	return explanation
 }
 
 type decisionSnapshotPayload struct {

@@ -176,6 +176,60 @@ func TestChannelUpdateRestoresProbeDisabledMembers(t *testing.T) {
 	}
 }
 
+func TestRoutingCandidatesExcludeChannelsOfDisabledSites(t *testing.T) {
+	db := openTestDB(t)
+	siteID, err := db.Site.Create(&domain.Site{Name: "disabled-parent", Status: domain.StatusEnabled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	channelID, err := db.Channel.Create(&domain.Channel{
+		SiteID: &siteID, Name: "site-bound", Status: domain.StatusEnabled,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	routeID, err := db.Route.Create(&domain.Route{ModelPattern: "disabled-site-model", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.RouteMember.Create(&domain.RouteMember{
+		RouteID: routeID, ChannelID: channelID, Enabled: true, Weight: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	disabled := domain.StatusDisabled
+	if err := db.Site.UpdateFields(siteID, nil, nil, nil, &disabled); err != nil {
+		t.Fatal(err)
+	}
+	channel, err := db.Channel.GetByID(channelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	channel.Status = domain.StatusEnabled
+	if err := db.Channel.UpdateFields(channel, map[string]bool{"status": true}); err == nil {
+		t.Fatal("store allowed re-enabling a channel under a disabled site")
+	}
+	if _, err := db.Channel.Create(&domain.Channel{
+		SiteID: &siteID, Name: "new-on-disabled-site", Status: domain.StatusEnabled,
+	}); err == nil {
+		t.Fatal("store allowed creating an enabled channel under a disabled site")
+	}
+	// Simulate stale data from an older version or a non-API writer. The site
+	// remains authoritative even if the child channel is incorrectly enabled.
+	if _, err := db.Exec(`UPDATE channels SET status=? WHERE id=?`, domain.StatusEnabled, channelID); err != nil {
+		t.Fatal(err)
+	}
+
+	_, candidates, err := db.RouteMember.RoutingCandidates("disabled-site-model", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(candidates) != 0 {
+		t.Fatalf("disabled site's channels remained routable: %+v", candidates)
+	}
+}
+
 // Enabling a member by hand supersedes the probe's negative verdict: the
 // auto_disabled marker must go, or AutoRecoverByPair would later "recover" a
 // member that is already on and CountAutoDisabled would overcount.

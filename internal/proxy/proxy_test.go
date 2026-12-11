@@ -106,6 +106,23 @@ func setupProxy(t *testing.T, upstream Relay) (*Service, *store.DB, int64, int64
 	return service, db, highMember, lowMember
 }
 
+func addMappedVariant(t *testing.T, db *store.DB, memberID int64, realModel string) int64 {
+	t.Helper()
+	member, err := db.RouteMember.GetByID(memberID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := db.RouteMember.Create(&domain.RouteMember{
+		RouteID: member.RouteID, ChannelID: member.ChannelID,
+		MappingJSON: fmt.Sprintf(`{"real":%q}`, realModel),
+		Priority:    member.Priority, Weight: member.Weight, Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
 func TestScopedPromptMaskSurvivesModelAliasRewrite(t *testing.T) {
 	upstream := &queuedRelay{results: []*relay.Result{response(http.StatusOK, `{"ok":true}`)}}
 	service, db, highMemberID, _ := setupProxy(t, upstream)
@@ -576,6 +593,67 @@ func TestCrossChannelFailoverCanBeDisabled(t *testing.T) {
 	defer result.Body.Close()
 	if result.StatusCode != http.StatusBadRequest || len(upstream.calls) != 1 {
 		t.Fatalf("failover disabled must stop after first channel: result=%+v calls=%#v", result, upstream.calls)
+	}
+}
+
+func TestCrossChannelDisabledStillTriesSameChannelVariants(t *testing.T) {
+	upstream := &queuedRelay{results: []*relay.Result{
+		response(http.StatusNotFound, `{"error":{"code":"model_not_found","message":"model not found"}}`),
+		response(http.StatusOK, `{"ok":true}`),
+	}}
+	service, db, highMemberID, _ := setupProxy(t, upstream)
+	addMappedVariant(t, db, highMemberID, "variant-model")
+	service.SetCrossChannelFailoverEnabled(false)
+
+	result := service.ChatCompletions(context.Background(), Request{
+		RequestID: "req-same-channel-variant-no-cross-failover",
+		Model:     "model",
+		Body:      []byte(`{"model":"model"}`),
+	})
+	defer result.Body.Close()
+	if result.StatusCode != http.StatusOK || len(upstream.calls) != 2 {
+		t.Fatalf("same-channel fallback result=%+v calls=%#v, want 2 attempts and 200", result, upstream.calls)
+	}
+	if !strings.Contains(upstream.calls[0], "high.example") || !strings.Contains(upstream.calls[1], "high.example") {
+		t.Fatalf("same-channel fallback escaped to another channel: %#v", upstream.calls)
+	}
+}
+
+func TestSameChannelVariantsDoNotConsumeCrossChannelRetryBudget(t *testing.T) {
+	upstream := &queuedRelay{results: []*relay.Result{
+		response(http.StatusNotFound, `{"error":{"code":"model_not_found","message":"model not found"}}`),
+		response(http.StatusNotFound, `{"error":{"code":"model_not_found","message":"model not found"}}`),
+		response(http.StatusOK, `{"ok":true}`),
+	}}
+	service, db, highMemberID, _ := setupProxy(t, upstream)
+	addMappedVariant(t, db, highMemberID, "variant-model")
+	member, err := db.RouteMember.GetByID(highMemberID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	route, err := db.Route.GetByID(member.RouteID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retries := 1
+	route.RetryTimes = &retries
+	if err := db.Route.Update(route); err != nil {
+		t.Fatal(err)
+	}
+
+	result := service.ChatCompletions(context.Background(), Request{
+		RequestID: "req-same-channel-variant-cross-budget",
+		Model:     "model",
+		Body:      []byte(`{"model":"model"}`),
+	})
+	defer result.Body.Close()
+	if result.StatusCode != http.StatusOK || len(upstream.calls) != 3 {
+		t.Fatalf("variant fallback result=%+v calls=%#v, want 2 same-channel attempts plus 1 failover", result, upstream.calls)
+	}
+	if !strings.Contains(upstream.calls[0], "high.example") ||
+		!strings.Contains(upstream.calls[1], "high.example") ||
+		!strings.Contains(upstream.calls[2], "low.example") {
+		t.Fatalf("unexpected candidate order: %#v", upstream.calls)
 	}
 }
 

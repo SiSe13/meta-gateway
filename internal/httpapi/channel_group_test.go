@@ -66,3 +66,14 @@ func TestDeleteChannelGroupMovesChannelsToDefault(t *testing.T) {
 		t.Fatalf("delete default status = %d, body = %s; want 400", status, body)
 	}
 }
+
+// TestDeletingMissingChannelOrCredentialReturnsNotFound 验证删除不存在的渠道或凭据返回 404。
+func TestDeletingMissingChannelOrCredentialReturnsNotFound(t *testing.T) {
+	base, _, _ := setupServer(t, "http://127.0.0.1:1")
+	for _, path := range []string{"/admin/channels/99999", "/admin/credentials/99999"} {
+		status, body := adminJSONBody(t, base, "admin-secret", http.MethodDelete, path, nil)
+		if status != http.StatusNotFound {
+			t.Errorf("DELETE %s status = %d, body = %s; want 404", path, status, body)
+		}
+	}
+}

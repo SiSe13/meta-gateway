@@ -16,7 +16,7 @@ function Stale(): never {
 
 describe("ErrorBoundary", () => {
   beforeEach(() => {
-    localStorage.setItem("meta-gateway.locale", "zh-CN");
+    localStorage.setItem("balbo.locale", "zh-CN");
     sessionStorage.clear();
   });
 
@@ -78,7 +78,7 @@ describe("ErrorBoundary", () => {
   // error" with a stack trace the user cannot use.
   it("treats an unrelated-looking error as stale when a reload just happened", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    sessionStorage.setItem("meta-gateway.preload-reload", String(Date.now()));
+    sessionStorage.setItem("balbo.preload-reload", String(Date.now()));
     render(
       <I18nProvider>
         <ErrorBoundary>

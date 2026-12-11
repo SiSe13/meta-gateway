@@ -10,6 +10,7 @@ import (
 
 	"github.com/lan/balbo/internal/checkin"
 	"github.com/lan/balbo/internal/config"
+	"github.com/lan/balbo/internal/probe"
 	"github.com/lan/balbo/internal/proxy"
 	"github.com/lan/balbo/internal/routing"
 	"github.com/lan/balbo/internal/store"
@@ -25,8 +26,21 @@ func (r *stubRunner) RunAll(context.Context, string) (*checkin.RunSummary, error
 }
 
 func TestValidateBoundsAndCron(t *testing.T) {
-	if err := Validate(Editable{RetryTimes: 1, CooldownSeconds: 1, CheckinCron: "0 8 * * *", StableFirstDenominator: 25, StableFirstPromoteRequests: 100, RoutingConcurrencyLimit: 64, WebhookThrottleSeconds: 300, DefaultModelSyncMode: "manual"}); err != nil {
+	valid := Editable{RetryTimes: 1, CooldownSeconds: 1, CheckinCron: "0 8 * * *", StableFirstDenominator: 25, StableFirstPromoteRequests: 100, RoutingConcurrencyLimit: 64, WebhookThrottleSeconds: 300, DefaultModelSyncMode: "manual"}
+	if err := Validate(valid); err != nil {
 		t.Fatal(err)
+	}
+	for name, patch := range map[string]func(*Editable){
+		"negative max tokens":              func(values *Editable) { values.ProbeMaxTokens = -1 },
+		"max tokens above worker ceiling":  func(values *Editable) { values.ProbeMaxTokens = probe.MaxTokensCeiling + 1 },
+		"negative concurrency":             func(values *Editable) { values.ProbeConcurrency = -1 },
+		"concurrency above worker ceiling": func(values *Editable) { values.ProbeConcurrency = probe.ConcurrencyCeiling + 1 },
+	} {
+		values := valid
+		patch(&values)
+		if err := Validate(values); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
 	}
 	if err := Validate(Editable{RetryTimes: -1, CheckinCron: "0 8 * * *", DefaultModelSyncMode: "manual"}); err == nil {
 		t.Fatal("expected retry bounds error")
@@ -44,6 +58,113 @@ func TestValidateBoundsAndCron(t *testing.T) {
 	// New-channel default sync mode: only auto|manual accepted.
 	if err := Validate(Editable{RetryTimes: 1, CheckinCron: "0 8 * * *", DefaultModelSyncMode: "sometimes"}); err == nil {
 		t.Fatal("expected default_model_sync_mode error")
+	}
+}
+
+func TestProbeSettingsResolveZeroToWorkerDefaults(t *testing.T) {
+	db, err := store.OpenTest(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	cfg := &config.Config{
+		CheckinCron:                "0 8 * * *",
+		StableFirstDenominator:     25,
+		StableFirstPromoteRequests: 100,
+		RoutingConcurrencyLimit:    64,
+		WebhookThrottleSeconds:     300,
+	}
+	controller := New(cfg, db.RuntimeSettings, Appliers{})
+	if err := controller.Bootstrap(); err != nil {
+		t.Fatal(err)
+	}
+	initial := controller.Snapshot().Editable
+	if initial.ProbeMaxTokens != probe.DefaultMaxTokens || initial.ProbeConcurrency != probe.DefaultConcurrency {
+		t.Fatalf("initial probe settings = %d/%d, want worker defaults %d/%d",
+			initial.ProbeMaxTokens, initial.ProbeConcurrency, probe.DefaultMaxTokens, probe.DefaultConcurrency)
+	}
+
+	initial.ProbeMaxTokens = 0
+	initial.ProbeConcurrency = 0
+	updated, err := controller.Update(initial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Editable.ProbeMaxTokens != probe.DefaultMaxTokens || updated.Editable.ProbeConcurrency != probe.DefaultConcurrency {
+		t.Fatalf("saved probe settings = %d/%d, want effective defaults %d/%d",
+			updated.Editable.ProbeMaxTokens, updated.Editable.ProbeConcurrency, probe.DefaultMaxTokens, probe.DefaultConcurrency)
+	}
+	persisted, err := db.RuntimeSettings.Get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if persisted.ProbeMaxTokens != probe.DefaultMaxTokens || persisted.ProbeConcurrency != probe.DefaultConcurrency {
+		t.Fatalf("persisted probe settings = %d/%d, want defaults %d/%d",
+			persisted.ProbeMaxTokens, persisted.ProbeConcurrency, probe.DefaultMaxTokens, probe.DefaultConcurrency)
+	}
+}
+
+func TestRuntimeOverridesRestoreRecoveryAndKeepaliveAfterRestart(t *testing.T) {
+	db, err := store.OpenTest(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	cfg := &config.Config{
+		RetryTimes: 2, Cooldown: 15 * time.Second, CheckinCron: "0 8 * * *",
+		StableFirstDenominator: 25, StableFirstPromoteRequests: 100,
+		RoutingConcurrencyLimit: 64, WebhookThrottleSeconds: 300,
+		KeepaliveCheckIntervalSeconds: 600, KeepaliveDefaultIdleDays: 14,
+	}
+	writer := New(cfg, db.RuntimeSettings, Appliers{})
+	if err := writer.Bootstrap(); err != nil {
+		t.Fatal(err)
+	}
+	override := writer.Snapshot().Editable
+	override.RecoveryProbeEnabled = true
+	override.RecoveryProbeIntervalSeconds = 240
+	override.KeepaliveEnabled = true
+	override.KeepaliveCheckIntervalSeconds = 180
+	override.KeepaliveDefaultIdleDays = 30
+	if _, err := writer.Update(override); err != nil {
+		t.Fatal(err)
+	}
+
+	var gotRecovery bool
+	var gotRecoveryInterval time.Duration
+	var gotKeepalive bool
+	var gotKeepaliveInterval time.Duration
+	var gotKeepaliveDays int
+	restarted := New(cfg, db.RuntimeSettings, Appliers{
+		SetRecoveryProbe: func(enabled bool, interval time.Duration) {
+			gotRecovery = enabled
+			gotRecoveryInterval = interval
+		},
+		SetKeepalive: func(enabled bool, interval time.Duration, idleDays int) {
+			gotKeepalive = enabled
+			gotKeepaliveInterval = interval
+			gotKeepaliveDays = idleDays
+		},
+	})
+	if err := restarted.Bootstrap(); err != nil {
+		t.Fatal(err)
+	}
+	effective := restarted.Snapshot().Editable
+	if !effective.RecoveryProbeEnabled || effective.RecoveryProbeIntervalSeconds != 240 {
+		t.Fatalf("recovery settings after restart = %t/%d, want true/240",
+			effective.RecoveryProbeEnabled, effective.RecoveryProbeIntervalSeconds)
+	}
+	if !effective.KeepaliveEnabled || effective.KeepaliveCheckIntervalSeconds != 180 ||
+		effective.KeepaliveDefaultIdleDays != 30 {
+		t.Fatalf("keepalive settings after restart = %t/%d/%d, want true/180/30",
+			effective.KeepaliveEnabled, effective.KeepaliveCheckIntervalSeconds, effective.KeepaliveDefaultIdleDays)
+	}
+	if !gotRecovery || gotRecoveryInterval != 240*time.Second {
+		t.Fatalf("recovery applier received %t/%s, want true/4m", gotRecovery, gotRecoveryInterval)
+	}
+	if !gotKeepalive || gotKeepaliveInterval != 180*time.Second || gotKeepaliveDays != 30 {
+		t.Fatalf("keepalive applier received %t/%s/%d, want true/3m/30",
+			gotKeepalive, gotKeepaliveInterval, gotKeepaliveDays)
 	}
 }
 
@@ -202,6 +323,67 @@ func TestBootstrapRestoresProxyURLOverride(t *testing.T) {
 	}
 	if snap.Source != "admin_override" {
 		t.Fatalf("source = %s", snap.Source)
+	}
+}
+
+// TestBootstrapFallsBackWhenOverrideCannotApply checks the snapshot and hot appliers agree after restart.
+func TestBootstrapFallsBackWhenOverrideCannotApply(t *testing.T) {
+	db, err := store.OpenTest(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	cfg := &config.Config{
+		RetryTimes: 2, Cooldown: 15 * time.Second, CheckinCron: "0 8 * * *",
+		StableFirstDenominator: 25, StableFirstPromoteRequests: 100,
+		RoutingConcurrencyLimit: 64, WebhookThrottleSeconds: 300,
+	}
+
+	writer := New(cfg, db.RuntimeSettings, Appliers{})
+	if err := writer.Bootstrap(); err != nil {
+		t.Fatal(err)
+	}
+	override := writer.Snapshot().Editable
+	override.RetryTimes = 7
+	override.ProxyURL = "http://reject.example"
+	if _, err := writer.Update(override); err != nil {
+		t.Fatal(err)
+	}
+
+	var applied []string
+	restarted := New(cfg, db.RuntimeSettings, Appliers{
+		SetGlobalProxy: func(raw string) error {
+			applied = append(applied, raw)
+			if raw == "http://reject.example" {
+				return errors.New("rejected proxy")
+			}
+			return nil
+		},
+	})
+	if err := restarted.Bootstrap(); err == nil {
+		t.Fatal("expected startup to report the rejected persisted override")
+	}
+	snapshot := restarted.Snapshot()
+	if snapshot.Source != "environment" || !snapshot.HasOverride ||
+		snapshot.Editable.RetryTimes != cfg.RetryTimes || snapshot.Editable.ProxyURL != "" {
+		t.Fatalf("failed override must expose environment values and remain resettable: %+v", snapshot)
+	}
+	if len(applied) != 2 || applied[0] != override.ProxyURL || applied[1] != "" {
+		t.Fatalf("startup must reject the override then apply environment values: %q", applied)
+	}
+	cleared, err := restarted.ClearOverride()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cleared.HasOverride || cleared.Source != "environment" {
+		t.Fatalf("cleared rejected override still reported as present: %+v", cleared)
+	}
+	persisted, err := db.RuntimeSettings.Get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if persisted.HasOverride {
+		t.Fatalf("reset did not remove rejected override: %+v", persisted)
 	}
 }
 

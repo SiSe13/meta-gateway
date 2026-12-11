@@ -217,21 +217,82 @@ func (s *DownstreamKeyStore) Create(k *domain.DownstreamKey) (int64, error) {
 }
 
 func (s *DownstreamKeyStore) Delete(id int64) error {
-	_, err := s.db.Exec(`DELETE FROM downstream_keys WHERE id = ?`, id)
+	var deletedID int64
+	err := s.db.QueryRow(`DELETE FROM downstream_keys WHERE id = ? RETURNING id`, id).Scan(&deletedID)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return sql.ErrNoRows
+		}
 		return fmt.Errorf("downstream key delete: %w", err)
 	}
 	s.invalidate(id)
 	return nil
 }
 
+type downstreamKeyUpdateField struct {
+	name  string
+	value any
+}
+
+func downstreamKeyConfigurationFields(k *domain.DownstreamKey) []downstreamKeyUpdateField {
+	return []downstreamKeyUpdateField{
+		{"name", k.Name}, {"enabled", boolInt(k.Enabled)}, {"scopes", k.Scopes},
+		{"quota_total_tokens", k.QuotaTotalTokens}, {"quota_total_cost", k.QuotaTotalCost},
+		{"model_allowlist", k.ModelAllowlist}, {"model_denylist", k.ModelDenylist},
+		{"expires_at", k.ExpiresAt}, {"allowed_ips", k.AllowedIPs},
+		{"group_name", normalizeGroupName(k.GroupName)}, {"route_group_name", strings.TrimSpace(k.RouteGroupName)},
+	}
+}
+
+// Update 保留完整配置更新语义，但不覆盖两种已累计用量。
 func (s *DownstreamKeyStore) Update(k *domain.DownstreamKey) error {
-	_, err := s.db.Exec(
-		`UPDATE downstream_keys SET name=?, enabled=?, scopes=?, quota_total_tokens=?, quota_total_cost=?, model_allowlist=?, model_denylist=?, expires_at=?, allowed_ips=?, group_name=?, route_group_name=? WHERE id=?`,
-		k.Name, boolInt(k.Enabled), k.Scopes, k.QuotaTotalTokens, k.QuotaTotalCost, k.ModelAllowlist, k.ModelDenylist, k.ExpiresAt, k.AllowedIPs, normalizeGroupName(k.GroupName), strings.TrimSpace(k.RouteGroupName), k.ID,
-	)
+	fields := make(map[string]bool)
+	for _, field := range downstreamKeyConfigurationFields(k) {
+		fields[field.name] = true
+	}
+	return s.UpdateFields(k, fields, false)
+}
+
+// UpdateFields 只写明确变更的配置，并可在同一事务中重置两种用量。
+func (s *DownstreamKeyStore) UpdateFields(k *domain.DownstreamKey, fields map[string]bool, resetUsed bool) error {
+	sets := make([]string, 0, len(fields)+2)
+	args := make([]any, 0, len(fields)+3)
+	for _, field := range downstreamKeyConfigurationFields(k) {
+		if !fields[field.name] {
+			continue
+		}
+		sets = append(sets, field.name+"=?")
+		args = append(args, field.value)
+	}
+	if resetUsed {
+		sets = append(sets, "quota_used_tokens=0", "quota_used_cost=0")
+	}
+
+	tx, err := s.db.Begin()
 	if err != nil {
+		return fmt.Errorf("downstream key update begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if len(sets) == 0 {
+		var keyID int64
+		if err := tx.QueryRow(`SELECT id FROM downstream_keys WHERE id=?`, k.ID).Scan(&keyID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return sql.ErrNoRows
+			}
+			return fmt.Errorf("downstream key update lookup: %w", err)
+		}
+		return tx.Commit()
+	}
+	args = append(args, k.ID)
+	var updatedID int64
+	if err := tx.QueryRow(`UPDATE downstream_keys SET `+strings.Join(sets, ", ")+` WHERE id=? RETURNING id`, args...).Scan(&updatedID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return sql.ErrNoRows
+		}
 		return fmt.Errorf("downstream key update: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("downstream key update commit: %w", err)
 	}
 	s.invalidate(k.ID)
 	return nil
@@ -257,8 +318,12 @@ func (s *DownstreamKeyStore) GetTokenEnc(id int64) (string, error) {
 // RotateToken atomically replaces the token hash and its encrypted plaintext,
 // invalidating the old token immediately.
 func (s *DownstreamKeyStore) RotateToken(id int64, hash string, tokenEnc string) error {
-	_, err := s.db.Exec(`UPDATE downstream_keys SET token_hash = ?, token_enc = ? WHERE id = ?`, hash, tokenEnc, id)
+	var updatedID int64
+	err := s.db.QueryRow(`UPDATE downstream_keys SET token_hash = ?, token_enc = ? WHERE id = ? RETURNING id`, hash, tokenEnc, id).Scan(&updatedID)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return sql.ErrNoRows
+		}
 		return fmt.Errorf("downstream key rotate token: %w", err)
 	}
 	s.invalidate(id)
@@ -270,8 +335,12 @@ func (s *DownstreamKeyStore) RotateToken(id int64, hash string, tokenEnc string)
 // ResetUsage clears BOTH counters: "reset the usage" means the key is fresh
 // again, and clearing only tokens would leave a spent spend-budget behind.
 func (s *DownstreamKeyStore) ResetUsage(id int64) error {
-	_, err := s.db.Exec(`UPDATE downstream_keys SET quota_used_tokens = 0, quota_used_cost = 0 WHERE id = ?`, id)
+	var updatedID int64
+	err := s.db.QueryRow(`UPDATE downstream_keys SET quota_used_tokens = 0, quota_used_cost = 0 WHERE id = ? RETURNING id`, id).Scan(&updatedID)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return sql.ErrNoRows
+		}
 		return fmt.Errorf("downstream key reset usage: %w", err)
 	}
 	s.invalidate(id)

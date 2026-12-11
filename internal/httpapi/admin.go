@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/lan/balbo/internal/crypto"
@@ -295,6 +296,10 @@ func writeStoreError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "resource not found")
 		return
 	}
+	if errors.Is(err, store.ErrChannelSiteDisabled) {
+		writeError(w, http.StatusConflict, store.ErrChannelSiteDisabled.Error())
+		return
+	}
 	if strings.Contains(strings.ToLower(err.Error()), "unique constraint failed") {
 		writeError(w, http.StatusConflict, "resource already exists")
 		return
@@ -334,6 +339,8 @@ func (h *AdminHandler) latencyHistogram(w http.ResponseWriter, r *http.Request) 
 // small enough that the scan cannot be used to exhaust memory.
 const maxHistogramSample = 100000
 
+const maxProxyLogFilterRunes = 256
+
 func (h *AdminHandler) listProxyLogs(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	limit := 100
@@ -365,6 +372,13 @@ func (h *AdminHandler) listProxyLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	model := strings.TrimSpace(query.Get("model"))
 	upstreamRequestID := strings.TrimSpace(query.Get("upstream_request_id"))
+	searchQuery := strings.TrimSpace(query.Get("q"))
+	if utf8.RuneCountInString(model) > maxProxyLogFilterRunes ||
+		utf8.RuneCountInString(upstreamRequestID) > maxProxyLogFilterRunes ||
+		utf8.RuneCountInString(searchQuery) > maxProxyLogFilterRunes {
+		writeError(w, http.StatusBadRequest, "log filter value too long")
+		return
+	}
 	var status *int
 	failedOnly := false
 	if raw := strings.TrimSpace(query.Get("status")); raw != "" {
@@ -379,6 +393,15 @@ func (h *AdminHandler) listProxyLogs(w http.ResponseWriter, r *http.Request) {
 			status = &parsed
 		}
 	}
+	slowOnly := false
+	if raw := strings.TrimSpace(query.Get("slow_only")); raw != "" {
+		parsed, err := strconv.ParseBool(raw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid slow_only")
+			return
+		}
+		slowOnly = parsed
+	}
 	since, until, ok := parseTimeRange(w, query)
 	if !ok {
 		return
@@ -390,12 +413,13 @@ func (h *AdminHandler) listProxyLogs(w http.ResponseWriter, r *http.Request) {
 		Model:             model,
 		Status:            status,
 		FailedOnly:        failedOnly,
+		SlowOnly:          slowOnly,
 		UpstreamRequestID: upstreamRequestID,
 		BeforeID:          beforeID,
 		Since:             since,
 		Until:             until,
 		Limit:             limit,
-		Query:             query.Get("q"),
+		Query:             searchQuery,
 	})
 	if err != nil {
 		writeStoreError(w, err)

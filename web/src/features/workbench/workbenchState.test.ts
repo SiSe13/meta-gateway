@@ -11,9 +11,9 @@ import {
 } from "./workbenchState";
 
 const legacyKeys = [
-  "meta-gateway.state.workbench.runs",
-  "meta-gateway.state.workbench.image-form",
-  "meta-gateway.state.workbench.playground",
+  "balbo.state.workbench.runs",
+  "balbo.state.workbench.image-form",
+  "balbo.state.workbench.playground",
 ];
 
 function run(id: string, prompt: string): WorkbenchRun {

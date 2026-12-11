@@ -1959,7 +1959,7 @@ export function RuntimeSettingsPanel({
                 <Panel title={t("ops.runtime.resetEnv")} lede={t("ops.runtime.resetEnvHint")}>
                   <Button
                     variant="secondary"
-                    disabled={busy || !data.has_override}
+                    disabled={busy || save.isPending || !data.has_override}
                     loading={reset.isPending}
                     onClick={() => {
                       reset.reset();

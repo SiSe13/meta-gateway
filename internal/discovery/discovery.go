@@ -134,6 +134,18 @@ func (s *Service) SetWebhookNotifier(notifier *webhook.Notifier) {
 }
 
 func (s *Service) Probe(ctx context.Context, channelID int64) (*ProbeResult, error) {
+	return s.probe(ctx, channelID, 0)
+}
+
+// ProbeCredential 只用指定凭据拉取模型，不修改渠道健康状态，避免单个 Key 失效影响整个渠道。
+func (s *Service) ProbeCredential(ctx context.Context, channelID, credentialID int64) (*ProbeResult, error) {
+	if credentialID <= 0 {
+		return nil, unavailableError(domain.CategoryCredentialUnavailable)
+	}
+	return s.probe(WithoutProbePersistence(ctx), channelID, credentialID)
+}
+
+func (s *Service) probe(ctx context.Context, channelID, credentialID int64) (*ProbeResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -165,6 +177,16 @@ func (s *Service) Probe(ctx context.Context, channelID int64) (*ProbeResult, err
 	credentials, err := s.resolveAPIKeyPool(channel, site.ID)
 	if err != nil {
 		return nil, err
+	}
+	if credentialID > 0 {
+		filtered := make([]domain.Credential, 0, 1)
+		for _, credential := range credentials {
+			if credential.ID == credentialID {
+				filtered = append(filtered, credential)
+				break
+			}
+		}
+		credentials = filtered
 	}
 	if len(credentials) == 0 {
 		if persist {
@@ -428,6 +450,43 @@ func (s *Service) Refresh(ctx context.Context, channelID int64) (*RefreshResult,
 	// protocol classification so the workbench and shim can reason about them
 	// without an operator visit. Rows that already exist (including manual
 	// overrides) are left alone, and a failure here must never fail a refresh.
+	for _, model := range probe.Models {
+		if tagErr := s.db.ModelCapability.AutoTag(model); tagErr != nil {
+			break
+		}
+	}
+	return &RefreshResult{
+		ChannelID: probe.ChannelID, Adapter: probe.Adapter, Models: probe.Models,
+		LatencyMs: probe.LatencyMs, CheckedAt: probe.CheckedAt,
+		CreatedRoutes: reconciled.CreatedRoutes, CreatedMembers: reconciled.CreatedMembers,
+		DeletedMembers: reconciled.DeletedMembers,
+		DeletedRoutes:  reconciled.DeletedRoutes,
+	}, nil
+}
+
+// RefreshCredential 更新一个 Key 的模型集，并与同站点其他 Key 最近已知的模型合并。
+// 单 Key 快照无法证明其他 Key 不再提供某个模型，因此不会清理路由成员。
+func (s *Service) RefreshCredential(ctx context.Context, channelID, credentialID int64) (*RefreshResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	probe, err := s.ProbeCredential(ctx, channelID, credentialID)
+	if err != nil {
+		return nil, err
+	}
+	reconciled, err := s.db.DiscoveredModel.Reconcile(ctx, store.ReconcileInput{
+		ChannelID:           probe.ChannelID,
+		CredentialModels:    probe.CredentialModels,
+		RefreshCredentialID: credentialID,
+		PartialDiscovery:    true,
+		PruneMissingModels:  false,
+		Source:              probe.Adapter,
+		LatencyMs:           probe.LatencyMs,
+		CheckedAt:           probe.CheckedAt,
+	})
+	if err != nil {
+		return nil, internalError("persistence_failure")
+	}
 	for _, model := range probe.Models {
 		if tagErr := s.db.ModelCapability.AutoTag(model); tagErr != nil {
 			break

@@ -2,6 +2,8 @@ package routing
 
 import (
 	"context"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -44,8 +46,8 @@ func TestStickyStoreBindLookupExpiry(t *testing.T) {
 func TestStickyStoreStatsAndSnapshot(t *testing.T) {
 	now := time.Date(2026, 7, 14, 0, 0, 0, 0, time.UTC)
 	store := NewStickyStore(time.Minute, fakeClock{now: now})
-	store.Bind("a", 1, now)
-	store.Bind("b", 2, now)
+	store.Bind("private-session-a", 1, now)
+	store.Bind("private-session-b", 2, now)
 	store.RecordHit()
 	store.RecordHit()
 	store.RecordEscape()
@@ -56,6 +58,31 @@ func TestStickyStoreStatsAndSnapshot(t *testing.T) {
 	snapshot := store.Snapshot(10)
 	if len(snapshot) != 2 {
 		t.Fatalf("expected 2 snapshot entries, got %d", len(snapshot))
+	}
+	format := regexp.MustCompile(`^S-[0-9A-V]{13}$`)
+	fingerprints := make(map[string]bool, len(snapshot))
+	previousFingerprint := ""
+	for i, entry := range snapshot {
+		if strings.Contains(entry.Key, "private-session") || !format.MatchString(entry.Key) {
+			t.Fatalf("snapshot must expose only a session fingerprint, got %q", entry.Key)
+		}
+		if i > 0 && previousFingerprint > entry.Key {
+			t.Fatalf("equal-expiry entries must be sorted by fingerprint: %+v", snapshot)
+		}
+		previousFingerprint = entry.Key
+		fingerprints[entry.Key] = true
+	}
+	if len(fingerprints) != 2 {
+		t.Fatalf("distinct sessions must have distinct fingerprints: %+v", snapshot)
+	}
+	nextSnapshot := store.Snapshot(10)
+	if len(nextSnapshot) != len(snapshot) {
+		t.Fatalf("snapshot entry count changed: first=%d second=%d", len(snapshot), len(nextSnapshot))
+	}
+	for _, entry := range nextSnapshot {
+		if !fingerprints[entry.Key] {
+			t.Fatalf("session fingerprints must remain stable across snapshots: first=%+v unexpected=%q", snapshot, entry.Key)
+		}
 	}
 	// Expired entries are pruned from stats and snapshots.
 	store2 := NewStickyStore(time.Minute, fakeClock{now: now})

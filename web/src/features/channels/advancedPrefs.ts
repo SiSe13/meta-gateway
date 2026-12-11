@@ -9,7 +9,7 @@
  * "no preference stored" rather than breaking the dialog.
  */
 
-const STORAGE_KEY = "meta-gateway.channel-advanced-open";
+const STORAGE_KEY = "balbo.channel-advanced-open";
 
 export function readAdvancedOpen(): boolean | null {
   try {

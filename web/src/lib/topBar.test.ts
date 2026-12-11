@@ -8,7 +8,7 @@ import {
   setTopBarControl,
 } from "./topBar";
 
-const STORAGE_KEY = "meta-gateway.topbar-items";
+const STORAGE_KEY = "balbo.topbar-items";
 
 describe("chrome preferences", () => {
   beforeEach(() => {

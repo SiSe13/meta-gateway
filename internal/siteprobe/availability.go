@@ -447,6 +447,9 @@ func (s *Service) externalHistoryIndex(since time.Time) map[string][]store.Exter
 	}
 	out := make(map[string][]store.ExternalHistoryPoint, len(points))
 	for _, point := range points {
+		if !validExternalMetrics(point.Ratio, point.RequestCount, point.SuccessCount, point.FailureCount) {
+			continue
+		}
 		key := externalKey(point.SiteID, point.RawModel)
 		out[key] = append(out[key], point)
 	}

@@ -10,7 +10,25 @@ import (
 
 // databaseFileName is the SQLite file inside a data directory. It is a constant
 // because OpenTest has to name the same file sqliteDSN does.
-const databaseFileName = "meta-gateway.db"
+const databaseFileName = "balbo.db"
+
+// legacyDatabaseFileName 是改名前的数据库文件名。已有部署的数据目录里只有它时继续沿用，
+// 不做改名：这样升级零操作，回滚到旧版本也仍能读到同一个文件。
+const legacyDatabaseFileName = "meta-gateway.db"
+
+// DatabasePath 返回数据目录中实际使用的 SQLite 文件路径：
+// 新文件存在或旧文件不存在时用 balbo.db，否则沿用旧的 meta-gateway.db。
+func DatabasePath(dataDir string) string {
+	current := filepath.Join(dataDir, databaseFileName)
+	if _, err := os.Stat(current); err == nil {
+		return current
+	}
+	legacy := filepath.Join(dataDir, legacyDatabaseFileName)
+	if info, err := os.Stat(legacy); err == nil && info.Mode().IsRegular() {
+		return legacy
+	}
+	return current
+}
 
 // template holds the once-per-process migrated database that OpenTest copies.
 var (
@@ -58,7 +76,7 @@ func OpenTest(dataDir string) (*DB, error) {
 // on the first call.
 func testTemplate() (string, error) {
 	templateOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "meta-gateway-store-template-")
+		dir, err := os.MkdirTemp("", "balbo-store-template-")
 		if err != nil {
 			templateErr = fmt.Errorf("store: create test template dir: %w", err)
 			return
@@ -89,10 +107,12 @@ func testTemplate() (string, error) {
 // rebuilds from the -wal, and a stale copy of it is worse than none.
 func copyTemplateDatabase(templateDir, dataDir string) error {
 	destination := filepath.Join(dataDir, databaseFileName)
-	if _, err := os.Stat(destination); err == nil {
-		return fmt.Errorf(
-			"store: OpenTest: %s already exists — a test that reopens a populated directory must use Open, not OpenTest",
-			destination)
+	for _, existing := range []string{destination, filepath.Join(dataDir, legacyDatabaseFileName)} {
+		if _, err := os.Stat(existing); err == nil {
+			return fmt.Errorf(
+				"store: OpenTest: %s already exists — a test that reopens a populated directory must use Open, not OpenTest",
+				existing)
+		}
 	}
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		return fmt.Errorf("store: OpenTest: %w", err)

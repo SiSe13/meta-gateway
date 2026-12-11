@@ -6,7 +6,7 @@ describe("LanguageSwitcher", () => {
   afterEach(() => localStorage.clear());
 
   it("uses the application dropdown and changes the selected language", async () => {
-    localStorage.setItem("meta-gateway.locale", "en");
+    localStorage.setItem("balbo.locale", "en");
     render(
       <I18nProvider>
         <LanguageSwitcher />
@@ -17,7 +17,7 @@ describe("LanguageSwitcher", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: "中文" }));
 
     expect(screen.getByRole("button", { name: "语言" })).toHaveTextContent("中文");
-    expect(localStorage.getItem("meta-gateway.locale")).toBe("zh-CN");
+    expect(localStorage.getItem("balbo.locale")).toBe("zh-CN");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 });

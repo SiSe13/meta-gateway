@@ -54,8 +54,9 @@ function jsonResponse(body: unknown, status = 200) {
   });
 }
 
-function stubEndpoints(keys: unknown[]) {
+function stubEndpoints(keys: unknown[], routes: unknown[] = []) {
   const puts: { path: string; body: unknown }[] = [];
+  const posts: { path: string; body: unknown }[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -68,12 +69,23 @@ function stubEndpoints(keys: unknown[]) {
         });
         return jsonResponse({ ok: true });
       }
+      if (method === "POST") {
+        posts.push({
+          path,
+          body: init?.body ? JSON.parse(String(init.body)) : null,
+        });
+        if (path.includes("/keys/") && path.endsWith("/refresh")) {
+          return jsonResponse({ channel_id: 5, models: ["gemini-2.5-pro"] });
+        }
+        if (path.endsWith("/model-alias")) return jsonResponse({ route_id: 9 });
+      }
+      if (path.includes("/admin/routes/overview")) return jsonResponse(routes);
       if (path.includes("/admin/discovery/models")) return jsonResponse(CHANNEL_MODELS);
       if (path.includes("/credentials")) return jsonResponse(keys);
       return jsonResponse({ error: "unexpected" }, 500);
     }),
   );
-  return puts;
+  return { puts, posts };
 }
 
 /** Records the tier the drawer reports. The drawer only emits the intent --
@@ -85,7 +97,7 @@ function renderDrawer(
   syncModelsError?: unknown,
   syncModelsModelCount?: number,
 ) {
-  const puts = stubEndpoints(keys);
+  const requests = stubEndpoints(keys);
   const priorityWrites: { id: number; priority: number }[] = [];
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -118,7 +130,7 @@ function renderDrawer(
       </I18nProvider>
     </QueryClientProvider>,
   );
-  return { puts, priorityWrites };
+  return { ...requests, priorityWrites };
 }
 
 /** Candidate model names currently offered by the (single) open picker. */
@@ -140,8 +152,8 @@ describe("ChannelKeysDialog model allowlist", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "zh-CN");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "zh-CN");
+    localStorage.setItem("balbo.admin-token", "test-token");
   });
 
   afterEach(() => {
@@ -261,6 +273,79 @@ describe("ChannelKeysDialog model allowlist", () => {
     expect(screen.getByText(/渠道原有模型与路由会保留/)).toBeInTheDocument();
   });
 
+  it("keeps all-key sync and adds an independent per-key sync action", async () => {
+    const { posts } = renderDrawer();
+    expect(screen.getByRole("button", { name: "同步模型" })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "同步此 Key" }));
+    await waitFor(() =>
+      expect(posts).toContainEqual({
+        path: expect.stringContaining("/admin/discovery/channels/5/keys/143/refresh"),
+        body: null,
+      }),
+    );
+    expect(await screen.findByText("此 Key 已同步 1 个模型。")).toBeInTheDocument();
+  });
+
+  it("sets an alias for a concrete model and explains its channel scope", async () => {
+    const routes = [
+      {
+        route: { id: 9, model_pattern: "public-gemini", mapping_json: "" },
+        members: [
+          {
+            upstream_model: "gemini-2.5-pro",
+            member: { channel_id: 5, mapping_json: '{"real":"gemini-2.5-pro"}' },
+            channel: { id: 5 },
+          },
+        ],
+      },
+    ];
+    const requests = stubEndpoints([GEMINI_KEY], routes);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <I18nProvider>
+          <ToastProvider>
+            <SessionProvider>
+              <ChannelKeysDialog
+                channel={CHANNEL as never}
+                apiKeys={[GEMINI_KEY] as never}
+                pending={false}
+                accountSyncSupported
+                onToggleKey={() => {}}
+                onUpdateKeyModels={() => {}}
+                onUpdateKeyPriority={() => {}}
+                onDeleteKey={() => {}}
+                onAddApiKey={() => {}}
+                onSyncKeys={() => {}}
+                onSyncModels={() => {}}
+                onClose={() => {}}
+              />
+            </SessionProvider>
+          </ToastProvider>
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "展开模型白名单" }));
+    expect(
+      await screen.findByRole("img", {
+        name: "为此 Key 的具体上游模型设置对外名称。别名按渠道和上游模型生效，同一渠道其他 Key 中的同名模型也会共用。",
+      }),
+    ).toBeInTheDocument();
+    fireEvent.change(await screen.findByRole("textbox", { name: "模型对外别名" }), {
+      target: { value: "public-gemini-v2" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存别名" }));
+    await waitFor(() =>
+      expect(requests.posts).toContainEqual({
+        path: expect.stringContaining("/admin/channels/5/model-alias"),
+        body: { model: "gemini-2.5-pro", alias: "public-gemini-v2" },
+      }),
+    );
+  });
+
   it("offers the key's own synced models, not the channel-wide union", async () => {
     renderDrawer();
     await expandAllowlist();
@@ -278,7 +363,7 @@ describe("ChannelKeysDialog model allowlist", () => {
     expect(await screen.findByText(/^暂无该 Key 的模型记录/)).toBeInTheDocument();
     expect(candidateModels()).toEqual([]);
     // 已保存的规则仍可查看和调整，不会因缺少同步记录而丢失。
-    expect(screen.getByText("gemini-2.5-pro")).toBeInTheDocument();
+    expect(screen.getAllByText("gemini-2.5-pro").length).toBeGreaterThan(0);
   });
 
   it("warns about selections the key never synced", async () => {
@@ -317,7 +402,10 @@ describe("ChannelKeysDialog model allowlist", () => {
     const added: string[] = [];
     renderDrawer([GEMINI_KEY], (secret) => added.push(secret));
     const input = await screen.findByPlaceholderText("可选，填写用于同步模型的 API Key");
-    fireEvent.change(input, { target: { value: "sk-a\nsk-b\nsk-a" } });
+    expect(input.tagName).toBe("INPUT");
+    fireEvent.paste(input, {
+      clipboardData: { getData: () => "sk-a\nsk-b\nsk-a" },
+    });
     expect(await screen.findByText(/待添加 2 个密钥/)).toBeTruthy();
     expect(await screen.findByText(/已去掉 1 个重复/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "添加" }));
@@ -371,8 +459,8 @@ describe("ChannelKeysDialog batch keys", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "zh-CN");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "zh-CN");
+    localStorage.setItem("balbo.admin-token", "test-token");
   });
 
   afterEach(() => {

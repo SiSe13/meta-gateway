@@ -3,7 +3,7 @@
 如果你在用 Cursor / Claude Code / Windsurf / ChatGPT / DeepSeek 这类 AI 助手或运维 Agent，把下面的提示词整段发给它，它会自己检测宿主机环境、生成高强度密钥、写 compose 文件并拉起容器。
 
 ```markdown
-请帮我在当前服务器/本机部署 Meta Gateway（高性能 AI 统一中继网关）。
+请帮我在当前服务器/本机部署 Balbo（高性能 AI 统一中继网关）。
 项目仓库：https://github.com/SiSe13/meta-gateway
 
 部署要求：

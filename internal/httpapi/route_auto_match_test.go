@@ -81,8 +81,14 @@ func TestRouteAutoMatch(t *testing.T) {
 
 	// The ids are not route state: updating without them changes nothing, and
 	// a plain create stays bare.
-	var bare struct{ ID int64 }
-	json.Unmarshal(post(t, server.URL+"/admin/routes", map[string]any{"model_pattern": "gpt-4o", "enabled": true}), &bare)
+	var bare struct {
+		ID           int64  `json:"id"`
+		ModelPattern string `json:"model_pattern"`
+	}
+	json.Unmarshal(post(t, server.URL+"/admin/routes", map[string]any{"model_pattern": "  gpt-4o  ", "enabled": true}), &bare)
+	if bare.ModelPattern != "gpt-4o" {
+		t.Fatalf("created model pattern = %q, want trimmed pattern", bare.ModelPattern)
+	}
 	if bareMembers := listMemberChannelIDs(t, server.URL, bare.ID); len(bareMembers) != 0 {
 		t.Fatalf("bare members = %v, want none", bareMembers)
 	}

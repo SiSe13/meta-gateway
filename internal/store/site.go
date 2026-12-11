@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/lan/balbo/internal/domain"
@@ -148,31 +149,66 @@ func (s *SiteStore) Create(site *domain.Site) (int64, error) {
 }
 
 func (s *SiteStore) Update(site *domain.Site) error {
+	return s.UpdateFields(site.ID, &site.Name, &site.BaseURL, &site.Platform, &site.Status)
+}
+
+// UpdateFields writes only the supplied core site fields, so a partial API
+// update cannot overwrite a concurrent edit to an omitted field.
+func (s *SiteStore) UpdateFields(id int64, name, baseURL, platform, status *string) error {
+	sets := make([]string, 0, 5)
+	args := make([]any, 0, 5)
+	if name != nil {
+		sets = append(sets, "name=?")
+		args = append(args, *name)
+	}
+	if baseURL != nil {
+		sets = append(sets, "base_url=?")
+		args = append(args, *baseURL)
+	}
+	if platform != nil {
+		sets = append(sets, "platform=?")
+		args = append(args, *platform)
+	}
+	if status != nil {
+		sets = append(sets, "status=?")
+		args = append(args, *status)
+	}
+	sets = append(sets, "updated_at=datetime('now')")
+	args = append(args, id)
+
 	tx, err := s.db.Begin()
 	if err != nil {
 		return fmt.Errorf("site update begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err = tx.Exec(`UPDATE sites SET name=?, base_url=?, platform=?, status=?, updated_at=datetime('now') WHERE id=?`,
-		site.Name, site.BaseURL, site.Platform, site.Status, site.ID); err != nil {
+	result, err := tx.Exec(`UPDATE sites SET `+strings.Join(sets, ", ")+` WHERE id=?`, args...)
+	if err != nil {
 		return fmt.Errorf("site update: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("site update rows: %w", err)
+	}
+	if affected == 0 {
+		return sql.ErrNoRows
 	}
 	// Metapi-style cascade: disabling a site disables all of its enabled
 	// channels (a dead site's channels must not linger in the routing pool).
-	if site.Status == domain.StatusDisabled {
+	if status != nil && *status == domain.StatusDisabled {
 		if _, err = tx.Exec(`UPDATE channels SET status=?, updated_at=datetime('now') WHERE site_id=? AND status=?`,
-			domain.StatusDisabled, site.ID, domain.StatusEnabled); err != nil {
+			domain.StatusDisabled, id, domain.StatusEnabled); err != nil {
 			return fmt.Errorf("site update cascade channels: %w", err)
 		}
 	}
 	if err = tx.Commit(); err != nil {
 		return fmt.Errorf("site update commit: %w", err)
 	}
-	s.invalidate(site.ID)
-	_, _ = s.GetByID(site.ID)
+	s.invalidate(id)
+	_, _ = s.GetByID(id)
 	return nil
 }
 
+// Delete 删除站点及其自有数据，目标不存在时返回 sql.ErrNoRows。
 func (s *SiteStore) Delete(id int64) error {
 	// 站点与渠道的部分历史表没有外键，必须在级联删除渠道前主动清理。
 	tx, err := s.db.Begin()
@@ -180,6 +216,12 @@ func (s *SiteStore) Delete(id int64) error {
 		return fmt.Errorf("site delete begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	routeIDs, err := routeIDsForChannels(tx, `SELECT DISTINCT rm.route_id
+		FROM route_members rm JOIN channels c ON c.id = rm.channel_id
+		WHERE c.site_id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("site delete routes: %w", err)
+	}
 
 	// 清理通过渠道归属的记录；site_id=0 的全局规则与其他站点数据保留。
 	channelRecords := []struct {
@@ -187,7 +229,7 @@ func (s *SiteStore) Delete(id int64) error {
 		query string
 		args  []any
 	}{
-		// proxy_logs / usage_records 是对账数据，删除站点时保留，仅由保留天数清理（见 log_retention.go）。
+		// 请求/计费/选路记录是事后审计数据，删除站点时保留，分别由保留期任务清理。
 		{"balance_history", `DELETE FROM balance_history WHERE channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id}},
 		{"channel_health_history", `DELETE FROM channel_health_history WHERE channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id}},
 		{"channel_model_blocks", `DELETE FROM channel_model_blocks WHERE channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id}},
@@ -195,9 +237,8 @@ func (s *SiteStore) Delete(id int64) error {
 		{"model_health", `DELETE FROM model_health WHERE channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id}},
 		{"finance_snapshots", `DELETE FROM finance_snapshots WHERE channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id}},
 		{"error_passthrough_rules", `DELETE FROM error_passthrough_rules WHERE channel_id != 0 AND channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id}},
-		{"decision_snapshots", `DELETE FROM decision_snapshots WHERE selected_channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id}},
 		{"route_request_outcomes", `DELETE FROM route_request_outcomes WHERE channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id}},
-		{"keepalive_events", `DELETE FROM keepalive_events WHERE site_id = ? OR channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id, id}},
+		{"keepalive_events", `DELETE FROM keepalive_events WHERE channel_id IN (SELECT id FROM channels WHERE site_id = ?)`, []any{id}},
 	}
 	for _, record := range channelRecords {
 		if _, err := tx.Exec(record.query, record.args...); err != nil {
@@ -205,29 +246,22 @@ func (s *SiteStore) Delete(id int64) error {
 		}
 	}
 
-	// 这些表只保存 site_id / run_id 普通列，不会随站点外键自动删除。
-	siteRecords := []struct {
-		table string
-		query string
-		args  []any
-	}{
-		{"site_probe_samples", `DELETE FROM site_probe_samples WHERE site_id = ? OR run_id IN (SELECT id FROM site_probe_runs WHERE site_id = ?)`, []any{id, id}},
-		{"site_probe_runs", `DELETE FROM site_probe_runs WHERE site_id = ?`, []any{id}},
-		{"site_probe_heartbeats", `DELETE FROM site_probe_heartbeats WHERE site_id = ?`, []any{id}},
-		{"site_announcements", `DELETE FROM site_announcements WHERE site_id = ?`, []any{id}},
-		{"price_quotes", `DELETE FROM price_quotes WHERE site_id = ?
-			AND id NOT IN (SELECT COALESCE(json_extract(payload, '$.quote_id'), 0) FROM billing_rules)`, []any{id}},
-	}
-	for _, record := range siteRecords {
-		if _, err := tx.Exec(record.query, record.args...); err != nil {
-			return fmt.Errorf("site delete %s: %w", record.table, err)
-		}
+	if err := deleteSiteOwnedRecords(tx, id); err != nil {
+		return fmt.Errorf("site delete records: %w", err)
 	}
 
-	if _, err := tx.Exec(`DELETE FROM sites WHERE id = ?`, id); err != nil {
+	result, err := tx.Exec(`DELETE FROM sites WHERE id = ?`, id)
+	if err != nil {
 		return fmt.Errorf("site delete: %w", err)
 	}
-	if _, err := tx.Exec(`DELETE FROM routes WHERE id NOT IN (SELECT DISTINCT route_id FROM route_members)`); err != nil {
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("site delete rows: %w", err)
+	}
+	if affected == 0 {
+		return sql.ErrNoRows
+	}
+	if err := deleteRoutesIfEmpty(tx, routeIDs); err != nil {
 		return fmt.Errorf("site delete empty routes: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -240,19 +274,52 @@ func (s *SiteStore) Delete(id int64) error {
 	return nil
 }
 
+// deleteSiteOwnedRecords 清理没有外键保护的站点级记录，并保留仍被计费规则引用的报价证据。
+func deleteSiteOwnedRecords(tx *sql.Tx, id int64) error {
+	records := []struct {
+		table string
+		query string
+		args  []any
+	}{
+		{"keepalive_events", `DELETE FROM keepalive_events WHERE site_id = ?`, []any{id}},
+		{"site_probe_samples", `DELETE FROM site_probe_samples WHERE site_id = ? OR run_id IN (SELECT id FROM site_probe_runs WHERE site_id = ?)`, []any{id, id}},
+		{"site_probe_runs", `DELETE FROM site_probe_runs WHERE site_id = ?`, []any{id}},
+		{"site_probe_heartbeats", `DELETE FROM site_probe_heartbeats WHERE site_id = ?`, []any{id}},
+		{"site_probe_external", `DELETE FROM site_probe_external WHERE site_id = ?`, []any{id}},
+		{"site_probe_external_history", `DELETE FROM site_probe_external_history WHERE site_id = ?`, []any{id}},
+		{"site_announcements", `DELETE FROM site_announcements WHERE site_id = ?`, []any{id}},
+		{"price_quotes", `DELETE FROM price_quotes WHERE site_id = ?
+			AND id NOT IN (SELECT COALESCE(json_extract(payload, '$.quote_id'), 0) FROM billing_rules)`, []any{id}},
+	}
+	for _, record := range records {
+		if _, err := tx.Exec(record.query, record.args...); err != nil {
+			return fmt.Errorf("site delete %s: %w", record.table, err)
+		}
+	}
+	return nil
+}
+
 // UpdateCallPolicy writes the call policy and the keepalive window.
 //
 // It is a dedicated method for the same reason UpdateSiteProbeSource is: the
 // site form does not show these columns, and a save from that form must not be
 // able to blank them.
 func (s *SiteStore) UpdateCallPolicy(site *domain.Site) error {
-	if _, err := s.db.Exec(`UPDATE sites SET call_policy=?, keepalive_enabled=?, keepalive_idle_days=?,
+	result, err := s.db.Exec(`UPDATE sites SET call_policy=?, keepalive_enabled=?, keepalive_idle_days=?,
 			keepalive_safety_margin_days=?, keepalive_model=?, keepalive_prompt=?, keepalive_max_tokens=?,
 			keepalive_daily_cap=?, keepalive_quiet_hours=?, updated_at=datetime('now') WHERE id=?`,
 		site.CallPolicy, boolInt(site.KeepaliveEnabled), site.KeepaliveIdleDays, site.KeepaliveSafetyMarginDays,
 		site.KeepaliveModel, site.KeepalivePrompt, site.KeepaliveMaxTokens, site.KeepaliveDailyCap,
-		site.KeepaliveQuietHours, site.ID); err != nil {
+		site.KeepaliveQuietHours, site.ID)
+	if err != nil {
 		return fmt.Errorf("site call policy: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("site call policy rows: %w", err)
+	}
+	if affected == 0 {
+		return sql.ErrNoRows
 	}
 	s.invalidate(site.ID)
 	_, _ = s.GetByID(site.ID)

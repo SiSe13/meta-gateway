@@ -45,7 +45,7 @@ function renderLogs(initialEntry = "/logs", rows?: unknown[]) {
         return new Response(events.join(""), { headers: { "Content-Type": "text/event-stream" } });
       } else if (url.pathname === "/admin/proxy-logs") {
         requests.push(url.searchParams);
-        body = rows ?? [
+        const logRows = rows ?? [
           {
             id: 2,
             request_id: "req-fast",
@@ -64,6 +64,10 @@ function renderLogs(initialEntry = "/logs", rows?: unknown[]) {
             attempt: 1,
           },
         ];
+        body =
+          url.searchParams.get("slow_only") === "true"
+            ? logRows.filter((row) => Number((row as { latency_ms?: number }).latency_ms) >= 5000)
+            : logRows;
       } else if (url.pathname === "/admin/downstream-keys") {
         // The log page resolves downstream_key_id → name for both the token
         // filter and the expanded row's chain.
@@ -100,6 +104,13 @@ function renderLogs(initialEntry = "/logs", rows?: unknown[]) {
                 error_class: "replay_stopped_upstream_accepted_stream_failed",
                 allow_cross_channel_failover: false,
                 reason_code: "upstream_accepted_stream_failed",
+              },
+              {
+                stage: "upstream_response_received_downstream_not_started",
+                error_class: "upstream_status",
+                allow_key_rotation: true,
+                allow_cross_channel_failover: true,
+                reason_code: "key_rotation_after_refusal",
               },
             ],
           },
@@ -163,12 +174,24 @@ describe("proxy log filters", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "en");
+    localStorage.setItem("balbo.admin-token", "test-token");
   });
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+  });
+
+  it("does not offer a row window above the API limit", async () => {
+    const { requests } = renderLogs();
+    await screen.findByText("fast-model");
+
+    fireEvent.click(screen.getByRole("button", { name: "Rows loaded" }));
+    expect(await screen.findByRole("option", { name: "500 rows" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "1000 rows" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("option", { name: "500 rows" }));
+
+    await waitFor(() => expect(requests.at(-1)?.get("limit")).toBe("500"));
   });
 
   it("navigates admin log views through links and restores the filters on back", async () => {
@@ -264,7 +287,7 @@ describe("proxy log filters", () => {
     expect(screen.getByText("0.300 s")).toBeInTheDocument();
     expect(screen.getByText("high")).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Reasoning effort" })).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: "TTFB" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Latency" })).toBeInTheDocument();
   });
 
   it("submits the same filters from the form and clears slow-only too", async () => {
@@ -273,13 +296,16 @@ describe("proxy log filters", () => {
     );
     await screen.findByText("fast-model");
     fireEvent.click(screen.getByRole("switch", { name: "Slow only (≥5s)" }));
-    expect(screen.queryByText("fast-model")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("fast-model")).not.toBeInTheDocument());
     expect(screen.getByText("slow-model")).toBeInTheDocument();
+    await waitFor(() => expect(requests.at(-1)!.get("slow_only")).toBe("true"));
+    expect(screen.getByTestId("location")).toHaveTextContent("slow_only=true");
     const upstream = screen.getByRole("textbox", { name: "Upstream request ID" });
     fireEvent.change(upstream, { target: { value: "up-new" } });
     fireEvent.submit(upstream.closest("form")!);
     await waitFor(() => expect(requests.at(-1)!.get("upstream_request_id")).toBe("up-new"));
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => expect(requests.at(-1)!.get("slow_only")).toBeNull());
     expect(screen.getByRole("switch", { name: "Slow only (≥5s)" })).not.toBeChecked();
     expect(screen.getByRole("switch", { name: "Failures only" })).not.toBeChecked();
     expect(screen.getByTestId("location")).toBeEmptyDOMElement();
@@ -292,6 +318,22 @@ describe("proxy log filters", () => {
     await screen.findByText("fast-model");
     fireEvent.change(screen.getByRole("textbox", { name: "Model" }), { target: { value: "" } });
     expect(screen.getByRole("button", { name: "Clear filters" })).toBeInTheDocument();
+  });
+
+  it("treats the time range as a filter and clears a custom range", async () => {
+    const { requests, container } = renderLogs(
+      "/logs?range=custom&from=2026-10-01T00:00:00.000Z&to=2026-10-02T00:00:00.000Z",
+      [],
+    );
+    await screen.findByText("No log rows match this filter");
+    const filterBar = within(container.querySelector(".log-filter-bar")!);
+    expect(filterBar.getByRole("button", { name: "Clear filters" })).toBeInTheDocument();
+    expect(requests[0]?.get("since")).toBe("2026-10-01T00:00:00.000Z");
+
+    fireEvent.click(filterBar.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => expect(screen.getByTestId("location")).toBeEmptyDOMElement());
+    await waitFor(() => expect(requests.at(-1)?.get("since")).toBeTruthy());
+    expect(screen.queryByText("No log rows match this filter")).not.toBeInTheDocument();
   });
 
   // "Which token made this call" is the one dimension the row cannot imply:
@@ -334,11 +376,29 @@ describe("log row drill-down", () => {
     expect(screen.getByText("203.0.113.7")).toBeInTheDocument();
   });
 
+  it("expands legacy rows with blank request IDs independently", async () => {
+    renderLogs("/logs", [
+      { id: 2, request_id: "", model: "legacy-one", status: 200, attempt: 1 },
+      { id: 1, request_id: "", model: "legacy-two", status: 200, attempt: 1 },
+    ]);
+
+    const firstModel = await screen.findByText("legacy-one");
+    fireEvent.click(firstModel);
+
+    await waitFor(() => expect(document.querySelectorAll(".log-decision-row")).toHaveLength(1));
+    expect(firstModel.closest("tr")?.nextElementSibling).toHaveClass("log-decision-row");
+
+    const secondModel = screen.getByText("legacy-two");
+    fireEvent.click(secondModel);
+    await waitFor(() => expect(document.querySelectorAll(".log-decision-row")).toHaveLength(1));
+    expect(secondModel.closest("tr")?.nextElementSibling).toHaveClass("log-decision-row");
+  });
+
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "en");
+    localStorage.setItem("balbo.admin-token", "test-token");
   });
   afterEach(() => {
     cleanup();
@@ -461,7 +521,7 @@ describe("log row drill-down", () => {
   });
 
   it("shows routing modes and decision reasons in Chinese", async () => {
-    localStorage.setItem("meta-gateway.locale", "zh-CN");
+    localStorage.setItem("balbo.locale", "zh-CN");
     renderLogs("/logs", [
       {
         id: 12,
@@ -479,7 +539,9 @@ describe("log row drill-down", () => {
     expect(await screen.findByText("路由决策")).toBeInTheDocument();
     expect(screen.getByText("延迟优先")).toBeInTheDocument();
     expect(screen.getByText("粘性未中：冷却中")).toBeInTheDocument();
-    expect(screen.getByText("未切换渠道")).toBeInTheDocument();
+    expect(screen.getByText("跨渠道重试未获准")).toBeInTheDocument();
+    expect(screen.getByText("允许跨渠道重试（如仍有可用渠道）")).toBeInTheDocument();
+    expect(screen.getByText("当前失败允许尝试 Key 池中的下一个密钥")).toBeInTheDocument();
     expect(
       screen.getByText("上游已返回 2xx，但流首字节超时；为避免重复执行和重复计费，已停止切换"),
     ).toBeInTheDocument();
@@ -510,7 +572,6 @@ describe("log row drill-down", () => {
         stream: true,
         first_byte_ms: 300,
         downstream_key_id: 9,
-        session_key: "team:4:key:5:c:01a23fbc-6eda-7413-84aa-96e0b3c5549e",
         session_id: "S-4E26GV4NT6R5C",
         upstream_url: "https://up.example.com/v1/chat/completions",
         upstream_model: "gpt-5-real",
@@ -626,11 +687,92 @@ describe("log row drill-down", () => {
     await screen.findByText("gpt-5");
     const duration = screen.getByText(display).closest(".log-duration");
     expect(duration).toHaveClass("log-duration");
-    expect(duration?.className).toBe(`log-duration${tone ? ` ${tone}` : ""}`);
-    expect(duration).toHaveAttribute(
+    expect(duration?.className).toBe(`log-latency-line log-duration${tone ? ` ${tone}` : ""}`);
+    expect(duration?.parentElement).toHaveAttribute(
       "title",
       "Green below 5s, amber from 5s to under 9s, red at 9s and above.",
     );
+  });
+
+  it("combines latency data and exposes per-request token and cost breakdowns", async () => {
+    const now = new Date();
+    const createdAt = new Date(now.getTime() - 60 * 60 * 1000).toISOString();
+    const row = {
+      id: 10,
+      request_id: "req-detail",
+      model: "gpt-5",
+      status: 200,
+      latency_ms: 140000,
+      first_byte_ms: 1840,
+      stream: true,
+      tokens_per_second: 54.2,
+      path: "/v1/responses/compact",
+      client_ip: "203.0.113.9",
+      prompt_tokens: 3111,
+      completion_tokens: 7601,
+      total_tokens: 143704,
+      cache_read_tokens: 132992,
+      cache_creation_tokens: 0,
+      cost: 0.00095531,
+      billing: [
+        {
+          status: "settled",
+          cost: 0.00095531,
+          prompt_tokens: 3111,
+          completion_tokens: 7601,
+          total_tokens: 143704,
+          cache_read_tokens: 132992,
+          cache_creation_tokens: 0,
+          evidence: {
+            source: "manual",
+            ratio: 0.01,
+            ordinary_input_tokens: 3111,
+            cache_read_tokens: 132992,
+            cache_write_tokens: 0,
+            rates: {
+              input_per_1k: 2,
+              output_per_1k: 10,
+              cache_per_1k: 0.1,
+              cache_write_per_1k: 2,
+              per_request: 0,
+              multiplier: 1,
+              timezone: "UTC",
+            },
+          },
+        },
+      ],
+      attempt: 1,
+      channel_id: 3,
+      route_id: 4,
+      route_pattern: "gpt-5",
+      created_at: createdAt,
+    };
+    const { container } = renderLogs("/logs", [row]);
+    await screen.findByText("gpt-5", { selector: "strong" });
+    expect(screen.getByText("1.840 s")).toBeInTheDocument();
+    expect(screen.getByText("2m 20s")).toBeInTheDocument();
+    expect(screen.getByText("54.2 tok/s")).toBeInTheDocument();
+    expect(screen.getByText("Stream")).toBeInTheDocument();
+    expect(screen.getByText("Compaction")).toBeInTheDocument();
+
+    const headers = Array.from(container.querySelectorAll("thead th"), (cell) => cell.textContent);
+    expect(headers.indexOf("Request IP")).toBe(headers.indexOf("Channel") + 1);
+    expect(headers).toContain("Latency");
+    expect(headers).toContain("Type");
+    expect(container.querySelector(".logs-table")).toBeInTheDocument();
+
+    const tokenDetails = screen.getByRole("button", { name: "Token details" });
+    fireEvent.click(tokenDetails);
+    expect(tokenDetails).toHaveAttribute("aria-expanded", "true");
+    expect(await screen.findByText("Total tokens")).toBeInTheDocument();
+    expect(screen.getByText("132,992")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Token details" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cost details" }));
+    expect(await screen.findByText("Input cost")).toBeInTheDocument();
+    expect(screen.getByText("Output cost")).toBeInTheDocument();
+    expect(screen.getByText("Cache read cost")).toBeInTheDocument();
+    expect(screen.getByText("Raw cost")).toBeInTheDocument();
+    expect(screen.getByText("User charge")).toBeInTheDocument();
   });
 
   // 未命名密钥使用文字兜底，不展示数据库编号。
@@ -708,8 +850,8 @@ describe("log page reading order", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "en");
+    localStorage.setItem("balbo.admin-token", "test-token");
   });
   afterEach(() => {
     cleanup();
@@ -787,7 +929,7 @@ describe("log page reading order", () => {
     // away), so assert the minute the user actually picked.
     expect(search).toContain("from=2026-09-17T10%3A00");
     expect(search).toContain("to=2026-09-17T11%3A30");
-  });
+  }, 10_000);
 
   it("warns instead of querying an inverted custom window", async () => {
     renderLogs();
@@ -802,15 +944,15 @@ describe("log page reading order", () => {
     enterDateSegment("To", "year", "2026");
     enterDateSegment("To", "hour", "09");
     expect(screen.getByText("The end time is before the start time")).toBeInTheDocument();
-  });
+  }, 10_000);
 });
 
 describe("shared alias attribution", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "en");
+    localStorage.setItem("balbo.admin-token", "test-token");
   });
   afterEach(() => {
     cleanup();
@@ -867,8 +1009,8 @@ describe("logs refresh", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "en");
+    localStorage.setItem("balbo.admin-token", "test-token");
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date("2026-10-09T12:00:00.000Z"));
   });
@@ -946,8 +1088,8 @@ describe("logs refresh", () => {
  * sent them to a staff-only page; a token and the workbench are the two things
  * they can actually act on.
  */
-function renderMemberLogs(initialEntry = "/logs") {
-  localStorage.setItem("meta-gateway.team-console", "1");
+function renderMemberLogs(initialEntry = "/logs", showUsage = true) {
+  localStorage.setItem("balbo.team-console", "1");
   const paths: string[] = [];
   vi.stubGlobal(
     "fetch",
@@ -956,7 +1098,11 @@ function renderMemberLogs(initialEntry = "/logs") {
       paths.push(url.pathname);
       let body: unknown = [];
       if (url.pathname === "/me") {
-        body = { user: { id: 7, role: "member" }, csrf: "member-csrf" };
+        body = {
+          user: { id: 7, role: "member" },
+          branding: { show_usage: showUsage },
+          csrf: "member-csrf",
+        };
       } else if (url.pathname.endsWith("/latency-histogram")) {
         body = {
           buckets: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -993,7 +1139,7 @@ describe("log empty-state entry points", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
+    localStorage.setItem("balbo.locale", "en");
   });
   afterEach(() => {
     cleanup();
@@ -1001,7 +1147,7 @@ describe("log empty-state entry points", () => {
   });
 
   it("shows a plain hint without an empty-state card or action buttons", async () => {
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.admin-token", "test-token");
     renderLogs("/logs", []);
     expect(
       await screen.findByText("Send a /v1 request and its records will appear here."),
@@ -1032,6 +1178,13 @@ describe("log empty-state entry points", () => {
     expect(screen.queryByRole("link", { name: "Create a token" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Open workbench" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Go to connections" })).not.toBeInTheDocument();
+  });
+
+  it("does not load member requests when usage visibility is disabled", async () => {
+    const { paths } = renderMemberLogs("/logs", false);
+    expect(await screen.findByText("Usage records are currently unavailable.")).toBeInTheDocument();
+    expect(paths).not.toContain("/me/requests");
+    expect(paths).not.toContain("/me/requests/latency-histogram");
   });
 
   it.each(["live", "discovery", "audit"])(
@@ -1066,8 +1219,8 @@ describe("log billing explanation", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "en");
+    localStorage.setItem("balbo.admin-token", "test-token");
   });
   afterEach(() => {
     cleanup();

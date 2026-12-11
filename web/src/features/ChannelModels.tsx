@@ -95,16 +95,12 @@ export function ChannelModelsPanel({
 
   const availability = useAvailability({ channelId });
   const models = useMemo<DiscoveredModel[]>(() => discovered.data ?? [], [discovered.data]);
-  const modelByName = useMemo(
-    () => new Map(models.map((model) => [model.model_name, model])),
-    [models],
-  );
   const availabilityByName = useMemo(
     () => new Map((availability.data?.models ?? []).map((model) => [model.model, model])),
     [availability.data],
   );
   const [customName, setCustomName] = useState("");
-  const [aliasInputs, setAliasInputs] = useState<Record<number, string>>({});
+  const [aliasInputs, setAliasInputs] = useState<Record<string, string>>({});
   const [query, setQuery] = useState(initialQuery ?? "");
   // Narrow the list by adoption state: enabled rows (member on and on),
   // disabled rows (parked/never adopted), or everything.
@@ -434,14 +430,14 @@ export function ChannelModelsPanel({
   // mapping. Cleanup removes them (and routes that become empty); alias
   // bindings stay because they are deliberate operator configuration.
   const parkedMembers = useMemo(() => {
-    const out: { member: RouteMember; routeId: number }[] = [];
+    const out: RouteMember[] = [];
     for (const overview of routeOverviews.data ?? []) {
       if (overview.route.mapping_json) continue;
       for (const candidate of overview.members ?? []) {
         if (candidate.member.channel_id !== channelId) continue;
         if (candidate.member.enabled) continue;
         if (candidate.member.mapping_json) continue;
-        out.push({ member: candidate.member, routeId: overview.route.id });
+        out.push(candidate.member);
       }
     }
     return out;
@@ -452,20 +448,10 @@ export function ChannelModelsPanel({
   const cleanupParked = useAdminMutation({
     mutationFn: async () => {
       const targets = parkedMembers;
-      const deleted = new Set(targets.map((t) => t.member.id));
-      for (const { member } of targets) {
-        await service.deleteMember(member.id);
-      }
-      // A route only disappears when this cleanup emptied it; routes with
-      // any remaining member (other channels, aliases, enabled rows) stay.
       let routes = 0;
-      for (const routeId of new Set(targets.map((t) => t.routeId))) {
-        const overview = (routeOverviews.data ?? []).find((e) => e.route.id === routeId);
-        const remaining = (overview?.members ?? []).filter((c) => !deleted.has(c.member.id));
-        if ((overview?.members ?? []).length > 0 && remaining.length === 0) {
-          await service.deleteRoute(routeId);
-          routes += 1;
-        }
+      for (const member of targets) {
+        const result = await service.deleteMemberAndEmptyRoute(member.id);
+        if (result.route_deleted) routes += 1;
       }
       return { members: targets.length, routes };
     },
@@ -489,12 +475,24 @@ export function ChannelModelsPanel({
     mutationFn: (input: { realModel: string; alias: string }) =>
       service.setChannelModelAlias(channelId!, input.realModel, input.alias.trim()),
     invalidateKeys: [...INVALIDATE],
+    onSuccess: (_routeId, input) =>
+      setAliasInputs((previous) => {
+        const next = { ...previous };
+        delete next[input.realModel];
+        return next;
+      }),
   });
 
   const removeAlias = useAdminMutation({
     mutationFn: (realModel: string) =>
       service.setChannelModelAlias(channelId!, realModel, realModel),
     invalidateKeys: [...INVALIDATE],
+    onSuccess: (_routeId, realModel) =>
+      setAliasInputs((previous) => {
+        const next = { ...previous };
+        delete next[realModel];
+        return next;
+      }),
   });
 
   // Custom models: real upstream names attached to this channel that are not in
@@ -794,6 +792,11 @@ export function ChannelModelsPanel({
                 hint: t("channels.modelsTotalHint"),
               },
               {
+                label: t("channels.modelsUpstreamStat"),
+                value: models.length,
+                hint: t("channels.modelsUpstreamHint"),
+              },
+              {
                 label: t("channels.modelsAdoptedStat"),
                 value: adoptedCount,
                 tone: "info",
@@ -803,6 +806,14 @@ export function ChannelModelsPanel({
               { label: t("channels.aliasStat"), value: aliasedCount },
             ]}
           />
+          {discovered.isSuccess && routeOverviews.isSuccess && customModels.length > 0 ? (
+            <p className="detail-section-empty is-quiet channel-models-tip" role="status">
+              {t("channels.modelsOutsideCatalogHint", {
+                current: models.length,
+                count: customModels.length,
+              })}
+            </p>
+          ) : null}
           {!inDialog && syncMode === "manual" && models.length > 0 ? (
             <p className="detail-section-empty is-quiet channel-models-tip">
               {t("channels.adoptHint")}
@@ -992,14 +1003,11 @@ export function ChannelModelsPanel({
                         </li>
                         {!isCollapsed &&
                           items.map((item) => {
-                            const discoveredModel = modelByName.get(item.name);
                             const member = memberFor(item.name);
                             const enabled = isModelEnabled(item.name, member);
                             const aliasInfo = aliasFor(item.name);
                             const alias = aliasInfo?.overview.route.model_pattern ?? "";
-                            const inputValue = discoveredModel
-                              ? (aliasInputs[discoveredModel.id] ?? alias)
-                              : alias;
+                            const inputValue = aliasInputs[item.name] ?? alias;
                             return (
                               <li
                                 key={item.key}
@@ -1053,52 +1061,45 @@ export function ChannelModelsPanel({
                                   error={availability.isError}
                                 />
                                 <span className="channel-model-alias">
-                                  {discoveredModel ? (
-                                    <>
-                                      <HeroInput
-                                        className="channel-model-alias-input"
-                                        value={inputValue}
-                                        placeholder={t("channels.aliasPlaceholder")}
-                                        onChange={(event) =>
-                                          setAliasInputs((previous) => ({
-                                            ...previous,
-                                            [discoveredModel.id]: event.target.value,
-                                          }))
-                                        }
-                                      />
-                                      {aliasInfo && inputValue === alias ? (
-                                        <HeroButton
-                                          type="button"
-                                          variant="ghost"
-                                          className="icon-button"
-                                          aria-label={t("channels.aliasRemove")}
-                                          ref={(element) =>
-                                            element?.setAttribute(
-                                              "title",
-                                              t("channels.aliasRemove"),
-                                            )
-                                          }
-                                          isDisabled={removeAlias.isPending}
-                                          onPress={() => removeAlias.mutate(item.name)}
-                                        >
-                                          <Trash2 size={13} />
-                                        </HeroButton>
-                                      ) : inputValue.trim() !== alias ? (
-                                        <Button
-                                          variant="secondary"
-                                          className="channel-alias-save"
-                                          disabled={saveAlias.isPending || !inputValue.trim()}
-                                          onClick={() =>
-                                            saveAlias.mutate({
-                                              realModel: item.name,
-                                              alias: inputValue,
-                                            })
-                                          }
-                                        >
-                                          {t("channels.aliasSave")}
-                                        </Button>
-                                      ) : null}
-                                    </>
+                                  <HeroInput
+                                    className="channel-model-alias-input"
+                                    value={inputValue}
+                                    placeholder={t("channels.aliasPlaceholder")}
+                                    onChange={(event) =>
+                                      setAliasInputs((previous) => ({
+                                        ...previous,
+                                        [item.name]: event.target.value,
+                                      }))
+                                    }
+                                  />
+                                  {aliasInfo && inputValue === alias ? (
+                                    <HeroButton
+                                      type="button"
+                                      variant="ghost"
+                                      className="icon-button"
+                                      aria-label={t("channels.aliasRemove")}
+                                      ref={(element) =>
+                                        element?.setAttribute("title", t("channels.aliasRemove"))
+                                      }
+                                      isDisabled={removeAlias.isPending}
+                                      onPress={() => removeAlias.mutate(item.name)}
+                                    >
+                                      <Trash2 size={13} />
+                                    </HeroButton>
+                                  ) : inputValue.trim() !== alias ? (
+                                    <Button
+                                      variant="secondary"
+                                      className="channel-alias-save"
+                                      disabled={saveAlias.isPending || !inputValue.trim()}
+                                      onClick={() =>
+                                        saveAlias.mutate({
+                                          realModel: item.name,
+                                          alias: inputValue,
+                                        })
+                                      }
+                                    >
+                                      {t("channels.aliasSave")}
+                                    </Button>
                                   ) : null}
                                 </span>
                               </li>

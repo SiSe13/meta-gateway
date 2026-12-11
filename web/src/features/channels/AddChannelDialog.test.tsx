@@ -84,8 +84,8 @@ describe("AddChannelDialog endpoint preview", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "en");
+    localStorage.setItem("balbo.admin-token", "test-token");
   });
 
   afterEach(() => {
@@ -220,7 +220,7 @@ describe("AddChannelDialog endpoint preview", () => {
   });
 
   it("shows the default group in Chinese and submits its original identifier", async () => {
-    localStorage.setItem("meta-gateway.locale", "zh-CN");
+    localStorage.setItem("balbo.locale", "zh-CN");
     stubPreview();
     const onSave = vi.fn();
     renderDialog({ existingGroups: ["paid"], onSave });
@@ -243,7 +243,7 @@ describe("AddChannelDialog endpoint preview", () => {
   });
 
   it("groups and localizes the site type options in Chinese", async () => {
-    localStorage.setItem("meta-gateway.locale", "zh-CN");
+    localStorage.setItem("balbo.locale", "zh-CN");
     stubPreview();
     renderDialog();
 

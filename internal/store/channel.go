@@ -15,6 +15,9 @@ import (
 // "last channel deleted ⇒ schedule off" rule must leave them alone.
 const externalCheckinPlatform = "external-checkin"
 
+// ErrChannelSiteDisabled 表示所属站点停用时尝试启用渠道。
+var ErrChannelSiteDisabled = errors.New("cannot enable a channel while its site is disabled")
+
 // ChannelStore provides CRUD operations for channels.
 type ChannelStore struct {
 	db *sql.DB
@@ -104,8 +107,14 @@ func optionalBoolValue(v *bool) any {
 	return boolInt(*v)
 }
 
+// List 返回渠道完整配置列表。
 func (s *ChannelStore) List() ([]domain.Channel, error) {
-	rows, err := s.db.Query(`SELECT ` + channelSelectColumns + ` FROM channels ORDER BY id`)
+	return listChannels(s.db)
+}
+
+// listChannels 通过数据库或事务读取完整渠道投影。
+func listChannels(query sqlExecutor) ([]domain.Channel, error) {
+	rows, err := query.Query(`SELECT ` + channelSelectColumns + ` FROM channels ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("channel list: %w", err)
 	}
@@ -430,12 +439,48 @@ func (s *ChannelStore) Create(c *domain.Channel) (int64, error) {
 	if strings.TrimSpace(c.ModelSyncMode) == "" {
 		syncMode = s.defaultModelSyncMode()
 	}
-	res, err := s.db.Exec(`INSERT INTO channels (site_id, credential_id, name, base_url, models_csv, group_name, priority, weight, status, type_hint, max_reasoning_effort, payload_rules, max_concurrent, non_stream_timeout_seconds, stream_policy, proxy_url, upstream_path_override, upstream_path_map, upstream_request_map, upstream_response_map, header_override, system_prompt, retry_config, stable_first, model_sync_mode, call_policy, keepalive_enabled, keepalive_idle_days, usage_limit_cost, usage_limit_tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, fmt.Errorf("channel create begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := ensureChannelSiteEnabled(tx, c.SiteID, c.Status); err != nil {
+		return 0, err
+	}
+	res, err := tx.Exec(`INSERT INTO channels (site_id, credential_id, name, base_url, models_csv, group_name, priority, weight, status, type_hint, max_reasoning_effort, payload_rules, max_concurrent, non_stream_timeout_seconds, stream_policy, proxy_url, upstream_path_override, upstream_path_map, upstream_request_map, upstream_response_map, header_override, system_prompt, retry_config, stable_first, model_sync_mode, call_policy, keepalive_enabled, keepalive_idle_days, usage_limit_cost, usage_limit_tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		c.SiteID, c.CredentialID, c.Name, c.BaseURL, c.ModelsCSV, c.GroupName, c.Priority, c.Weight, c.Status, c.TypeHint, c.MaxReasoningEffort, c.PayloadRules, c.MaxConcurrent, c.NonStreamTimeoutSeconds, c.StreamPolicy, c.ProxyURL, c.UpstreamPathOverride, c.UpstreamPathMap, c.UpstreamRequestMap, c.UpstreamResponseMap, c.HeaderOverride, c.SystemPrompt, c.RetryConfig, boolInt(c.StableFirst), syncMode, c.CallPolicy, optionalBoolValue(c.KeepaliveEnabled), c.KeepaliveIdleDays, c.UsageLimitCost, c.UsageLimitTokens)
 	if err != nil {
 		return 0, fmt.Errorf("channel create: %w", err)
 	}
-	return res.LastInsertId()
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, fmt.Errorf("channel create id: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("channel create commit: %w", err)
+	}
+	return id, nil
+}
+
+type channelSiteQueryer interface {
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+func ensureChannelSiteEnabled(queryer channelSiteQueryer, siteID *int64, status string) error {
+	if status != domain.StatusEnabled || siteID == nil || *siteID <= 0 {
+		return nil
+	}
+	var siteStatus string
+	if err := queryer.QueryRow(`SELECT status FROM sites WHERE id=?`, *siteID).Scan(&siteStatus); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("channel site %d not found", *siteID)
+		}
+		return fmt.Errorf("channel site status: %w", err)
+	}
+	if siteStatus != domain.StatusEnabled {
+		return ErrChannelSiteDisabled
+	}
+	return nil
 }
 
 // defaultModelSyncMode is the Admin-configured mode for channels created
@@ -449,7 +494,40 @@ func (s *ChannelStore) defaultModelSyncMode() string {
 	return domain.NormalizeModelSyncMode(mode)
 }
 
+type channelUpdateField struct {
+	name  string
+	value any
+}
+
+func channelConfigurationFields(c *domain.Channel) []channelUpdateField {
+	return []channelUpdateField{
+		{"site_id", c.SiteID}, {"credential_id", c.CredentialID}, {"name", c.Name},
+		{"base_url", c.BaseURL}, {"models_csv", c.ModelsCSV}, {"group_name", c.GroupName},
+		{"priority", c.Priority}, {"weight", c.Weight}, {"status", c.Status}, {"type_hint", c.TypeHint},
+		{"max_reasoning_effort", c.MaxReasoningEffort}, {"payload_rules", c.PayloadRules},
+		{"max_concurrent", c.MaxConcurrent}, {"non_stream_timeout_seconds", c.NonStreamTimeoutSeconds},
+		{"stream_policy", c.StreamPolicy}, {"proxy_url", c.ProxyURL},
+		{"upstream_path_override", c.UpstreamPathOverride}, {"upstream_path_map", c.UpstreamPathMap},
+		{"upstream_request_map", c.UpstreamRequestMap}, {"upstream_response_map", c.UpstreamResponseMap},
+		{"header_override", c.HeaderOverride}, {"system_prompt", c.SystemPrompt},
+		{"retry_config", c.RetryConfig}, {"stable_first", boolInt(c.StableFirst)},
+		{"model_sync_mode", domain.NormalizeModelSyncMode(c.ModelSyncMode)}, {"call_policy", c.CallPolicy},
+		{"keepalive_enabled", optionalBoolValue(c.KeepaliveEnabled)}, {"keepalive_idle_days", c.KeepaliveIdleDays},
+		{"usage_limit_cost", c.UsageLimitCost}, {"usage_limit_tokens", c.UsageLimitTokens},
+	}
+}
+
 func (s *ChannelStore) Update(c *domain.Channel) error {
+	fields := make(map[string]bool)
+	for _, field := range channelConfigurationFields(c) {
+		fields[field.name] = true
+	}
+	return s.UpdateFields(c, fields)
+}
+
+// UpdateFields writes only the supplied channel configuration fields. The
+// budget and recovery effects remain in the same transaction as the update.
+func (s *ChannelStore) UpdateFields(c *domain.Channel, fields map[string]bool) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return fmt.Errorf("channel update begin: %w", err)
@@ -458,35 +536,126 @@ func (s *ChannelStore) Update(c *domain.Channel) error {
 
 	// The budget columns are not the caller's to send. The counters are a cache
 	// of the ledger and the hit marker says whether this channel was parked by
-	// its own limit, so read what is stored; when the limits changed, re-derive
-	// the counters from usage_records and release a channel whose new limit is
-	// not exceeded (otherwise raising a limit would leave it parked forever).
+	// its own limit, so read what is stored; when limits change or a parked
+	// channel is manually enabled, re-derive counters and enforce the ledger.
 	var prevLimitCost, usedCost float64
 	var prevLimitTokens, usedTokens int64
 	var prevStatus, hit, hitAt string
-	if err := tx.QueryRow(`SELECT usage_limit_cost, usage_limit_tokens, usage_used_cost, usage_used_tokens, status, usage_limit_hit, usage_limit_hit_at FROM channels WHERE id = ?`, c.ID).
-		Scan(&prevLimitCost, &prevLimitTokens, &usedCost, &usedTokens, &prevStatus, &hit, &hitAt); err != nil && !errors.Is(err, sql.ErrNoRows) {
+	var storedSiteID sql.NullInt64
+	if err := tx.QueryRow(`SELECT usage_limit_cost, usage_limit_tokens, usage_used_cost, usage_used_tokens, status, usage_limit_hit, usage_limit_hit_at, site_id FROM channels WHERE id = ?`, c.ID).
+		Scan(&prevLimitCost, &prevLimitTokens, &usedCost, &usedTokens, &prevStatus, &hit, &hitAt, &storedSiteID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return sql.ErrNoRows
+		}
 		return fmt.Errorf("channel update budget: %w", err)
 	}
-	status := c.Status
-	if prevLimitCost != c.UsageLimitCost || prevLimitTokens != c.UsageLimitTokens {
+	status := prevStatus
+	if fields["status"] {
+		status = c.Status
+	}
+	effectiveSiteID := storedSiteID
+	if fields["site_id"] {
+		effectiveSiteID = sql.NullInt64{}
+		if c.SiteID != nil && *c.SiteID > 0 {
+			effectiveSiteID = sql.NullInt64{Int64: *c.SiteID, Valid: true}
+		}
+	}
+	if effectiveSiteID.Valid && (fields["status"] || fields["site_id"]) {
+		if err := ensureChannelSiteEnabled(tx, &effectiveSiteID.Int64, status); err != nil {
+			return err
+		}
+	}
+	limitCost, limitTokens := prevLimitCost, prevLimitTokens
+	if fields["usage_limit_cost"] {
+		limitCost = c.UsageLimitCost
+	}
+	if fields["usage_limit_tokens"] {
+		limitTokens = c.UsageLimitTokens
+	}
+	previousHit, previousHitAt := hit, hitAt
+	limitsChanged := prevLimitCost != limitCost || prevLimitTokens != limitTokens
+	checkBudget := limitsChanged || (status == domain.StatusEnabled && prevStatus != domain.StatusEnabled)
+	if checkBudget {
 		if err := tx.QueryRow(`SELECT COALESCE(SUM(cost), 0), COALESCE(SUM(total_tokens), 0) FROM usage_records WHERE channel_id = ?`, c.ID).
 			Scan(&usedCost, &usedTokens); err != nil {
 			return fmt.Errorf("channel update usage: %w", err)
 		}
-		hit, hitAt = "", ""
-		if prevStatus == domain.StatusAutoDisabled && !ExceedsUsageLimit(usedCost, usedTokens, c.UsageLimitCost, c.UsageLimitTokens) {
+		hit = UsageLimitHit(usedCost, usedTokens, limitCost, limitTokens)
+		hitAt = ""
+		if hit != "" {
+			if previousHit == hit {
+				hitAt = previousHitAt
+			} else {
+				hitAt = time.Now().UTC().Format("2006-01-02 15:04:05")
+			}
+			if status != domain.StatusDisabled {
+				status = domain.StatusAutoDisabled
+			}
+		} else if limitsChanged && prevStatus == domain.StatusAutoDisabled && previousHit != "" && status == domain.StatusAutoDisabled {
+			// 只有预算触发的自动停用可随额度恢复；故障停用和人工停用不能被额度编辑释放。
 			status = domain.StatusEnabled
 		}
 	}
-	if _, err = tx.Exec(`UPDATE channels SET site_id=?, credential_id=?, name=?, base_url=?, models_csv=?, group_name=?, priority=?, weight=?, status=?, type_hint=?, max_reasoning_effort=?, payload_rules=?, max_concurrent=?, non_stream_timeout_seconds=?, stream_policy=?, proxy_url=?, upstream_path_override=?, upstream_path_map=?, upstream_request_map=?, upstream_response_map=?, header_override=?, system_prompt=?, retry_config=?, stable_first=?, model_sync_mode=?, call_policy=?, keepalive_enabled=?, keepalive_idle_days=?, usage_limit_cost=?, usage_limit_tokens=?, usage_used_cost=?, usage_used_tokens=?, usage_limit_hit=?, usage_limit_hit_at=?, updated_at=datetime('now') WHERE id=?`,
-		c.SiteID, c.CredentialID, c.Name, c.BaseURL, c.ModelsCSV, c.GroupName, c.Priority, c.Weight, status, c.TypeHint, c.MaxReasoningEffort, c.PayloadRules, c.MaxConcurrent, c.NonStreamTimeoutSeconds, c.StreamPolicy, c.ProxyURL, c.UpstreamPathOverride, c.UpstreamPathMap, c.UpstreamRequestMap, c.UpstreamResponseMap, c.HeaderOverride, c.SystemPrompt, c.RetryConfig, boolInt(c.StableFirst), domain.NormalizeModelSyncMode(c.ModelSyncMode), c.CallPolicy, optionalBoolValue(c.KeepaliveEnabled), c.KeepaliveIdleDays, c.UsageLimitCost, c.UsageLimitTokens, usedCost, usedTokens, hit, hitAt, c.ID); err != nil {
+
+	sets := make([]string, 0, len(fields)+5)
+	args := make([]any, 0, len(fields)+5)
+	for _, field := range channelConfigurationFields(c) {
+		if !fields[field.name] {
+			continue
+		}
+		switch field.name {
+		case "status":
+			field.value = status
+		case "usage_limit_cost":
+			field.value = limitCost
+		case "usage_limit_tokens":
+			field.value = limitTokens
+		}
+		sets = append(sets, field.name+"=?")
+		args = append(args, field.value)
+	}
+	if checkBudget {
+		if !fields["status"] {
+			sets = append(sets, "status=?")
+			args = append(args, status)
+		}
+		sets = append(sets, "usage_used_cost=?", "usage_used_tokens=?", "usage_limit_hit=?", "usage_limit_hit_at=?")
+		args = append(args, usedCost, usedTokens, hit, hitAt)
+	}
+	if len(sets) == 0 {
+		return tx.Commit()
+	}
+	sets = append(sets, "updated_at=datetime('now')")
+	args = append(args, c.ID)
+	result, err := tx.Exec(`UPDATE channels SET `+strings.Join(sets, ", ")+` WHERE id=?`, args...)
+	if err != nil {
 		return fmt.Errorf("channel update: %w", err)
 	}
-	if _, err = tx.Exec(`UPDATE route_members SET priority=?, weight=?, updated_at=datetime('now')
-		WHERE channel_id=? AND auto=1 AND manual_override=0`,
-		c.Priority, c.Weight, c.ID); err != nil {
-		return fmt.Errorf("channel update automatic members: %w", err)
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("channel update rows: %w", err)
+	}
+	if affected == 0 {
+		return sql.ErrNoRows
+	}
+
+	memberSets := make([]string, 0, 2)
+	memberArgs := make([]any, 0, 3)
+	if fields["priority"] {
+		memberSets = append(memberSets, "priority=?")
+		memberArgs = append(memberArgs, c.Priority)
+	}
+	if fields["weight"] {
+		memberSets = append(memberSets, "weight=?")
+		memberArgs = append(memberArgs, c.Weight)
+	}
+	if len(memberSets) > 0 {
+		memberSets = append(memberSets, "updated_at=datetime('now')")
+		memberArgs = append(memberArgs, c.ID)
+		if _, err = tx.Exec(`UPDATE route_members SET `+strings.Join(memberSets, ", ")+`
+			WHERE channel_id=? AND auto=1 AND manual_override=0`, memberArgs...); err != nil {
+			return fmt.Errorf("channel update automatic members: %w", err)
+		}
 	}
 	// 手动重新启用渠道或调高额度释放渠道时，探测留下的成员停机标记必须
 	// 与渠道状态一起提交，避免第二次写入失败后永久停留在“渠道可用但无成员”。
@@ -547,6 +716,11 @@ func (s *ChannelStore) Delete(id int64) error {
 		return fmt.Errorf("channel delete begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	routeIDs, err := routeIDsForChannels(tx,
+		`SELECT DISTINCT route_id FROM route_members WHERE channel_id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("channel delete routes: %w", err)
+	}
 	// Resolve the site before the row is gone: the check-in cleanup below is an
 	// UPDATE over that site's credentials.
 	var siteID sql.NullInt64
@@ -554,9 +728,16 @@ func (s *ChannelStore) Delete(id int64) error {
 		return fmt.Errorf("channel delete site: %w", err)
 	}
 	// Discovered models + route_members cascade via FK.
-	// Empty routes without remaining members are removed to avoid ghost models.
-	if _, err := tx.Exec(`DELETE FROM channels WHERE id = ?`, id); err != nil {
+	result, err := tx.Exec(`DELETE FROM channels WHERE id = ?`, id)
+	if err != nil {
 		return fmt.Errorf("channel delete: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("channel delete rows: %w", err)
+	}
+	if affected == 0 {
+		return sql.ErrNoRows
 	}
 	if siteID.Valid {
 		// Only when no channel remains (other channels keep the site's account
@@ -571,7 +752,7 @@ func (s *ChannelStore) Delete(id int64) error {
 			return fmt.Errorf("channel delete checkin cleanup: %w", err)
 		}
 	}
-	if _, err := tx.Exec(`DELETE FROM routes WHERE id NOT IN (SELECT DISTINCT route_id FROM route_members)`); err != nil {
+	if err := deleteRoutesIfEmpty(tx, routeIDs); err != nil {
 		return fmt.Errorf("channel delete empty routes: %w", err)
 	}
 	if err := tx.Commit(); err != nil {

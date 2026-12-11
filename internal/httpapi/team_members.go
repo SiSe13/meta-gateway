@@ -3,6 +3,7 @@ package httpapi
 import (
 	"database/sql"
 	"errors"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -216,6 +217,19 @@ func (h *TeamHandler) importUsers(w http.ResponseWriter, r *http.Request) {
 		teamFail(w, 400, "import_too_large")
 		return
 	}
+	lines := strings.Split(strings.ReplaceAll(req.Text, "\r\n", "\n"), "\n")
+	importableLines := 0
+	for _, raw := range lines {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		importableLines++
+		if importableLines > teamImportMaxLines {
+			teamFail(w, 400, "import_too_many_lines")
+			return
+		}
+	}
 	if req.Quota < 0 || req.Quota > teamQuotaMaxTokens {
 		teamFail(w, 400, "invalid_quota")
 		return
@@ -235,9 +249,9 @@ func (h *TeamHandler) importUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	owner, _ := teamOwnerValue(r)
 	type failedRow struct {
-		Line   int    `json:"line"`
-		Input  string `json:"input"`
-		Reason string `json:"reason"`
+		Line     int    `json:"line"`
+		Username string `json:"username"`
+		Reason   string `json:"reason"`
 	}
 	type createdRow struct {
 		ID       int64  `json:"id"`
@@ -250,10 +264,7 @@ func (h *TeamHandler) importUsers(w http.ResponseWriter, r *http.Request) {
 		Failed  []failedRow  `json:"failed"`
 	}{Created: []createdRow{}, Failed: []failedRow{}}
 
-	for index, raw := range strings.Split(strings.ReplaceAll(req.Text, "\r\n", "\n"), "\n") {
-		if len(out.Created) >= teamImportMaxLines {
-			break
-		}
+	for index, raw := range lines {
 		line := strings.TrimSpace(raw)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -273,7 +284,7 @@ func (h *TeamHandler) importUsers(w http.ResponseWriter, r *http.Request) {
 		if len(fields) > 3 && fields[3] != "" {
 			quota, err := parseTokenAmount(fields[3])
 			if err != nil {
-				out.Failed = append(out.Failed, failedRow{Line: index + 1, Input: line, Reason: "invalid_quota"})
+				out.Failed = append(out.Failed, failedRow{Line: index + 1, Username: item.Username, Reason: "invalid_quota"})
 				continue
 			}
 			item.Quota = quota
@@ -283,7 +294,7 @@ func (h *TeamHandler) importUsers(w http.ResponseWriter, r *http.Request) {
 		if len(fields) > 4 && fields[4] != "" {
 			cost, err := parseCostAmount(fields[4])
 			if err != nil {
-				out.Failed = append(out.Failed, failedRow{Line: index + 1, Input: line, Reason: "invalid_quota"})
+				out.Failed = append(out.Failed, failedRow{Line: index + 1, Username: item.Username, Reason: "invalid_quota"})
 				continue
 			}
 			item.QuotaCost = cost
@@ -303,7 +314,7 @@ func (h *TeamHandler) importUsers(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 		}
-		out.Failed = append(out.Failed, failedRow{Line: index + 1, Input: line, Reason: fail})
+		out.Failed = append(out.Failed, failedRow{Line: index + 1, Username: item.Username, Reason: fail})
 	}
 	teamJSON(w, 200, out)
 }
@@ -320,32 +331,30 @@ func parseCostAmount(raw string) (float64, error) {
 		multiplier, value = 1_000_000, strings.TrimSuffix(value, "m")
 	}
 	whole, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
-	if err != nil || whole < 0 || whole*multiplier > teamQuotaMaxCost {
+	total := whole * multiplier
+	if err != nil || math.IsNaN(total) || math.IsInf(total, 0) || whole < 0 || total > teamQuotaMaxCost {
 		return 0, errors.New("invalid amount")
 	}
-	return whole * multiplier, nil
+	return total, nil
 }
 
 // parseTokenAmount accepts plain digits or a 12k / 1.5m shorthand, because an
 // operator typing quotas by hand writes "500k", not "500000".
 func parseTokenAmount(raw string) (int64, error) {
 	value := strings.ToLower(strings.TrimSpace(raw))
-	multiplier := int64(1)
+	multiplier := float64(1)
 	switch {
 	case strings.HasSuffix(value, "k"):
 		multiplier, value = 1_000, strings.TrimSuffix(value, "k")
 	case strings.HasSuffix(value, "m"):
 		multiplier, value = 1_000_000, strings.TrimSuffix(value, "m")
 	}
-	whole, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
-	if err != nil || whole < 0 {
+	whole, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+	total := whole * multiplier
+	if err != nil || math.IsNaN(total) || math.IsInf(total, 0) || whole < 0 || total > teamQuotaMaxTokens || math.Trunc(total) != total {
 		return 0, errors.New("invalid amount")
 	}
-	total := whole * multiplier
-	if total < 0 || total > teamQuotaMaxTokens {
-		return 0, errors.New("amount out of range")
-	}
-	return total, nil
+	return int64(total), nil
 }
 
 // bulkUsers applies one action to a selection of members. Deleting is the
@@ -378,14 +387,6 @@ func (h *TeamHandler) bulkUsers(w http.ResponseWriter, r *http.Request) {
 	if !owner {
 		scope += ` AND role = 'member'`
 	}
-	affected := func(query string, args []any) (int64, error) {
-		res, err := h.db.Exec(query, args...)
-		if err != nil {
-			return 0, err
-		}
-		n, _ := res.RowsAffected()
-		return n, nil
-	}
 	args := int64sToAny(ids)
 	inList := placeholders(len(ids))
 	// 先确定本次真正受影响的成员，审计按成员逐条记录。
@@ -401,17 +402,28 @@ func (h *TeamHandler) bulkUsers(w http.ResponseWriter, r *http.Request) {
 		if req.Action == "resume" {
 			status = "active"
 		}
-		// Bumping session_version is what actually ends live sessions; the
-		// delete below is belt and braces for rows created before this existed.
-		n, err := affected(`UPDATE team_users SET status=?,session_version=session_version+1 WHERE id IN (`+inList+`)`+scope, append([]any{status}, args...))
+		tx, err := h.db.Begin()
 		if err != nil {
 			teamFail(w, 500, "save_failed")
 			return
 		}
-		if _, err := h.db.Exec(`DELETE FROM team_sessions WHERE user_id IN (`+inList+`) AND user_id IN (SELECT id FROM team_users WHERE role <> 'owner'`+ownerGuard(owner)+`)`, args...); err != nil {
+		defer tx.Rollback()
+		// Bumping session_version is what actually ends live sessions; the
+		// delete below is belt and braces for rows created before this existed.
+		result, err := tx.Exec(`UPDATE team_users SET status=?,session_version=session_version+1 WHERE id IN (`+inList+`)`+scope, append([]any{status}, args...)...)
+		if err != nil {
 			teamFail(w, 500, "save_failed")
 			return
 		}
+		if _, err := tx.Exec(`DELETE FROM team_sessions WHERE user_id IN (`+inList+`) AND user_id IN (SELECT id FROM team_users WHERE role <> 'owner'`+ownerGuard(owner)+`)`, args...); err != nil {
+			teamFail(w, 500, "save_failed")
+			return
+		}
+		if err := tx.Commit(); err != nil {
+			teamFail(w, 500, "save_failed")
+			return
+		}
+		n, _ := result.RowsAffected()
 		h.auditEach(r, "team.users."+req.Action, targets)
 		teamJSON(w, 200, map[string]any{"updated": n})
 	case "policy":
@@ -634,6 +646,8 @@ func (h *TeamHandler) deleteUsers(ids []int64) (int64, error) {
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
+	// 删除流程通过 SQL 批量撤销关联 Key，提交后清空认证缓存以同步热路径。
+	h.db.DownstreamKey.ClearCache()
 	return deleted, nil
 }
 

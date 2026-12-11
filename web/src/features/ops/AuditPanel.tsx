@@ -7,6 +7,7 @@ import { useClientPagination } from "../../hooks/useClientPagination";
 import { useI18n } from "../../i18n";
 import { useSession } from "../../session";
 import { PaginationBar } from "../../components/PaginationBar";
+import { SearchableSelect } from "../../components/SearchableSelect";
 import {
   Button,
   ConfirmDialog,
@@ -39,6 +40,24 @@ export function auditOutcomeStatus(outcome: string) {
   return outcome === "failure" ? "failed" : outcome;
 }
 
+// 与后端 audit_events.resource_kind 取值一致，用于系统日志的对象筛选。
+const AUDIT_RESOURCE_KINDS = [
+  "site",
+  "channel",
+  "route",
+  "route_member",
+  "downstream_key",
+  "credential",
+  "discovery",
+  "checkin",
+  "exchange",
+  "backup",
+  "admin",
+  "team",
+  "operator",
+  "audit_event",
+];
+
 export function auditResourceLabel(event: AuditEvent, t: (key: string) => string) {
   if (event.resource_name) {
     return event.resource_name;
@@ -47,7 +66,9 @@ export function auditResourceLabel(event: AuditEvent, t: (key: string) => string
   const key = `systemLogs.resource.${event.resource_kind}`;
   const translated = t(key);
   const resource = translated === key ? event.resource_kind : translated;
-  return resource;
+  return event.resource_id && event.resource_id > 0
+    ? `${resource} #${event.resource_id}`
+    : resource;
 }
 
 export function auditActorLabel(event: AuditEvent, t: (key: string) => string) {
@@ -87,26 +108,64 @@ export function AuditPanel() {
   const s = api(client!);
   const qc = useQueryClient();
   const [before, setBefore] = useState<number | undefined>();
+  // 游标栈：记录每次“更早记录”之前的游标，支持逐批退回。
+  const [cursorStack, setCursorStack] = useState<(number | undefined)[]>([]);
   const [confirm, setConfirm] = useState(false);
   const [cleanedCount, setCleanedCount] = useState<number | null>(null);
+  // 保留天数与条数均为 0 时清理无效，单独提示而不是显示删除 0 条。
+  const [noPolicy, setNoPolicy] = useState(false);
+  const [outcome, setOutcome] = useState("");
+  const [resourceKind, setResourceKind] = useState("");
   const q = useQuery({
-    queryKey: ["audit", before],
-    queryFn: ({ signal }) => s.auditEvents(before, signal),
+    queryKey: ["audit", before, outcome, resourceKind],
+    queryFn: ({ signal }) =>
+      s.auditEvents(before, { outcome, resource_kind: resourceKind }, signal),
   });
+  const auditRows = q.data?.slice(0, 100) ?? [];
+  const hasMore = (q.data?.length ?? 0) > auditRows.length;
+  const auditPagination = useClientPagination(auditRows);
+  // 筛选条件变化时游标失效，回到最新一批。
+  const changeFilter = (apply: () => void) => {
+    apply();
+    setCursorStack([]);
+    setBefore(undefined);
+    auditPagination.setPage(1);
+  };
   const cleanup = useMutation({
     mutationFn: s.cleanupAudit,
     onSuccess: (result) => {
       qc.invalidateQueries({ queryKey: ["audit"] });
       setCleanedCount(result.removed);
+      setNoPolicy(result.retention_days <= 0 && result.retention_rows <= 0);
       setConfirm(false);
     },
   });
-  const auditRows = q.data ?? [];
-  const auditPagination = useClientPagination(auditRows, 15);
   return (
     <Panel
       actions={
         <div className="system-logs-actions">
+          <SearchableSelect
+            ariaLabel={t("systemLogs.outcomeFilter")}
+            value={outcome}
+            onChange={(value) => changeFilter(() => setOutcome(value))}
+            options={[
+              { value: "", label: t("ops.allStatuses") },
+              { value: "success", label: t("status.success") },
+              { value: "failure", label: t("status.failed") },
+            ]}
+          />
+          <SearchableSelect
+            ariaLabel={t("systemLogs.resourceFilter")}
+            value={resourceKind}
+            onChange={(value) => changeFilter(() => setResourceKind(value))}
+            options={[
+              { value: "", label: t("systemLogs.allResources") },
+              ...AUDIT_RESOURCE_KINDS.map((kind) => ({
+                value: kind,
+                label: t(`systemLogs.resource.${kind}`),
+              })),
+            ]}
+          />
           <Button
             variant="secondary"
             icon={<Trash2 size={16} />}
@@ -117,20 +176,50 @@ export function AuditPanel() {
           >
             {t("systemLogs.cleanupButton")}
           </Button>
-          {q.data?.length === 100 && (
-            <Button variant="secondary" onClick={() => setBefore(q.data?.at(-1)?.id)}>
+          {hasMore && (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setCursorStack((stack) => [...stack, before]);
+                setBefore(auditRows.at(-1)?.id);
+                auditPagination.setPage(1);
+              }}
+            >
               {t("ops.olderEvents")}
             </Button>
           )}
+          {cursorStack.length > 0 && (
+            <Button
+              variant="quiet"
+              onClick={() => {
+                setBefore(cursorStack.at(-1));
+                setCursorStack((stack) => stack.slice(0, -1));
+                auditPagination.setPage(1);
+              }}
+            >
+              {t("ops.previousEvents")}
+            </Button>
+          )}
           {before && (
-            <Button variant="quiet" onClick={() => setBefore(undefined)}>
+            <Button
+              variant="quiet"
+              onClick={() => {
+                setCursorStack([]);
+                setBefore(undefined);
+                auditPagination.setPage(1);
+              }}
+            >
               {t("ops.newestEvents")}
             </Button>
           )}
         </div>
       }
     >
-      {cleanedCount !== null ? (
+      {cleanedCount !== null && noPolicy ? (
+        <p className="system-logs-cleanup-result" role="status">
+          {t("systemLogs.cleanupNoPolicy")}
+        </p>
+      ) : cleanedCount !== null ? (
         <p className="system-logs-cleanup-result" role="status">
           {t("systemLogs.cleanupSuccess", { count: cleanedCount })}
         </p>

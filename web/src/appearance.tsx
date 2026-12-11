@@ -15,11 +15,11 @@ import type { UIThemeId } from "./themes/types";
 export type Appearance = UIThemeId;
 export type ColorScheme = "light" | "dark";
 // Keep the original key so existing light/dark preferences survive the upgrade.
-const SCHEME_KEY = "meta-gateway.theme";
-const PALETTE_KEY = "meta-gateway.palette";
-const BACKGROUND_KEY = "meta-gateway.background";
-const CARD_STYLE_KEY = "meta-gateway.card-style";
-const DENSITY_KEY = "meta-gateway.density";
+const SCHEME_KEY = "balbo.theme";
+const PALETTE_KEY = "balbo.palette";
+const BACKGROUND_KEY = "balbo.background";
+const CARD_STYLE_KEY = "balbo.card-style";
+const DENSITY_KEY = "balbo.density";
 const validScheme = (value: string | null): ColorScheme => (value === "dark" ? "dark" : "light");
 
 export type BackgroundStyle = "paper" | "mist" | "warm";

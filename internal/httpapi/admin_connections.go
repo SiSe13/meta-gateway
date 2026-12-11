@@ -55,8 +55,7 @@ func (h *AdminHandler) createConnection(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "secret is required")
 		return
 	}
-	parsed, err := url.Parse(baseURL)
-	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil {
+	if !validHTTPBaseURL(baseURL) {
 		writeError(w, http.StatusBadRequest, "invalid base_url")
 		return
 	}

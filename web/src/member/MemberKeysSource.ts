@@ -1,7 +1,7 @@
 import type { KeysSource } from "../features/keys/KeysSource";
 import type { DownstreamKey, UsageSummary } from "../api/types";
 import { accountRequest } from "../team/transport";
-import type { UserKey } from "../team/types";
+import type { Plan, UserKey } from "../team/types";
 
 /**
  * The member app's keys source: the console's renderer bound to `/me`.
@@ -25,6 +25,7 @@ function toDownstreamKey(key: UserKey): DownstreamKey {
     quota_total_tokens: 0,
     model_allowlist: key.models ?? "",
     model_denylist: "",
+    plan_id: key.plan_id ?? 0,
     expires_at: key.expires_at ?? "",
     allowed_ips: key.allowed_ips ?? "",
     group_name: "",
@@ -67,6 +68,7 @@ export const memberKeysSource: KeysSource = {
   // these stubs keep the shared renderer from special-casing missing sources.
   routeOverviews: async () => [],
   routeGroups: async () => ({ groups: [] }),
+  routePlans: (signal) => accountRequest<Plan[]>("/me/plans", { signal }),
   // Tenant quota groups remain private to the management console.
   keyGroups: async () => ({ groups: [] }),
   modelMetadata: async () => ({ items: [] }),
@@ -106,5 +108,6 @@ function memberKeyBody(body: Record<string, unknown>) {
   if (body.model_allowlist !== undefined) out.models = body.model_allowlist;
   if (body.expires_at !== undefined) out.expires_at = body.expires_at;
   if (body.allowed_ips !== undefined) out.allowed_ips = body.allowed_ips;
+  if (body.plan_id !== undefined) out.plan_id = body.plan_id;
   return out;
 }

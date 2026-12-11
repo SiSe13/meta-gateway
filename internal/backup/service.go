@@ -22,7 +22,8 @@ import (
 	"modernc.org/sqlite"
 )
 
-var safeName = regexp.MustCompile(`^meta-gateway-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}\.db$`)
+// safeName 同时接受新前缀 balbo- 与改名前的 meta-gateway-，旧备份仍可列出、下载、恢复与轮转。
+var safeName = regexp.MustCompile(`^(balbo|meta-gateway)-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}\.db$`)
 
 const DefaultRetentionCount = 30
 
@@ -316,7 +317,7 @@ func generatedName(now time.Time) (string, error) {
 	if _, err := rand.Read(random); err != nil {
 		return "", err
 	}
-	return "meta-gateway-" + now.UTC().Format("20060102T150405Z") + "-" + hex.EncodeToString(random) + ".db", nil
+	return "balbo-" + now.UTC().Format("20060102T150405Z") + "-" + hex.EncodeToString(random) + ".db", nil
 }
 
 func fileMetadata(path string) (os.FileInfo, string, error) {
@@ -344,9 +345,10 @@ func Restore(dataDir, backupDir, name string) (string, error) {
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return "", errors.New("restore preparation failed")
 	}
-	active := filepath.Join(dataDir, "meta-gateway.db")
+	// 恢复写回当前实际使用的文件（旧部署仍是 meta-gateway.db），否则恢复后启动会读不到。
+	active := store.DatabasePath(dataDir)
 	temporary := filepath.Join(dataDir, ".restore.tmp")
-	rollback := filepath.Join(dataDir, "meta-gateway.rollback-"+time.Now().UTC().Format("20060102T150405Z")+".db")
+	rollback := filepath.Join(dataDir, "balbo.rollback-"+time.Now().UTC().Format("20060102T150405Z")+".db")
 	defer os.Remove(temporary)
 	if err := copyExclusive(source, temporary); err != nil {
 		return "", errors.New("restore preparation failed")

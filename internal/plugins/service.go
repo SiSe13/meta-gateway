@@ -155,7 +155,7 @@ type CatalogEntry struct {
 	// through install, so the persisted plugin record keeps them.
 	Hooks *HookSet `json:"hooks,omitempty"`
 	// Sidecar is set for third-party plugins: an external HTTP service that
-	// meta-gateway embeds (iframe) and reverse-proxies. Nil for built-ins.
+	// Balbo embeds (iframe) and reverse-proxies. Nil for built-ins.
 	Sidecar *SidecarSpec `json:"sidecar,omitempty"`
 }
 
@@ -179,7 +179,7 @@ type SidecarSpec struct {
 	// "create channel" — the channel's base_url is {URL}{ChannelPath} and the
 	// plugin participates in routing/cooldown/logs like any other upstream.
 	ChannelPath string `json:"channel_path,omitempty"`
-	// APIKey is the shared secret meta-gateway sends as X-Plugin-Key on every
+	// APIKey is the shared secret Balbo sends as X-Plugin-Key on every
 	// proxied request; the plugin validates it. Empty disables the header.
 	APIKey string `json:"api_key,omitempty"`
 	// Market source metadata is persisted so a packaged plugin can be matched
@@ -1247,7 +1247,7 @@ func (s *Service) Install(id string) (*store.PluginRecord, error) {
 	if err := os.WriteFile(filepath.Join(stageDir, "plugin.json"), body, 0o600); err != nil {
 		return nil, err
 	}
-	readme := fmt.Sprintf("# %s\n\nOfficial Meta Gateway feature module (host-mediated).\nVersion: %s\n", entry.Name, entry.Version)
+	readme := fmt.Sprintf("# %s\n\nOfficial Balbo feature module (host-mediated).\nVersion: %s\n", entry.Name, entry.Version)
 	if err := os.WriteFile(filepath.Join(stageDir, "README.md"), []byte(readme), 0o600); err != nil {
 		return nil, err
 	}
@@ -1546,7 +1546,8 @@ func (s *Service) readManifest(id string) (*Manifest, error) {
 		return nil, err
 	}
 	paths := []string{
-		filepath.Join(pluginDir, ".meta-gateway.json"),
+		filepath.Join(pluginDir, hostManifestFile),
+		filepath.Join(pluginDir, legacyHostManifestFile),
 		filepath.Join(pluginDir, "plugin.json"),
 	}
 	var lastErr error

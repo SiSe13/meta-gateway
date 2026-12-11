@@ -83,7 +83,7 @@ BALBO_PLUGIN_{ID,DIR,ADDR,PORT,KEY}
 
 旧前缀 `META_GATEWAY_PLUGIN_*` 仍会同时注入同样的值，改名前编写的插件无需修改。
 
-插件目录会写入 `.meta-gateway.json` 持久化运行时 spec。
+插件目录会写入 `.balbo.json` 持久化运行时 spec（改名前的 `.meta-gateway.json` 仍会被读取）。
 
 ### 环境变量白名单
 

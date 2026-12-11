@@ -165,7 +165,7 @@ func (s *Service) installPackagedMarket(ctx context.Context, entry MarketEntry, 
 	if err != nil {
 		return nil, fmt.Errorf("plugin_manifest_encode: %w", err)
 	}
-	if err := os.WriteFile(filepath.Join(stageDir, ".meta-gateway.json"), manifestBody, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(stageDir, hostManifestFile), manifestBody, 0o600); err != nil {
 		return nil, fmt.Errorf("plugin_manifest_write: %w", err)
 	}
 
@@ -367,7 +367,7 @@ func (s *Service) fetchJSON(ctx context.Context, rawURL string, dest any, maxByt
 		return err
 	}
 	request.Header.Set("Accept", "application/json")
-	request.Header.Set("User-Agent", "meta-gateway-plugin-store")
+	request.Header.Set("User-Agent", "balbo-plugin-store")
 	client := s.httpClient
 	if client == nil {
 		client = http.DefaultClient

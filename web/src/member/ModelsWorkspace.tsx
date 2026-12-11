@@ -103,6 +103,7 @@ export function ModelsWorkspace({
   userID,
   locale,
   canRoute,
+  usageVisible = true,
   plans,
   planId,
   onPlanChange,
@@ -111,6 +112,7 @@ export function ModelsWorkspace({
   userID: number;
   locale: string;
   canRoute: boolean;
+  usageVisible?: boolean;
   plans: Plan[];
   planId: number;
   onPlanChange: (id: number) => void;
@@ -135,6 +137,7 @@ export function ModelsWorkspace({
   const stats = useQuery({
     queryKey: ["user", userID, "model-stats"],
     queryFn: ({ signal }) => accountRequest<MemberModelStats>("/me/model-stats", { signal }),
+    enabled: usageVisible,
   });
   const availability = useQuery({
     queryKey: ["user", userID, "model-availability"],
@@ -179,6 +182,7 @@ export function ModelsWorkspace({
   // Ordering by a figure the account does not have for a model must not move
   // that model to the top with a zero: models with no data rank last.
   const ordered = useMemo(() => {
+    if (!usageVisible) return filtered;
     if (sort === "default") return filtered;
     const stat = (model: UserModel) => statsByModel.get(model.name);
     return [...filtered].sort((a, b) => {
@@ -194,7 +198,7 @@ export function ModelsWorkspace({
       if (!right?.last_at) return -1;
       return right.last_at.localeCompare(left.last_at);
     });
-  }, [filtered, sort, statsByModel]);
+  }, [filtered, sort, statsByModel, usageVisible]);
   const pagination = useClientPagination(ordered);
   // The figures are whatever window the endpoint answered with, so the card
   // says that window rather than the one the console happens to default to.
@@ -257,22 +261,24 @@ export function ModelsWorkspace({
                   scattered between them, the row read as three unrelated
                   widgets with a void in the middle. */}
               <div className="models-toolbar-controls">
-                <label className="models-sort-picker">
-                  <span>{ui("modelsPage.sortLabel")}</span>
-                  <SelectControl
-                    value={sort}
-                    aria-label={ui("modelsPage.sortLabel")}
-                    onChange={(event) => {
-                      setSort(event.target.value as ModelSort);
-                      pagination.setPage(1);
-                    }}
-                  >
-                    <option value="default">{ui("modelsPage.sort.default")}</option>
-                    <option value="usage">{ui("modelsPage.sort.usage")}</option>
-                    <option value="latency">{ui("modelsPage.sort.latency")}</option>
-                    <option value="recent">{ui("modelsPage.sort.recent")}</option>
-                  </SelectControl>
-                </label>
+                {usageVisible ? (
+                  <label className="models-sort-picker">
+                    <span>{ui("modelsPage.sortLabel")}</span>
+                    <SelectControl
+                      value={sort}
+                      aria-label={ui("modelsPage.sortLabel")}
+                      onChange={(event) => {
+                        setSort(event.target.value as ModelSort);
+                        pagination.setPage(1);
+                      }}
+                    >
+                      <option value="default">{ui("modelsPage.sort.default")}</option>
+                      <option value="usage">{ui("modelsPage.sort.usage")}</option>
+                      <option value="latency">{ui("modelsPage.sort.latency")}</option>
+                      <option value="recent">{ui("modelsPage.sort.recent")}</option>
+                    </SelectControl>
+                  </label>
+                ) : null}
                 {canRoute ? (
                   <label className="models-plan-picker">
                     <span>{t("planScope")}</span>
@@ -416,20 +422,25 @@ export function ModelsWorkspace({
                                 thinking={model.supports_thinking}
                               />
                             }
-                            stats={{
-                              requests: stat?.requests ?? 0,
-                              ok: stat?.ok ?? 0,
-                              failed: stat?.failed ?? 0,
-                              successRate:
-                                stat && stat.requests > 0 ? stat.ok / stat.requests : null,
-                              // Only a model this account actually called has a
-                              // latency; a stored 0 would read as "instant".
-                              avgLatencyMs: stat && stat.requests > 0 ? stat.avg_latency_ms : null,
-                              p95Ms: stat && stat.requests > 0 ? stat.p95_ms : null,
-                              tokens: stat?.total_tokens ?? 0,
-                              cost: stat?.cost ?? 0,
-                              windowLabel,
-                            }}
+                            stats={
+                              usageVisible
+                                ? {
+                                    requests: stat?.requests ?? 0,
+                                    ok: stat?.ok ?? 0,
+                                    failed: stat?.failed ?? 0,
+                                    successRate:
+                                      stat && stat.requests > 0 ? stat.ok / stat.requests : null,
+                                    // Only a model this account actually called has a
+                                    // latency; a stored 0 would read as "instant".
+                                    avgLatencyMs:
+                                      stat && stat.requests > 0 ? stat.avg_latency_ms : null,
+                                    p95Ms: stat && stat.requests > 0 ? stat.p95_ms : null,
+                                    tokens: stat?.total_tokens ?? 0,
+                                    cost: stat?.cost ?? 0,
+                                    windowLabel,
+                                  }
+                                : undefined
+                            }
                             health={
                               health
                                 ? {

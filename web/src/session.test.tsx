@@ -23,7 +23,7 @@ describe("admin session", () => {
   it("persists a remembered token to localStorage and clears on disconnect", () => {
     const { result } = renderHook(() => useSession(), { wrapper });
     act(() => result.current.connect("tab-token", true));
-    expect(localStorage.getItem("meta-gateway.admin-token")).toBe("tab-token");
+    expect(localStorage.getItem("balbo.admin-token")).toBe("tab-token");
     expect(sessionStorage.length).toBe(0);
     act(() => result.current.disconnect());
     expect(result.current.token).toBeNull();
@@ -31,7 +31,7 @@ describe("admin session", () => {
     expect(sessionStorage.length).toBe(0);
   });
   it("restores a remembered token from localStorage", () => {
-    localStorage.setItem("meta-gateway.admin-token", "kept-token");
+    localStorage.setItem("balbo.admin-token", "kept-token");
     const { result } = renderHook(() => useSession(), { wrapper });
     expect(result.current.token).toBe("kept-token");
   });
@@ -40,7 +40,7 @@ describe("admin session", () => {
 it("keeps the session unresolved until a remembered cookie session is restored", async () => {
   localStorage.clear();
   sessionStorage.clear();
-  sessionStorage.setItem("meta-gateway.team-console", "1");
+  sessionStorage.setItem("balbo.team-console", "1");
   let resolveFetch!: (response: Response) => void;
   vi.stubGlobal(
     "fetch",
@@ -82,7 +82,7 @@ it("clears expired member identity locally without a logout request", () => {
   act(() => window.dispatchEvent(new Event("meta-team-expired")));
   expect(result.current.token).toBeNull();
   expect(result.current.role).toBeNull();
-  expect(localStorage.getItem("meta-gateway.team-console")).toBeNull();
+  expect(localStorage.getItem("balbo.team-console")).toBeNull();
   expect(fetcher).not.toHaveBeenCalled();
   unmount();
   vi.unstubAllGlobals();
@@ -107,14 +107,14 @@ it("clears a cookie identity on another tab change without revoking its cookie",
   act(() =>
     window.dispatchEvent(
       new StorageEvent("storage", {
-        key: "meta-gateway.account-change",
+        key: "balbo.account-change",
         newValue: "new-account-marker",
       }),
     ),
   );
   expect(result.current.token).toBeNull();
   expect(result.current.role).toBeNull();
-  expect(localStorage.getItem("meta-gateway.team-console")).toBe("1");
+  expect(localStorage.getItem("balbo.team-console")).toBe("1");
   expect(fetcher).not.toHaveBeenCalled();
   unmount();
   vi.unstubAllGlobals();
@@ -127,7 +127,7 @@ it("ignores a cross-tab cookie change for an independent bearer identity", () =>
   act(() =>
     window.dispatchEvent(
       new StorageEvent("storage", {
-        key: "meta-gateway.account-change",
+        key: "balbo.account-change",
         newValue: "new-account-marker",
       }),
     ),

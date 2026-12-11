@@ -1,4 +1,68 @@
-@import "@heroui/styles";
+/* HeroUI 样式按需引入：展开 @heroui/styles 入口，层顺序与 base/theme/utilities/variants 保持不变，
+   components 只保留构建产物中实际渲染（含组件内部间接使用）的部分，顺序同 components/index.css。
+   新增 HeroUI 组件时须在此补上对应的 components/*.css，否则该组件无样式。 */
+@layer theme, base, components, utilities;
+@import "tailwindcss";
+/* 项目源码使用 zoom-in 等 tw-animate-css 工具类 */
+@import "tw-animate-css";
+@import "@heroui/styles/base/base.css" layer(base);
+@import "@heroui/styles/base/scrollbar.css" layer(base);
+@import "@heroui/styles/components/close-button.css" layer(components);
+@import "@heroui/styles/components/description.css" layer(components);
+@import "@heroui/styles/components/field-error.css" layer(components);
+@import "@heroui/styles/components/label.css" layer(components);
+@import "@heroui/styles/components/accordion.css" layer(components);
+@import "@heroui/styles/components/disclosure.css" layer(components);
+@import "@heroui/styles/components/link.css" layer(components);
+@import "@heroui/styles/components/pagination.css" layer(components);
+@import "@heroui/styles/components/tabs.css" layer(components);
+@import "@heroui/styles/components/button.css" layer(components);
+@import "@heroui/styles/components/toolbar.css" layer(components);
+@import "@heroui/styles/components/dropdown.css" layer(components);
+@import "@heroui/styles/components/list-box-item.css" layer(components);
+@import "@heroui/styles/components/list-box-section.css" layer(components);
+@import "@heroui/styles/components/list-box.css" layer(components);
+@import "@heroui/styles/components/menu-item.css" layer(components);
+@import "@heroui/styles/components/menu-section.css" layer(components);
+@import "@heroui/styles/components/menu.css" layer(components);
+@import "@heroui/styles/components/tag.css" layer(components);
+@import "@heroui/styles/components/switch.css" layer(components);
+@import "@heroui/styles/components/badge.css" layer(components);
+@import "@heroui/styles/components/chip.css" layer(components);
+@import "@heroui/styles/components/table.css" layer(components);
+@import "@heroui/styles/components/alert.css" layer(components);
+@import "@heroui/styles/components/skeleton.css" layer(components);
+@import "@heroui/styles/components/meter.css" layer(components);
+@import "@heroui/styles/components/toast.css" layer(components);
+@import "@heroui/styles/components/checkbox.css" layer(components);
+@import "@heroui/styles/components/fieldset.css" layer(components);
+@import "@heroui/styles/components/input.css" layer(components);
+@import "@heroui/styles/components/input-group.css" layer(components);
+@import "@heroui/styles/components/radio-group.css" layer(components);
+@import "@heroui/styles/components/radio.css" layer(components);
+@import "@heroui/styles/components/search-field.css" layer(components);
+@import "@heroui/styles/components/textarea.css" layer(components);
+@import "@heroui/styles/components/calendar.css" layer(components);
+@import "@heroui/styles/components/calendar-year-picker.css" layer(components);
+@import "@heroui/styles/components/date-field.css" layer(components);
+@import "@heroui/styles/components/time-field.css" layer(components);
+@import "@heroui/styles/components/date-input-group.css" layer(components);
+@import "@heroui/styles/components/date-picker.css" layer(components);
+@import "@heroui/styles/components/card.css" layer(components);
+@import "@heroui/styles/components/header.css" layer(components);
+@import "@heroui/styles/components/separator.css" layer(components);
+@import "@heroui/styles/components/surface.css" layer(components);
+@import "@heroui/styles/components/avatar.css" layer(components);
+@import "@heroui/styles/components/drawer.css" layer(components);
+@import "@heroui/styles/components/sheet.css" layer(components);
+@import "@heroui/styles/components/modal.css" layer(components);
+@import "@heroui/styles/components/popover.css" layer(components);
+@import "@heroui/styles/components/tooltip.css" layer(components);
+@import "@heroui/styles/components/select.css" layer(components);
+@import "@heroui/styles/components/scroll-shadow.css" layer(components);
+@import "@heroui/styles/themes/default" layer(theme);
+@import "@heroui/styles/utilities";
+@import "@heroui/styles/variants";
 
 /* Feature-specific layouts. Shared tokens, components, shell and workspace composition live in styles/. */
 
@@ -3373,11 +3437,8 @@ td.actions {
 .channel-keys-dialog .credential-key-secret-input {
   min-width: 0;
 }
-.channel-keys-dialog .credential-key-secret-input textarea {
-  min-height: 44px;
-  padding: 7px 9px;
+.channel-keys-dialog .credential-key-secret-input input {
   font: 12px/1.5 var(--mono, var(--font));
-  resize: vertical;
 }
 .channel-keys-dialog [data-slot="modal-footer"] .overlay-actions {
   justify-content: center;
@@ -6370,13 +6431,26 @@ td.actions {
   min-width: 0;
   padding-top: 7px;
 }
+.credential-key-model-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  min-width: 0;
+}
+.channel-keys-dialog .button.credential-key-single-sync {
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 4px 8px;
+  font-size: 11px;
+}
 .credential-key-model-toggle {
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
   min-width: 0;
-  max-width: 68%;
+  max-width: min(260px, 38vw);
   padding: 5px 8px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -6414,6 +6488,23 @@ td.actions {
 .credential-key-model-editor {
   padding: 4px 0 2px;
   animation: credential-model-editor-in var(--dur-base) var(--ease-out) both;
+}
+.credential-key-alias-control {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+}
+.credential-key-alias-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.8fr) minmax(170px, 1.2fr) auto auto;
+  align-items: center;
+  gap: 8px;
+}
+.credential-key-alias-row > * {
+  min-width: 0;
+}
+.channel-keys-dialog .button.credential-key-alias-remove {
+  color: var(--muted);
 }
 @keyframes credential-model-editor-in {
   from {
@@ -6536,11 +6627,19 @@ td.actions {
     flex-direction: column;
     gap: 6px;
   }
+  .credential-key-model-buttons {
+    width: 100%;
+    justify-content: flex-start;
+  }
   .credential-key-model-toggle {
     justify-content: space-between;
+    flex: 1 1 auto;
     width: 100%;
     max-width: none;
     text-align: left;
+  }
+  .credential-key-alias-row {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -9050,10 +9149,16 @@ label.check input[type="checkbox"]:not(.switch) {
 .log-token-summary > small {
   color: var(--muted);
 }
+.logs-table[data-columns="12"] table {
+  min-width: 1320px;
+}
+.logs-table[data-columns="10"] table {
+  min-width: 1080px;
+}
 .logs-split th:nth-child(2) {
   min-width: 200px;
 }
-.logs-split th:nth-child(5) {
+.logs-table[data-columns="12"] th:nth-child(5) {
   min-width: 160px;
 }
 .log-row-clickable > td:first-child {
@@ -9070,8 +9175,130 @@ label.check input[type="checkbox"]:not(.switch) {
 .log-latency-cell {
   white-space: nowrap;
 }
-.log-ttfb-cell {
+.log-token-cell,
+.log-cost-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   white-space: nowrap;
+}
+.log-breakdown-hit-area {
+  display: inline-flex;
+  align-items: center;
+}
+.log-breakdown-trigger {
+  width: 16px;
+  height: 16px;
+  flex-basis: 16px;
+  cursor: pointer;
+}
+.log-breakdown-tip {
+  width: min(330px, calc(100vw - 24px));
+  padding: 10px 12px;
+  white-space: normal;
+}
+.log-breakdown-panel {
+  display: grid;
+  gap: 7px;
+}
+.log-breakdown-panel > strong,
+.log-breakdown-entry > strong {
+  color: var(--sidebar-ink);
+  font-size: 12px;
+}
+.log-breakdown-panel dl,
+.log-breakdown-entry dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 3px 12px;
+  margin: 0;
+}
+.log-breakdown-panel dt,
+.log-breakdown-entry dt {
+  color: color-mix(in srgb, var(--sidebar-ink) 72%, transparent);
+  font-size: 11px;
+}
+.log-breakdown-panel dd,
+.log-breakdown-entry dd {
+  margin: 0;
+  color: var(--sidebar-ink);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.log-breakdown-entry {
+  display: grid;
+  gap: 5px;
+}
+.log-breakdown-entry + .log-breakdown-entry {
+  padding-top: 7px;
+  border-top: 1px solid color-mix(in srgb, var(--sidebar-ink) 20%, transparent);
+}
+.log-latency-stack {
+  display: grid;
+  gap: 2px;
+  min-width: 112px;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.log-latency-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.log-latency-line > span {
+  color: var(--muted);
+}
+.log-latency-line > strong {
+  display: inline;
+  color: var(--ink-soft);
+  font-size: inherit;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.log-latency-line.is-first-byte > strong {
+  color: var(--success);
+}
+.log-latency-line.is-throughput > strong {
+  color: var(--ink-soft);
+}
+.log-latency-line.log-duration {
+  --duration-color: var(--success);
+  padding-left: 6px;
+  border-left: 2px solid var(--duration-color);
+}
+.log-latency-line.log-duration > strong {
+  color: var(--duration-color);
+}
+.log-latency-line.log-duration.is-warn {
+  --duration-color: var(--warning);
+}
+.log-latency-line.log-duration.is-slow {
+  --duration-color: var(--danger);
+}
+.log-kind-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.log-kind-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.log-kind-badge.is-stream {
+  background: var(--info-soft);
+  color: var(--info);
+}
+.log-kind-badge.is-compaction {
+  background: var(--success-soft);
+  color: var(--success);
 }
 /* The client column: the family when the classifier knows it, otherwise the raw
    User-Agent, which is long by nature and truncates instead of stretching the
@@ -9083,23 +9310,11 @@ label.check input[type="checkbox"]:not(.switch) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.log-duration {
-  --duration-color: var(--success);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding-left: 8px;
-  border-left: 4px solid var(--duration-color);
-  border-radius: 2px;
-}
 .log-duration > strong {
   color: var(--duration-color);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-.log-duration.is-warn { --duration-color: var(--warning); }
-.log-duration.is-slow { --duration-color: var(--danger); }
 
 /* Expanded log row: the request chain (client token → ingress → route →
    channel → upstream) sits above the forensics, because "who called and where

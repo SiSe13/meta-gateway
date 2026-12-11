@@ -50,7 +50,7 @@ function renderChrome(updateInfo?: UpdateCheckStatus) {
 describe("console update notice", () => {
   beforeEach(() => {
     localStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "zh-CN");
+    localStorage.setItem("balbo.locale", "zh-CN");
   });
   afterEach(cleanup);
 
@@ -62,7 +62,7 @@ describe("console update notice", () => {
 
   it("shows the available version in the update notice", () => {
     localStorage.setItem(
-      "meta-gateway.topbar-items",
+      "balbo.topbar-items",
       `{"controls":{"update":false,"theme":true,"language":true},"hiddenNav":[]}`,
     );
     renderChrome(update);

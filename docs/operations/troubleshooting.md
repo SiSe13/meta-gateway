@@ -28,7 +28,7 @@ curl -s -H "Authorization: Bearer <session_token>" \
 | `key_fingerprint` | 同一把上游密钥的 sha256 前缀（**密钥本体从不落库**） |
 | `status` / `latency_ms` / `first_byte_ms` / `tps` | 结果与性能 |
 
-> 排查「上游报错」类问题时先看 `upstream_url` 与上游返回的 body。本项目是透明网关，**多数「网关的 bug」其实是上游协议不匹配**（例如某上游的 `/v1/images/edits` 只收 JSON，multipart 直接 415）。
+> 排查「上游报错」类问题时先看 `upstream_url` 与 HTTP 状态。错误正文会透明返回给请求客户端，但不会持久化进网关日志；具体内容可从客户端错误响应或上游控制台确认。**多数「网关的 bug」其实是上游协议不匹配**（例如某上游的 `/v1/images/edits` 只收 JSON，multipart 直接 415）。
 
 ## 按症状排查
 

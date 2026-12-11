@@ -11,8 +11,10 @@
 | `DECISION_SNAPSHOT_RETENTION_DAYS` | 7 | `decision_snapshots` |
 | `MODEL_CHANGE_RETENTION_DAYS` | 90 | `model_changes`（已完成的） |
 | `SITE_PROBE_RETENTION_DAYS` | 7 | `site_probe_runs` + `site_probe_samples` + `site_probe_external_history` |
-| `PROXY_LOG_RETENTION_DAYS` | 30 | `proxy_logs`（渠道/下游 Key 删除后历史日志保留，仅按天数清理） |
+| `PROXY_LOG_RETENTION_DAYS` | 30 | `proxy_logs`（渠道/下游 Key 删除后仍保留窗口内日志）与 `team_requests`（成员请求摘要随请求日志同步清理；设为 0 时两者都不清理） |
 | `USAGE_RETENTION_DAYS` | 365 | `usage_records`（不再随 GC 孤儿清理删除，仅按天数清理） |
+
+`decision_snapshots` 同样只按 `DECISION_SNAPSHOT_RETENTION_DAYS` 清理；删除站点、渠道或路由不会提前删除它们。设为 `0` 时快照不按年龄裁剪。
 
 > [!WARNING]
 > **站点探针的窗口要刻意给值。** 每一轮采集会为「每个被监控模型 × 每个站点」写一行，它是整个库里写入量最高的历史表。只有当真有东西在画这份历史时，才值得把它调大。
@@ -28,7 +30,7 @@ AUDIT_RETENTION_DAYS=90
 AUDIT_RETENTION_ROWS=100000
 ```
 
-任一设为 `0` 只关闭该维度。需要立即执行同一策略时用 `POST /console/audit-events/cleanup`。
+任一设为 `0` 只关闭该维度。需要立即执行同一策略时用 `POST /admin/audit-events/cleanup`。
 
 **没有编辑或删除单条事件的 API** —— 审计是追加型记录。
 

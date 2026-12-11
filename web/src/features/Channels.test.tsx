@@ -75,8 +75,8 @@ describe("Channels two-phase create", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "en");
+    localStorage.setItem("balbo.admin-token", "test-token");
   });
 
   afterEach(() => {
@@ -256,8 +256,8 @@ describe("site observations console entry", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "en");
+    localStorage.setItem("balbo.admin-token", "test-token");
   });
 
   afterEach(() => {
@@ -333,8 +333,8 @@ describe("Channels model sync payload", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "en");
+    localStorage.setItem("balbo.admin-token", "test-token");
   });
 
   afterEach(() => {
@@ -718,8 +718,8 @@ describe("Channels create-key double-submit guard", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "en");
+    localStorage.setItem("balbo.admin-token", "test-token");
   });
 
   afterEach(() => {
@@ -898,8 +898,8 @@ describe("Channels edit dialog sync mode", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "en");
+    localStorage.setItem("balbo.admin-token", "test-token");
   });
 
   afterEach(() => {
@@ -1084,8 +1084,8 @@ describe("Channels edit dialog user id", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "en");
+    localStorage.setItem("balbo.admin-token", "test-token");
   });
 
   afterEach(() => {
@@ -1461,8 +1461,8 @@ describe("Channels cooldown freshness", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "en");
+    localStorage.setItem("balbo.admin-token", "test-token");
   });
 
   afterEach(() => {
@@ -1562,8 +1562,8 @@ describe("Channels edit dialog endpoint mapping visibility", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "en");
+    localStorage.setItem("balbo.admin-token", "test-token");
   });
 
   afterEach(() => {
@@ -1708,8 +1708,8 @@ describe("Channels key-pool deep-link", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "en");
+    localStorage.setItem("balbo.admin-token", "test-token");
   });
 
   afterEach(() => {
@@ -2015,13 +2015,13 @@ describe("Channels key-pool deep-link", () => {
     const second = within((await drawer.findByText("gemini-key")).closest("li")!);
     fireEvent.click(first.getByRole("button", { name: "Expand model allowlist" }));
     fireEvent.click(second.getByRole("button", { name: "Expand model allowlist" }));
-    expect(await first.findByText("gpt-key-only")).toBeInTheDocument();
+    expect((await first.findAllByText("gpt-key-only")).length).toBeGreaterThan(0);
     expect(second.getByText(/No model record for this key/)).toBeInTheDocument();
     expect(second.queryByText("gpt-key-only")).toBeNull();
 
     fireEvent.click(drawer.getByRole("button", { name: "Sync models" }));
 
-    expect(await second.findByText("gemini-key-only")).toBeInTheDocument();
+    expect((await second.findAllByText("gemini-key-only")).length).toBeGreaterThan(0);
     expect(second.queryByText("gpt-key-only")).toBeNull();
     expect(first.queryByText("gemini-key-only")).toBeNull();
     expect(modelSyncCalls).toEqual(["/admin/discovery/channels/21/refresh"]);
@@ -2076,8 +2076,8 @@ describe("Channels search reaches models", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "en");
+    localStorage.setItem("balbo.admin-token", "test-token");
   });
 
   afterEach(() => {

@@ -144,8 +144,8 @@ func TestSavingAHigherLimitReleasesTheParkedChannel(t *testing.T) {
 		t.Fatalf("used cost = %v, want the ledger's 0.02", released.UsageUsedCost)
 	}
 
-	// Lowering it again below the spend parks it on the next save, because the
-	// limit is re-measured against the ledger.
+	// Lowering the limit below existing spend parks the channel immediately;
+	// waiting for another request would let an already-over-budget channel route.
 	released.UsageLimitCost = 0.005
 	if err := db.Channel.Update(released); err != nil {
 		t.Fatal(err)
@@ -154,16 +154,67 @@ func TestSavingAHigherLimitReleasesTheParkedChannel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reloaded.UsageUsedCost != 0.02 {
-		t.Fatalf("used cost after lowering = %v, want the ledger's 0.02", reloaded.UsageUsedCost)
+	if reloaded.UsageUsedCost != 0.02 || reloaded.Status != domain.StatusAutoDisabled || reloaded.UsageLimitHit != "cost" {
+		t.Fatalf("after lowering below spend: status=%q hit=%q used=%v; want auto_disabled/cost/0.02",
+			reloaded.Status, reloaded.UsageLimitHit, reloaded.UsageUsedCost)
 	}
-	// The next request that lands trips it again.
-	spendThrough(t, db, channelID, "trip-again", 0.001, 1)
+	// A manual enable cannot bypass a still-exhausted budget.
+	reloaded.Status = domain.StatusEnabled
+	if err := db.Channel.Update(reloaded); err != nil {
+		t.Fatal(err)
+	}
 	reloaded, err = db.Channel.GetByID(channelID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if reloaded.Status != domain.StatusAutoDisabled || reloaded.UsageLimitHit != "cost" {
-		t.Fatalf("after lowering the limit: %q/%q, want auto_disabled/cost", reloaded.Status, reloaded.UsageLimitHit)
+		t.Fatalf("enabling an over-budget channel: %q/%q, want auto_disabled/cost", reloaded.Status, reloaded.UsageLimitHit)
+	}
+}
+
+func TestChangingBudgetDoesNotReleaseFailureDisabledChannel(t *testing.T) {
+	db := openTestDB(t)
+	channelID, err := db.Channel.Create(&domain.Channel{Name: "failed", Status: domain.StatusAutoDisabled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	channel, err := db.Channel.GetByID(channelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	channel.UsageLimitCost = 10
+	if err := db.Channel.Update(channel); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := db.Channel.GetByID(channelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Status != domain.StatusAutoDisabled {
+		t.Fatalf("status=%q, want failure-disabled channel to remain parked", updated.Status)
+	}
+}
+
+func TestChangingBudgetPreservesExplicitManualDisable(t *testing.T) {
+	db := openTestDB(t)
+	channelID, err := db.Channel.Create(&domain.Channel{Name: "manual", Status: domain.StatusDisabled, UsageLimitCost: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spendThrough(t, db, channelID, "manual-limit", 2, 10)
+	channel, err := db.Channel.GetByID(channelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	channel.UsageLimitCost = 10
+	if err := db.Channel.Update(channel); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := db.Channel.GetByID(channelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Status != domain.StatusDisabled {
+		t.Fatalf("status=%q, want explicit manual disable to remain", updated.Status)
 	}
 }

@@ -708,9 +708,8 @@ type ProxyLog struct {
 	// whether that setting ever rescued a request instead of only costing latency.
 	KeyRetries int    `json:"key_retries,omitempty"`
 	ErrorBrief string `json:"error_brief,omitempty"`
-	// ErrorDetail is a truncated excerpt of what the upstream actually
-	// returned for a failed attempt (error body text, or the transport error
-	// string when no response arrived). Empty on success.
+	// ErrorDetail is a safe HTTP status summary for failed upstream responses.
+	// Raw response bodies and transport errors are never persisted here.
 	ErrorDetail      string `json:"error_detail,omitempty"`
 	DownstreamKeyID  int64  `json:"downstream_key_id,omitempty"`
 	PromptTokens     int    `json:"prompt_tokens,omitempty"`
@@ -746,7 +745,8 @@ type ProxyLog struct {
 	// KeyFingerprint is the sha256 prefix of the upstream API key that served
 	// the attempt (never the plaintext). Empty when no key was used.
 	KeyFingerprint string `json:"key_fingerprint,omitempty"`
-	SessionKey     string `json:"session_key,omitempty"`
+	// SessionKey is hashed before persistence and is never exposed in JSON.
+	SessionKey string `json:"-"`
 	// SessionID 是请求明细使用的短会话编号，由完整会话键派生。
 	SessionID string `json:"session_id,omitempty"`
 	// UpstreamRequestID is the upstream x-request-id header echoed by the
@@ -827,8 +827,8 @@ type ProxyLogAttempt struct {
 	Status        int    `json:"status"`
 	LatencyMs     int    `json:"latency_ms"`
 	ErrorBrief    string `json:"error_brief,omitempty"`
-	// ErrorDetail is the same truncated upstream excerpt the row carries: the
-	// error body text, or the transport error when nothing answered.
+	// ErrorDetail is the safe HTTP status summary stored on the attempt row.
+	// Raw response bodies and transport errors are never persisted here.
 	ErrorDetail string    `json:"error_detail,omitempty"`
 	UpstreamURL string    `json:"upstream_url,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
@@ -845,8 +845,14 @@ type ProxyLogAttempt struct {
 // or its snapshot was unreadable — a reader decodes only the fields it knows
 // instead of being handed a blob to print.
 type BillingExplanation struct {
-	Status   string          `json:"status"`
-	Evidence json.RawMessage `json:"evidence"`
+	Status              string          `json:"status"`
+	Evidence            json.RawMessage `json:"evidence"`
+	Cost                float64         `json:"cost"`
+	PromptTokens        int             `json:"prompt_tokens"`
+	CompletionTokens    int             `json:"completion_tokens"`
+	TotalTokens         int             `json:"total_tokens"`
+	CacheReadTokens     int             `json:"cache_read_tokens"`
+	CacheCreationTokens int             `json:"cache_creation_tokens"`
 }
 
 // UsageRecord is one metered relay completion used for billing summaries.

@@ -13,6 +13,32 @@ func (db *DB) PruneProxyLogs(retentionDays int) (int64, error) {
 	return db.pruneByCreatedAt("proxy_logs", retentionDays)
 }
 
+// PruneTeamRequests removes member request summaries older than the proxy-log
+// window. team_requests has no integer id, so the bounded delete uses rowid.
+func (db *DB) PruneTeamRequests(retentionDays int) (int64, error) {
+	if retentionDays <= 0 {
+		return 0, nil
+	}
+	cutoff := sqliteUTC(time.Now().AddDate(0, 0, -retentionDays))
+	const query = `DELETE FROM team_requests WHERE rowid IN (
+		SELECT rowid FROM team_requests WHERE created_at < ? ORDER BY created_at, rowid LIMIT ?)`
+	var total int64
+	for {
+		result, err := db.Exec(query, cutoff, retentionBatchSize)
+		if err != nil {
+			return total, fmt.Errorf("team_requests prune: %w", err)
+		}
+		count, err := result.RowsAffected()
+		if err != nil {
+			return total, fmt.Errorf("team_requests prune rows: %w", err)
+		}
+		total += count
+		if count < retentionBatchSize {
+			return total, nil
+		}
+	}
+}
+
 // PruneUsageRecords 删除早于保留天数的计费记录，返回删除行数；retentionDays<=0 表示不清理。
 func (db *DB) PruneUsageRecords(retentionDays int) (int64, error) {
 	return db.pruneByCreatedAt("usage_records", retentionDays)

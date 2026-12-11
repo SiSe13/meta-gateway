@@ -6,6 +6,7 @@ export type LogFilters = {
   downstream_key_id?: number;
   model?: string;
   status?: "failed";
+  slow_only?: boolean;
   upstream_request_id?: string;
   q?: string;
   since?: string;

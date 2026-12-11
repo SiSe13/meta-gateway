@@ -14,7 +14,7 @@
 const DB_NAME = "meta-gateway-console";
 const STORE_NAME = "state";
 const DB_VERSION = 1;
-const LOCAL_PREFIX = "meta-gateway.state.";
+const LOCAL_PREFIX = "balbo.state.";
 
 type Record = { key: string; value: unknown };
 

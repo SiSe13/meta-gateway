@@ -2,7 +2,7 @@
 
 配置 WebDAV 地址和凭据，为当前网关保存一份云端备份。定时任务只会导出并上传；恢复时由管理员手动点击“导入云端备份”，从同一个文件增量合并或全量覆盖。
 
-All API Hub（AAH）等其他平台的备份属于数据迁移，与 Meta Gateway 云备份恢复是不同功能。AAH 网盘地址、账号和密码在独立的“从 AAH 网盘导入”区域配置；手动导入时按 AAH 默认路径读取。两项功能使用各自的 WebDAV 连接，本地 JSON 文件仍可从“从文件导入”区域导入。
+All API Hub（AAH）等其他平台的备份属于数据迁移，与 Balbo 云备份恢复是不同功能。AAH 网盘地址、账号和密码在独立的“从 AAH 网盘导入”区域配置；手动导入时按 AAH 默认路径读取。两项功能使用各自的 WebDAV 连接，本地 JSON 文件仍可从“从文件导入”区域导入。
 
 ## 环境变量
 
@@ -26,9 +26,9 @@ All API Hub（AAH）等其他平台的备份属于数据迁移，与 Meta Gatewa
 | `GET` / `PUT /admin/webdav/settings` | 读写 WebDAV 连接和定时导出计划 |
 | `GET /admin/webdav/status` | 最近一次备份或手动恢复结果 |
 | `POST /admin/webdav/test` | 测试网盘连接（不导入、不上传） |
-| `POST /admin/webdav/sync` | `upload` 立即备份；`backup_import` 手动恢复 Meta Gateway 云备份；`download` 手动导入 AAH 备份 |
+| `POST /admin/webdav/sync` | `upload` 立即备份；`backup_import` 手动恢复 Balbo 云备份；`download` 手动导入 AAH 备份 |
 
-Meta Gateway 云备份目录默认使用 `meta-gateway-backup/meta-gateway-1-0.json`，首次备份会自动创建缺失目录和文件；手动云端恢复读取同一文件。AAH 网盘导入按 `all-api-hub-backup/all-api-hub-1-0.json` 查找自动备份。若 WebDAV 地址填写为具体 `.json` 文件，则按该地址读取。
+Balbo 云备份目录默认使用 `meta-gateway-backup/meta-gateway-1-0.json`，首次备份会自动创建缺失目录和文件；手动云端恢复读取同一文件。AAH 网盘导入按 `all-api-hub-backup/all-api-hub-1-0.json` 查找自动备份。若 WebDAV 地址填写为具体 `.json` 文件，则按该地址读取。
 
 结果状态有三种：`success`、`failed`、`skipped`。`skipped` 是「这一轮没有可同步的东西」，不是失败。
 
@@ -43,7 +43,7 @@ Meta Gateway 云备份目录默认使用 `meta-gateway-backup/meta-gateway-1-0.j
 | 编码 | base64 的 salt / iv / ct |
 | type | `all-api-hub-webdav-backup-encrypted` |
 
-这只说明加密封套兼容。定时任务仍只负责上传 Meta Gateway 云备份，不会自动导入；AAH 网盘导入需要在“导入其他平台数据”中手动点击。
+这只说明加密封套兼容。定时任务仍只负责上传 Balbo 云备份，不会自动导入；AAH 网盘导入需要在“导入其他平台数据”中手动点击。
 
 ## 相关
 

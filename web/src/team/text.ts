@@ -340,8 +340,9 @@ const zh = {
   import: "导入",
   importList: "成员列表",
   importPlaceholder:
-    "alice,小爱,password-123\nalice,小爱,password-123,500000\n# 注释行和空行会被忽略",
-  importHint: "每行一个成员：用户名, 名字, 密码（可省略）, 额度（可省略，支持 500k）",
+    "alice,小爱,password-123\nalice,小爱,password-123,500k,25\n# 注释行和空行会被忽略",
+  importHint:
+    "每行一个成员：用户名, 名字, 密码（可省略）, Token 额度（可省略，支持 500k）, 金额额度（可省略）",
   importSummary: "成功创建 {n} 个账户，密码仅显示这一次：",
   importFailures: "{n} 行未能导入：",
   copyCredentials: "复制账号与密码",
@@ -878,9 +879,9 @@ const en: Record<keyof typeof zh, string> = {
   import: "Import",
   importList: "Member list",
   importPlaceholder:
-    "alice,Alice,password-123\nalice,Alice,password-123,500000\n# Comments and blank lines are ignored",
+    "alice,Alice,password-123\nalice,Alice,password-123,500k,25\n# Comments and blank lines are ignored",
   importHint:
-    "One member per line: username, name, password (optional), quota (optional, 500k accepted)",
+    "One member per line: username, name, password (optional), token quota (optional, 500k accepted), spend quota (optional)",
   importSummary: "{n} accounts created. Passwords are shown once:",
   importFailures: "{n} lines could not be imported:",
   copyCredentials: "Copy credentials",
@@ -1149,6 +1150,10 @@ export const teamError = (error: unknown, locale: string) => {
     invalid_policy: [
       "请检查授权分组，并确保成员至少关联一个有效分组",
       "Check the authorization groups and assign at least one valid group",
+    ],
+    import_too_many_lines: [
+      "一次最多导入 500 条成员记录，请拆分后重试",
+      "Import up to 500 member rows at a time. Split the list and retry.",
     ],
     invalid_key: ["请检查 Key 名称、过期时间和 IP 配置", "Check key name, expiry and IP rules"],
     account_login_required: ["登录已失效，请重新登录", "Please sign in again"],

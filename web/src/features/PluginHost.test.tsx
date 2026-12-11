@@ -21,7 +21,7 @@ vi.mock("../lib/pluginNav", () => ({
 }));
 
 beforeEach(() => {
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
   session.client.getToken = () => "";
   session.client.request.mockReset();
 });

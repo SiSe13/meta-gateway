@@ -11,7 +11,7 @@ import { ApiClient } from "./api/client";
 import { accountRequest, COOKIE_SESSION, setTeamCSRF } from "./team/transport";
 import type { Account } from "./team/types";
 
-const ACCOUNT_CHANGE_KEY = "meta-gateway.account-change";
+const ACCOUNT_CHANGE_KEY = "balbo.account-change";
 function notifyAccountChange() {
   try {
     localStorage.setItem(ACCOUNT_CHANGE_KEY, crypto.randomUUID());
@@ -20,7 +20,7 @@ function notifyAccountChange() {
   }
 }
 
-const SESSION_KEY = "meta-gateway.admin-token";
+const SESSION_KEY = "balbo.admin-token";
 
 /**
  * Who is signed in, as far as the console's UI is concerned.
@@ -72,8 +72,8 @@ function initialToken() {
 function hasTeamConsoleHint() {
   try {
     return (
-      sessionStorage.getItem("meta-gateway.team-console") === "1" ||
-      localStorage.getItem("meta-gateway.team-console") === "1"
+      sessionStorage.getItem("balbo.team-console") === "1" ||
+      localStorage.getItem("balbo.team-console") === "1"
     );
   } catch {
     return false;
@@ -107,9 +107,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     notifyAccountChange();
     setRequiresLogin(false);
     try {
-      localStorage.removeItem("meta-gateway.team-console");
-      sessionStorage.removeItem("meta-gateway.team-console");
-      (account?.remember ? localStorage : sessionStorage).setItem("meta-gateway.team-console", "1");
+      localStorage.removeItem("balbo.team-console");
+      sessionStorage.removeItem("balbo.team-console");
+      (account?.remember ? localStorage : sessionStorage).setItem("balbo.team-console", "1");
     } catch {
       /* a navigation hint, not a credential */
     }
@@ -138,8 +138,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         // console: the same pages, scoped by role, instead of a second app.
         const role = a.user.role;
         if (role !== "owner" && role !== "admin" && role !== "member") {
-          localStorage.removeItem("meta-gateway.team-console");
-          sessionStorage.removeItem("meta-gateway.team-console");
+          localStorage.removeItem("balbo.team-console");
+          sessionStorage.removeItem("balbo.team-console");
           setSessionReady(true);
           return;
         }
@@ -155,8 +155,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         // the operator back to the sign-in page or drop the navigation hint.
         if (error instanceof DOMException && error.name === "AbortError") return;
         try {
-          localStorage.removeItem("meta-gateway.team-console");
-          sessionStorage.removeItem("meta-gateway.team-console");
+          localStorage.removeItem("balbo.team-console");
+          sessionStorage.removeItem("balbo.team-console");
         } catch {
           /* optional metadata */
         }
@@ -186,8 +186,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (role) notifyAccountChange();
     if (role) void accountRequest("/me/logout", { method: "POST", body: "{}" }).catch(() => {});
     try {
-      sessionStorage.removeItem("meta-gateway.team-console");
-      localStorage.removeItem("meta-gateway.team-console");
+      sessionStorage.removeItem("balbo.team-console");
+      localStorage.removeItem("balbo.team-console");
     } catch {
       /* optional metadata */
     }
@@ -203,8 +203,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (!role) return;
     const expire = () => {
       try {
-        localStorage.removeItem("meta-gateway.team-console");
-        sessionStorage.removeItem("meta-gateway.team-console");
+        localStorage.removeItem("balbo.team-console");
+        sessionStorage.removeItem("balbo.team-console");
       } catch {
         /* optional navigation hints */
       }
@@ -230,7 +230,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setRole(null);
       setToken(null);
       try {
-        sessionStorage.removeItem("meta-gateway.team-console");
+        sessionStorage.removeItem("balbo.team-console");
       } catch {
         /* optional */
       }

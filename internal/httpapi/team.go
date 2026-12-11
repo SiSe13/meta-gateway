@@ -110,6 +110,7 @@ func chiParam(r *http.Request, name string) string {
 type TeamHandler struct {
 	db                 *store.DB
 	enc                *crypto.Encrypter
+	trustedProxy       *clientIPResolver
 	mu                 sync.Mutex
 	loginLimiter       *ratelimit.Limiter
 	globalLoginLimiter *ratelimit.Limiter
@@ -139,7 +140,7 @@ func NewTeamHandler(db *store.DB, enc *crypto.Encrypter) *TeamHandler {
 	return &TeamHandler{db: db, enc: enc, loginLimiter: ratelimit.New(15, 5), globalLoginLimiter: ratelimit.New(loginGlobalRatePerMinute, loginGlobalBurst), userLimiter: newGroupRateLimiter()}
 }
 func (h *TeamHandler) settings() (TeamSettings, error) {
-	s := TeamSettings{Branding: TeamBranding{Name: "Meta Gateway", Accent: "#275b85", ShowUsage: true, ShowRouting: true}}
+	s := TeamSettings{Branding: TeamBranding{Name: "Balbo", Accent: "#275b85", ShowUsage: true, ShowRouting: true}}
 	var raw string
 	if err := h.db.QueryRow(`SELECT mode,branding_json FROM team_settings WHERE id=1`).Scan(&s.Mode, &raw); err != nil {
 		return s, err
@@ -149,6 +150,16 @@ func (h *TeamHandler) settings() (TeamSettings, error) {
 	}
 	return s, nil
 }
+
+func (h *TeamHandler) settingsForRequest(w http.ResponseWriter) (TeamSettings, bool) {
+	settings, err := h.settings()
+	if err != nil {
+		teamFail(w, http.StatusInternalServerError, "settings_unavailable")
+		return settings, false
+	}
+	return settings, true
+}
+
 func (h *TeamHandler) enabled() bool { s, err := h.settings(); return err == nil && s.Mode == "team" }
 func (h *TeamHandler) ModeGate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -180,8 +191,10 @@ func (h *TeamHandler) secureCookie(r *http.Request) bool {
 	s, _ := h.settings()
 	origin, _ := url.Parse(r.Header.Get("Origin"))
 	// Browsers send Origin on login/write requests even behind TLS termination.
-	// Only the same host can strengthen (never weaken) the Secure requirement.
+	// Only a configured base URL, the connection, a same-host HTTPS Origin, or
+	// an HTTPS signal from a trusted proxy can strengthen the Secure requirement.
 	return r.TLS != nil || strings.HasPrefix(s.Branding.APIBaseURL, "https://") ||
+		h.trustedProxy.isForwardedHTTPS(r) ||
 		(origin != nil && origin.Scheme == "https" && strings.EqualFold(origin.Host, r.Host))
 }
 func (h *TeamHandler) cookie(w http.ResponseWriter, r *http.Request, name, value string, age int) {
@@ -359,7 +372,9 @@ func (h *TeamHandler) audit(r *http.Request, action string, id int64) {
 		event.ActorKind = "user"
 		event.ActorID = &p.User.ID
 	}
-	_ = h.db.AuditEvent.Insert(event)
+	if err := h.db.AuditEvent.Insert(event); err == nil {
+		markAuditRecorded(r)
+	}
 }
 
 // auditEach 为批量操作中每个实际受影响的成员各写一条审计，保证成员事件列表可追溯。

@@ -96,6 +96,14 @@ func (c *clientIPResolver) contains(addr netip.Addr) bool {
 	return false
 }
 
+func (c *clientIPResolver) isForwardedHTTPS(r *http.Request) bool {
+	if c == nil || !c.contains(remoteIP(r.RemoteAddr)) {
+		return false
+	}
+	values := r.Header.Values("X-Forwarded-Proto")
+	return len(values) == 1 && strings.EqualFold(strings.TrimSpace(values[0]), "https")
+}
+
 func remoteIP(value string) netip.Addr {
 	host, _, err := net.SplitHostPort(strings.TrimSpace(value))
 	if err != nil {

@@ -98,7 +98,7 @@ func TestRoundSurvivesAStallingDirectory(t *testing.T) {
 }
 
 func TestSchedulerCadenceIsHotReloadable(t *testing.T) {
-	scheduler := NewScheduler(NewService(nil, nil, nil), 15*time.Minute, 2*time.Minute, "", nil)
+	scheduler := NewScheduler(NewService(nil, nil, siteProbeTestClient(t)), 15*time.Minute, 2*time.Minute, "", nil)
 
 	interval, jitter := scheduler.Cadence()
 	if interval != 15*time.Minute || jitter != 2*time.Minute {

@@ -22,7 +22,7 @@ describe("pluginNav", () => {
     // The value lives in localStorage, so it is one devtools edit away from
     // being something else entirely — and it is read during render.
     for (const raw of ["{not json", `{"a":1}`, "42", `[1,2]`, `["ok",null]`]) {
-      localStorage.setItem("meta-gateway.plugin-nav-hidden", raw);
+      localStorage.setItem("balbo.plugin-nav-hidden", raw);
       expect([...readHiddenPlugins()]).toEqual(raw === `["ok",null]` ? ["ok"] : []);
     }
   });

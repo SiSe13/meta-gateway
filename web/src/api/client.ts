@@ -37,7 +37,6 @@ import type {
   FinanceItem,
   SiteProbeAction,
   SiteProbeAdoptResult,
-  SiteProbeCatalogEntry,
   SiteProbeDetection,
   SiteProbePolicy,
   SiteProbeReport,
@@ -642,6 +641,7 @@ export const api = (client: ApiClient) => ({
       downstream_key_id?: number;
       model?: string;
       status?: number | "failed";
+      slow_only?: boolean;
       upstream_request_id?: string;
       before_id?: number;
       limit?: number;
@@ -660,6 +660,7 @@ export const api = (client: ApiClient) => ({
       query.set("downstream_key_id", String(filters.downstream_key_id));
     if (filters?.model) query.set("model", filters.model);
     if (filters?.status != null) query.set("status", String(filters.status));
+    if (filters?.slow_only) query.set("slow_only", "true");
     if (filters?.upstream_request_id) query.set("upstream_request_id", filters.upstream_request_id);
     if (filters?.before_id != null) query.set("before_id", String(filters.before_id));
     if (filters?.since) query.set("since", filters.since);
@@ -812,17 +813,6 @@ export const api = (client: ApiClient) => ({
     }),
   siteProbeDetect: (url: string) =>
     client.post<SiteProbeDetection>("/admin/site-probe/detect", { url }),
-  /**
-   * Read a public monitoring directory and match every entry against our
-   * sites. Preview only — nothing is written until catalogImport.
-   */
-  siteProbeCatalogPreview: (catalogUrl?: string) => {
-    const query = catalogUrl ? `?url=${encodeURIComponent(catalogUrl)}` : "";
-    return client.get<{
-      entries: SiteProbeCatalogEntry[];
-      catalog_url: string;
-    }>(`/admin/site-probe/catalog/preview${query}`);
-  },
   /**
    * Apply the previewed plan. The catalog url is required on POST: an import
    * must never silently fall back to the real directory the preview did not
@@ -1168,7 +1158,6 @@ export const api = (client: ApiClient) => ({
         route_id?: number;
         routing_mode?: string;
         selected_priority?: number | null;
-        session_key?: string;
         sticky_channel_id?: number | null;
         sticky_hit?: boolean;
         sticky_reason?: string;
@@ -1216,6 +1205,10 @@ export const api = (client: ApiClient) => ({
     client.get<{ groups: string[] }>(`/admin/channels/${id}/account/token-groups`, signal),
   refreshChannel: (id: number) =>
     client.post<RefreshResult>(`/admin/discovery/channels/${id}/refresh`),
+  refreshChannelCredential: (channelId: number, credentialId: number) =>
+    client.post<RefreshResult>(
+      `/admin/discovery/channels/${channelId}/keys/${credentialId}/refresh`,
+    ),
   /**
    * 测活: ask the upstream for its model list once per key — read-only, no
    * tokens, nothing stored. Names no ids to test the channel's whole pool.
@@ -1229,12 +1222,22 @@ export const api = (client: ApiClient) => ({
   checkinLogs: (query: string, signal?: AbortSignal) =>
     client.getList<CheckinLog>(`/admin/checkin/logs${query}`, signal),
   runAllCheckins: () => client.post<RunSummary>("/admin/checkin/run"),
-  auditEvents: (beforeId?: number, signal?: AbortSignal) =>
-    client.getList<AuditEvent>(
-      `/admin/audit-events?limit=100${beforeId ? `&before_id=${beforeId}` : ""}`,
-      signal,
+  auditEvents: (
+    beforeId?: number,
+    filter?: { action?: string; outcome?: string; resource_kind?: string },
+    signal?: AbortSignal,
+  ) => {
+    const params = new URLSearchParams({ limit: "101" });
+    if (beforeId) params.set("before_id", String(beforeId));
+    if (filter?.action) params.set("action", filter.action);
+    if (filter?.outcome) params.set("outcome", filter.outcome);
+    if (filter?.resource_kind) params.set("resource_kind", filter.resource_kind);
+    return client.getList<AuditEvent>(`/admin/audit-events?${params.toString()}`, signal);
+  },
+  cleanupAudit: () =>
+    client.post<{ removed: number; retention_days: number; retention_rows: number }>(
+      "/admin/audit-events/cleanup",
     ),
-  cleanupAudit: () => client.post<{ removed: number }>("/admin/audit-events/cleanup"),
   backups: (signal?: AbortSignal) => client.getList<BackupRecord>("/admin/backups", signal),
   createBackup: () => client.post<BackupRecord>("/admin/backups"),
   downloadBackup: (name: string) =>

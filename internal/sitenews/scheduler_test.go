@@ -54,7 +54,7 @@ func TestSchedulerZeroIntervalStopsRounds(t *testing.T) {
 	server := countingBoardServer(t, &hits)
 	newAPISite(t, db, "x666", server.URL, "new-api")
 
-	service := sitenews.NewService(db, nil, nil)
+	service := sitenews.NewService(db, nil, siteNewsTestClient(t))
 	scheduler := sitenews.NewScheduler(service, 20*time.Millisecond, 0, nil)
 	scheduler.Start()
 	defer scheduler.Stop()
@@ -91,7 +91,7 @@ func TestSchedulerZeroIntervalStopsRounds(t *testing.T) {
 // interval it decorates.
 func TestSchedulerCadenceClampsToOffNotDefault(t *testing.T) {
 	db := openNewsDB(t)
-	service := sitenews.NewService(db, nil, nil)
+	service := sitenews.NewService(db, nil, siteNewsTestClient(t))
 
 	scheduler := sitenews.NewScheduler(service, -5*time.Second, 3*time.Second, nil)
 	if interval, jitter := scheduler.Cadence(); interval != 0 || jitter != 0 {

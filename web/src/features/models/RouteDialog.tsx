@@ -66,7 +66,6 @@ export function RouteDialog({
     queryKey: ["model-channels", pattern, matchMode],
     queryFn: ({ signal }) => service.modelChannels(pattern, matchMode, signal),
     enabled: isCreate && autoMatch && pattern.length > 0,
-    placeholderData: (previous) => previous,
   });
   const matchItems = matches.data?.items ?? [];
   // Per-channel pick: which of the matched channels to attach. The selection
@@ -92,6 +91,15 @@ export function RouteDialog({
   const allPinned =
     members.length > 0 && members.every((candidate) => candidate.member.manual_override);
   const [pinPriority, setPinPriority] = useState(allPinned);
+  const matchPending =
+    isCreate && autoMatch && pattern.length > 0 && (matches.isFetching || matches.isError);
+  const noChannelsSelected =
+    isCreate &&
+    autoMatch &&
+    matches.isSuccess &&
+    !matches.isFetching &&
+    matchItems.length > 0 &&
+    selectedMatches.size === 0;
   return (
     <Dialog
       title={value.id ? t("routing.editRoute") : t("routing.addRoute")}
@@ -104,10 +112,11 @@ export function RouteDialog({
           </Button>
           <Button
             loading={pending}
-            disabled={pending || !form.model_pattern}
+            disabled={pending || !pattern || matchPending || noChannelsSelected}
             onClick={() =>
               onSave({
                 ...form,
+                model_pattern: pattern,
                 pin_priority: pinPriority,
                 auto_match_channel_ids: isCreate && autoMatch ? [...selectedMatches] : undefined,
                 auto_match_mode: isCreate && autoMatch ? matchMode : undefined,
@@ -194,6 +203,11 @@ export function RouteDialog({
                     </label>
                   ))}
                 </div>
+                {selectedMatches.size === 0 ? (
+                  <p className="ops-panel-context" role="status">
+                    {t("routing.autoMatchSelectAtLeastOne")}
+                  </p>
+                ) : null}
               </div>
             ) : (
               <p className="ops-panel-context" role="status">

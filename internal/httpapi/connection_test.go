@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
@@ -151,6 +152,38 @@ func TestConnectionCreateValidation(t *testing.T) {
 		if status, _ := postConnection(t, base, "admin-secret", body); status != http.StatusBadRequest {
 			t.Fatalf("case %d: status = %d, want 400", i, status)
 		}
+	}
+}
+
+func TestChannelUpdateRejectsInvalidBaseURLWithoutSaving(t *testing.T) {
+	base, _, db := setupServer(t, "http://127.0.0.1:1")
+	status, connection := postConnection(t, base, "admin-secret", map[string]any{
+		"name": "channel-base-validation", "base_url": "https://api.example.com", "secret": "sk-live",
+	})
+	if status != http.StatusCreated {
+		t.Fatalf("create connection: status=%d", status)
+	}
+
+	channelID := connection.Channel.ID
+	for _, raw := range []string{
+		"ftp://api.example.com",
+		"https://operator:secret@api.example.com",
+		"://broken",
+		"https://api.example.com/v1#fragment",
+	} {
+		status, body := adminJSONBody(t, base, "admin-secret", http.MethodPut,
+			"/admin/channels/"+strconv.FormatInt(channelID, 10), map[string]any{"base_url": raw})
+		if status != http.StatusBadRequest {
+			t.Fatalf("update base_url %q: status=%d body=%s, want 400", raw, status, body)
+		}
+	}
+
+	var stored string
+	if err := db.QueryRow(`SELECT base_url FROM channels WHERE id=?`, channelID).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored != connection.Channel.BaseURL {
+		t.Fatalf("invalid updates changed channel base_url: stored=%q initial=%q", stored, connection.Channel.BaseURL)
 	}
 }
 

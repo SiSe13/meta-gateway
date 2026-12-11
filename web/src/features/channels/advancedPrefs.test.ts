@@ -18,7 +18,7 @@ describe("advanced-section preference", () => {
   });
 
   it("ignores anything else in the slot", () => {
-    window.localStorage.setItem("meta-gateway.channel-advanced-open", "yes");
+    window.localStorage.setItem("balbo.channel-advanced-open", "yes");
     expect(readAdvancedOpen()).toBeNull();
   });
 

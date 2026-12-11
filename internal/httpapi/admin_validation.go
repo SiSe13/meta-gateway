@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -12,6 +13,16 @@ import (
 	"github.com/lan/balbo/internal/domain"
 	"github.com/lan/balbo/internal/proxy"
 )
+
+func validHTTPBaseURL(raw string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	return err == nil &&
+		parsed.IsAbs() &&
+		(parsed.Scheme == "http" || parsed.Scheme == "https") &&
+		parsed.Host != "" &&
+		parsed.User == nil &&
+		parsed.Fragment == ""
+}
 
 // pathID parses a positive integer path parameter (e.g. /channels/{id}) and
 // writes a 400 for unparsable or non-positive values, so no handler funnels

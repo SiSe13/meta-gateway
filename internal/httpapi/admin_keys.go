@@ -301,6 +301,7 @@ func (h *AdminHandler) createDownstreamKey(w http.ResponseWriter, r *http.Reques
 		writeStoreError(w, err)
 		return
 	}
+	markAuditResource(r, "downstream_key", id)
 
 	createdAt := ""
 	if created, err := h.db.DownstreamKey.GetByID(id); err == nil && created != nil {
@@ -359,6 +360,7 @@ func (h *AdminHandler) updateDownstreamKey(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
+	fields := make(map[string]bool)
 	if req.Name != nil {
 		name := strings.TrimSpace(*req.Name)
 		if name == "" {
@@ -366,9 +368,11 @@ func (h *AdminHandler) updateDownstreamKey(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		existing.Name = name
+		fields["name"] = true
 	}
 	if req.Enabled != nil {
 		existing.Enabled = *req.Enabled
+		fields["enabled"] = true
 	}
 	if req.Scopes != nil {
 		normalizedScopes, scopeErr := auth.NormalizeScopes(*req.Scopes)
@@ -377,6 +381,7 @@ func (h *AdminHandler) updateDownstreamKey(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		existing.Scopes = auth.FormatScopes(normalizedScopes)
+		fields["scopes"] = true
 	}
 	if req.QuotaTotalTokens != nil {
 		if *req.QuotaTotalTokens < 0 {
@@ -384,6 +389,7 @@ func (h *AdminHandler) updateDownstreamKey(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		existing.QuotaTotalTokens = *req.QuotaTotalTokens
+		fields["quota_total_tokens"] = true
 	}
 	if req.QuotaTotalCost != nil {
 		if *req.QuotaTotalCost < 0 {
@@ -391,12 +397,15 @@ func (h *AdminHandler) updateDownstreamKey(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		existing.QuotaTotalCost = *req.QuotaTotalCost
+		fields["quota_total_cost"] = true
 	}
 	if req.ModelAllowlist != nil {
 		existing.ModelAllowlist = strings.TrimSpace(*req.ModelAllowlist)
+		fields["model_allowlist"] = true
 	}
 	if req.ModelDenylist != nil {
 		existing.ModelDenylist = strings.TrimSpace(*req.ModelDenylist)
+		fields["model_denylist"] = true
 	}
 	if req.ExpiresAt != nil {
 		if err := auth.ValidateKeyExpiry(*req.ExpiresAt); err != nil {
@@ -404,6 +413,7 @@ func (h *AdminHandler) updateDownstreamKey(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		existing.ExpiresAt = strings.TrimSpace(*req.ExpiresAt)
+		fields["expires_at"] = true
 	}
 	if req.AllowedIPs != nil {
 		if err := auth.ValidateKeyAllowedIPs(*req.AllowedIPs); err != nil {
@@ -411,44 +421,46 @@ func (h *AdminHandler) updateDownstreamKey(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		existing.AllowedIPs = strings.TrimSpace(*req.AllowedIPs)
+		fields["allowed_ips"] = true
 	}
 	if req.GroupName != nil {
 		existing.GroupName = strings.TrimSpace(*req.GroupName)
+		fields["group_name"] = true
 	}
 	if req.RouteGroupName != nil {
 		existing.RouteGroupName = strings.TrimSpace(*req.RouteGroupName)
+		fields["route_group_name"] = true
 	}
-	// Reset the usage counter before persisting field changes: a reset failure
-	// then leaves the row untouched (retry is idempotent), instead of applying
-	// the field update but failing half the request.
-	if req.ResetUsed {
-		if err := h.db.DownstreamKey.ResetUsage(id); err != nil {
-			writeStoreError(w, err)
-			return
-		}
-		existing.QuotaUsedTokens = 0
-		existing.QuotaUsedCost = 0
-	}
-	if err := h.db.DownstreamKey.Update(existing); err != nil {
+	// 显式字段更新避免旧快照覆盖并发修改；重置用量与配置在同一事务提交。
+	if err := h.db.DownstreamKey.UpdateFields(existing, fields, req.ResetUsed); err != nil {
 		writeStoreError(w, err)
 		return
 	}
+	updated, err := h.db.DownstreamKey.GetByID(id)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	if updated == nil {
+		writeError(w, http.StatusNotFound, "key not found")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"id":                 existing.ID,
-		"name":               existing.Name,
-		"enabled":            existing.Enabled,
-		"scopes":             existing.Scopes,
-		"quota_total_tokens": existing.QuotaTotalTokens,
-		"quota_used_tokens":  existing.QuotaUsedTokens,
-		"quota_total_cost":   existing.QuotaTotalCost,
-		"quota_used_cost":    existing.QuotaUsedCost,
-		"model_allowlist":    existing.ModelAllowlist,
-		"model_denylist":     existing.ModelDenylist,
-		"expires_at":         existing.ExpiresAt,
-		"allowed_ips":        existing.AllowedIPs,
-		"route_group_name":   existing.RouteGroupName,
-		"group_name":         existing.GroupName,
-		"created_at":         existing.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
+		"id":                 updated.ID,
+		"name":               updated.Name,
+		"enabled":            updated.Enabled,
+		"scopes":             updated.Scopes,
+		"quota_total_tokens": updated.QuotaTotalTokens,
+		"quota_used_tokens":  updated.QuotaUsedTokens,
+		"quota_total_cost":   updated.QuotaTotalCost,
+		"quota_used_cost":    updated.QuotaUsedCost,
+		"model_allowlist":    updated.ModelAllowlist,
+		"model_denylist":     updated.ModelDenylist,
+		"expires_at":         updated.ExpiresAt,
+		"allowed_ips":        updated.AllowedIPs,
+		"route_group_name":   updated.RouteGroupName,
+		"group_name":         updated.GroupName,
+		"created_at":         updated.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
 	})
 }
 

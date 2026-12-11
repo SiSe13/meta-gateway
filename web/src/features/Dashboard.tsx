@@ -30,7 +30,7 @@ import { SetupGuide } from "./SetupGuide";
 import { TelemetrySecondary, TelemetryStrip } from "../components/TelemetryStrip";
 import { TimeRangePicker, describeRange, useUrlTimeRange } from "../components/TimeRangePicker";
 import { HourlyTrafficChart } from "../components/charts";
-import { Page, Panel } from "../components/ui";
+import { ErrorState, Loading, Page, Panel } from "../components/ui";
 import {
   formatCost,
   formatLatency,
@@ -242,11 +242,15 @@ export function Dashboard() {
         })
       : undefined
     : undefined;
+  if (member && account.isPending) return <Loading />;
+  if (member && account.isError)
+    return <ErrorState error={account.error} retry={() => void account.refetch()} />;
   return (
     <DashboardView
       source={source}
       caps={member ? MEMBER_DASHBOARD_CAPS : ADMIN_DASHBOARD_CAPS}
       title={memberTitle}
+      usageVisible={!member || account.data?.branding?.show_usage !== false}
     />
   );
 }
@@ -259,11 +263,13 @@ export function DashboardView({
   source,
   caps,
   title,
+  usageVisible = true,
 }: {
   source: DashboardSource;
   caps: DashboardCapabilities;
   /** A host that knows who is reading may replace the page's own heading. */
   title?: string;
+  usageVisible?: boolean;
 }) {
   const { t } = useI18n();
   const [params, setParams] = useSearchParams();
@@ -275,19 +281,21 @@ export function DashboardView({
   const allTime = useQuery({
     queryKey: ["usage-summary", "all"],
     queryFn: ({ signal }) => source.summary({}, signal),
+    enabled: usageVisible,
     refetchInterval: 30_000,
   });
   // Everything else is windowed: the cards, the matrix, the chart, the ranking.
   const rangeSummary = useQuery({
     queryKey: ["usage-summary", "range", { since: range.since, until: range.until }],
     queryFn: ({ signal }) => source.summary({ since: range.since, until: range.until }, signal),
+    enabled: usageVisible,
     placeholderData: keepPreviousData,
     refetchInterval: 30_000,
   });
   // The equal-length window immediately before, for an honest trend badge.
   const previous = useQuery({
     queryKey: ["usage-summary", "previous", { since: range.since, until: range.until }],
-    enabled: Boolean(range.since && range.until),
+    enabled: usageVisible && Boolean(range.since && range.until),
     queryFn: ({ signal }) => {
       const from = new Date(range.since!).getTime();
       const span = new Date(range.until!).getTime() - from;
@@ -301,7 +309,7 @@ export function DashboardView({
   });
   const zoomSummary = useQuery({
     queryKey: ["usage-summary", "range", { since: zoom?.since, until: zoom?.until }],
-    enabled: zoom != null,
+    enabled: usageVisible && zoom != null,
     queryFn: ({ signal }) => source.summary({ since: zoom!.since, until: zoom!.until }, signal),
   });
   const series = useQuery({
@@ -315,6 +323,7 @@ export function DashboardView({
       zoom
         ? source.series({ since: zoom.since, until: zoom.until, buckets: 12 }, signal)
         : source.series({ since: range.since, until: range.until, buckets: 48 }, signal),
+    enabled: usageVisible,
     placeholderData: keepPreviousData,
     refetchInterval: zoom ? false : 30_000,
   });
@@ -322,6 +331,7 @@ export function DashboardView({
     queryKey: ["usage-top-models", { since: range.since, until: range.until }],
     queryFn: ({ signal }) =>
       source.topModels({ since: range.since, until: range.until, limit: 6 }, signal),
+    enabled: usageVisible,
     placeholderData: keepPreviousData,
     refetchInterval: 30_000,
   });
@@ -337,6 +347,7 @@ export function DashboardView({
     queryKey: ["proxy-logs", { limit: 8, since: range.since, until: range.until }],
     queryFn: ({ signal }) =>
       source.recent({ limit: 8, since: range.since, until: range.until }, signal),
+    enabled: usageVisible,
     placeholderData: keepPreviousData,
     refetchInterval: 15_000,
   });
@@ -418,335 +429,348 @@ export function DashboardView({
       // promise it: the panel is not its to show (see DashboardCapabilities).
       description={caps.channels ? t("dashboard.description") : t("dashboard.descriptionMember")}
     >
-      <div className="cockpit-stack">
-        {/* 初始化向导和网关端点只对管理端显示，成员直接查看自己的用量。 */}
-        {caps.setup ? <SetupGuide /> : null}
+      {!usageVisible ? (
+        <p className="panel-hint">{t("dashboard.usageDisabled")}</p>
+      ) : (
+        <div className="cockpit-stack">
+          {/* 初始化向导和网关端点只对管理端显示，成员直接查看自己的用量。 */}
+          {caps.setup ? <SetupGuide /> : null}
 
-        {/* 2. 一体化遥测读数条 (Instrument Telemetry Band) */}
-        <div className="telemetry-stack">
-          {/* 四张卡回答的是个人运维真正在看的四件事：用了多少次、花了多少钱、
+          {/* 2. 一体化遥测读数条 (Instrument Telemetry Band) */}
+          <div className="telemetry-stack">
+            {/* 四张卡回答的是个人运维真正在看的四件事：用了多少次、花了多少钱、
               烧了多少 token、失败没有。累计请求与健康渠道属于网关自身的指标，
               它们在同页的流量图与渠道健康面板里都有，不占这四个格子。 */}
-          <TelemetryStrip
-            items={[
-              {
-                label: t("dashboard.recentRequests"),
-                value: rangeSummary.isPending ? "—" : windowRequests,
-                hint: t("dashboard.recentRequestsHint"),
-                icon: <ScrollText size={13} />,
-                tone: "primary",
-                trend: requestTrend,
-              },
-              {
-                label: t("dashboard.rangeCost"),
-                value: rangeSummary.isPending ? "—" : formatCost(summary?.cost ?? 0),
-                hint: t("dashboard.rangeCostHint"),
-                icon: <Wallet size={13} />,
-                tone: "success",
-              },
-              {
-                label: t("dashboard.rangeTokensLabel"),
-                value: rangeSummary.isPending ? "—" : formatTokens(summary?.total_tokens ?? 0),
-                hint: t("dashboard.rangeTokensHint"),
-                icon: <Coins size={13} />,
-                tone: "primary",
-              },
-              {
-                label: t("dashboard.successRate"),
-                value:
-                  rangeSummary.isPending || successRate === null
+            <TelemetryStrip
+              items={[
+                {
+                  label: t("dashboard.recentRequests"),
+                  value: rangeSummary.isPending ? "—" : windowRequests,
+                  hint: t("dashboard.recentRequestsHint"),
+                  icon: <ScrollText size={13} />,
+                  tone: "primary",
+                  trend: requestTrend,
+                },
+                {
+                  label: t("dashboard.rangeCost"),
+                  value: rangeSummary.isPending ? "—" : formatCost(summary?.cost ?? 0),
+                  hint: t("dashboard.rangeCostHint"),
+                  icon: <Wallet size={13} />,
+                  tone: "success",
+                },
+                {
+                  label: t("dashboard.rangeTokensLabel"),
+                  value: rangeSummary.isPending ? "—" : formatTokens(summary?.total_tokens ?? 0),
+                  hint: t("dashboard.rangeTokensHint"),
+                  icon: <Coins size={13} />,
+                  tone: "primary",
+                },
+                {
+                  label: t("dashboard.successRate"),
+                  value:
+                    rangeSummary.isPending || successRate === null
+                      ? "—"
+                      : `${Math.round(successRate * 100)}%`,
+                  hint: t("dashboard.successRateHint"),
+                  icon: <CheckCircle2 size={13} />,
+                  tone: successTone,
+                },
+              ]}
+            />
+            <TelemetrySecondary
+              items={[
+                {
+                  label: t("dashboard.avgLatency"),
+                  value:
+                    rangeSummary.isPending || !summary || summary.ok_count === 0
+                      ? "—"
+                      : formatLatency(summary.avg_latency_ms ?? 0),
+                  hint: t("dashboard.avgLatencyHint"),
+                  icon: <Timer size={13} />,
+                },
+                {
+                  label: t("dashboard.totalTokens"),
+                  value: allTime.data ? formatTokens(allTime.data.total_tokens) : "—",
+                  hint: t("dashboard.totalTokensHint"),
+                  icon: <Activity size={13} />,
+                },
+                {
+                  label: t("dashboard.cacheRead"),
+                  value: rangeSummary.isPending
                     ? "—"
-                    : `${Math.round(successRate * 100)}%`,
-                hint: t("dashboard.successRateHint"),
-                icon: <CheckCircle2 size={13} />,
-                tone: successTone,
-              },
-            ]}
-          />
-          <TelemetrySecondary
-            items={[
-              {
-                label: t("dashboard.avgLatency"),
-                value:
-                  rangeSummary.isPending || !summary || summary.ok_count === 0
-                    ? "—"
-                    : formatLatency(summary.avg_latency_ms ?? 0),
-                hint: t("dashboard.avgLatencyHint"),
-                icon: <Timer size={13} />,
-              },
-              {
-                label: t("dashboard.totalTokens"),
-                value: allTime.data ? formatTokens(allTime.data.total_tokens) : "—",
-                hint: t("dashboard.totalTokensHint"),
-                icon: <Activity size={13} />,
-              },
-              {
-                label: t("dashboard.cacheRead"),
-                value: rangeSummary.isPending ? "—" : formatTokens(summary?.cache_read_tokens ?? 0),
-                hint: t("dashboard.cacheReadHint"),
-                icon: <Database size={13} />,
-              },
-            ]}
-          />
-        </div>
-
-        {/* 3. 全景流量波形与状态分布监视舱 (Traffic & Result Matrix)
-               时间区间控件就落在本面板表头，紧贴它所解释的窗口读数。 */}
-        <Panel className="cockpit-panel cockpit-chart-panel">
-          <div className="panel-header cockpit-chart-header">
-            <div className="cockpit-chart-title">
-              {zoom ? (
-                <HeroButton
-                  type="button"
-                  variant="ghost"
-                  isIconOnly
-                  className="chart-back-button"
-                  onPress={() => setZoom(null)}
-                  aria-label={t("dashboard.chartBack")}
-                >
-                  <ArrowLeft size={14} />
-                </HeroButton>
-              ) : (
-                <Activity size={15} />
-              )}
-              <strong>
-                {zoom
-                  ? t("dashboard.hourlyDetail", { label: zoom.label })
-                  : t("dashboard.hourlyTraffic")}
-              </strong>
-              <span className="chart-detail-pill">
-                {t("dashboard.granularity", { unit: t(grain.key, { n: grain.n }) })}
-              </span>
-            </div>
-            {/* The window control belongs with the readout it explains, not on
-                a full-width bar above the fold. */}
-            <div className="chart-header-tools">
-              <TimeRangePicker
-                range={range}
-                compact
-                onRefresh={() => {
-                  setZoom(null);
-                  void series.refetch();
-                }}
-              />
-              <span className="panel-muted">
-                {zoom
-                  ? t("dashboard.chartDetailSummary", {
-                      n: (series.data?.requests ?? []).reduce((sum, n) => sum + n, 0),
-                    })
-                  : t("dashboard.rangeTokens", { n: formatTokens(windowTokens) })}
-              </span>
-            </div>
+                    : formatTokens(summary?.cache_read_tokens ?? 0),
+                  hint: t("dashboard.cacheReadHint"),
+                  icon: <Database size={13} />,
+                },
+              ]}
+            />
           </div>
-          <HourlyTrafficChart
-            key={zoom ? `zoom-${zoom.since}` : "overview"}
-            requests={series.data?.requests ?? []}
-            tokens={series.data?.tokens ?? []}
-            failed={series.data?.failed ?? []}
-            labels={labels}
-            height={zoom ? 200 : 168}
-            labelStep={Math.max(1, Math.round((labels.length || 1) / 8))}
-            zoomed={zoom != null}
-            onSelect={zoom ? undefined : openBucket}
-          />
-          <ResultDistribution
-            ok={okCount}
-            clientError={matrix?.client_error_count ?? 0}
-            serverError={matrix?.server_error_count ?? 0}
-            other={matrix?.other_count ?? 0}
-          />
-        </Panel>
 
-        {/* 4. 双轨联动作战区：渠道健康状态阵列 + 实时遥测日志流 */}
-        {/* 这一排两个面板都是运维信息：成员的总览直接跳过整行，而不是渲染一个空网格。
+          {/* 3. 全景流量波形与状态分布监视舱 (Traffic & Result Matrix)
+               时间区间控件就落在本面板表头，紧贴它所解释的窗口读数。 */}
+          <Panel className="cockpit-panel cockpit-chart-panel">
+            <div className="panel-header cockpit-chart-header">
+              <div className="cockpit-chart-title">
+                {zoom ? (
+                  <HeroButton
+                    type="button"
+                    variant="ghost"
+                    isIconOnly
+                    className="chart-back-button"
+                    onPress={() => setZoom(null)}
+                    aria-label={t("dashboard.chartBack")}
+                  >
+                    <ArrowLeft size={14} />
+                  </HeroButton>
+                ) : (
+                  <Activity size={15} />
+                )}
+                <strong>
+                  {zoom
+                    ? t("dashboard.hourlyDetail", { label: zoom.label })
+                    : t("dashboard.hourlyTraffic")}
+                </strong>
+                <span className="chart-detail-pill">
+                  {t("dashboard.granularity", { unit: t(grain.key, { n: grain.n }) })}
+                </span>
+              </div>
+              {/* The window control belongs with the readout it explains, not on
+                a full-width bar above the fold. */}
+              <div className="chart-header-tools">
+                <TimeRangePicker
+                  range={range}
+                  compact
+                  onRefresh={() => {
+                    setZoom(null);
+                    void series.refetch();
+                  }}
+                />
+                <span className="panel-muted">
+                  {zoom
+                    ? t("dashboard.chartDetailSummary", {
+                        n: (series.data?.requests ?? []).reduce((sum, n) => sum + n, 0),
+                      })
+                    : t("dashboard.rangeTokens", { n: formatTokens(windowTokens) })}
+                </span>
+              </div>
+            </div>
+            <HourlyTrafficChart
+              key={zoom ? `zoom-${zoom.since}` : "overview"}
+              requests={series.data?.requests ?? []}
+              tokens={series.data?.tokens ?? []}
+              failed={series.data?.failed ?? []}
+              labels={labels}
+              height={zoom ? 200 : 168}
+              labelStep={Math.max(1, Math.round((labels.length || 1) / 8))}
+              zoomed={zoom != null}
+              onSelect={zoom ? undefined : openBucket}
+            />
+            <ResultDistribution
+              ok={okCount}
+              clientError={matrix?.client_error_count ?? 0}
+              serverError={matrix?.server_error_count ?? 0}
+              other={matrix?.other_count ?? 0}
+            />
+          </Panel>
+
+          {/* 4. 双轨联动作战区：渠道健康状态阵列 + 实时遥测日志流 */}
+          {/* 这一排两个面板都是运维信息：成员的总览直接跳过整行，而不是渲染一个空网格。
             只有两个面板都在时才是双轨，否则单列满宽。 */}
-        {caps.channels || caps.siteNews ? (
-          <div className={`cockpit-dual-grid${caps.channels && caps.siteNews ? "" : " is-single"}`}>
-            {/* 左轨：渠道健康雷达点阵（只有宿主能看到渠道时才渲染） */}
-            {caps.channels ? (
-              <Panel className="cockpit-panel cockpit-health-panel">
-                <div className="panel-header">
-                  <div className="cockpit-panel-title">
-                    <Boxes size={14} />
-                    <strong>{t("dashboard.channelHealth")}</strong>
+          {caps.channels || caps.siteNews ? (
+            <div
+              className={`cockpit-dual-grid${caps.channels && caps.siteNews ? "" : " is-single"}`}
+            >
+              {/* 左轨：渠道健康雷达点阵（只有宿主能看到渠道时才渲染） */}
+              {caps.channels ? (
+                <Panel className="cockpit-panel cockpit-health-panel">
+                  <div className="panel-header">
+                    <div className="cockpit-panel-title">
+                      <Boxes size={14} />
+                      <strong>{t("dashboard.channelHealth")}</strong>
+                    </div>
+                    <span className="panel-muted">
+                      {t("dashboard.enabledOf", {
+                        n: channelCounts.enabled,
+                        total: channelCounts.total,
+                      })}
+                    </span>
                   </div>
-                  <span className="panel-muted">
-                    {t("dashboard.enabledOf", {
-                      n: channelCounts.enabled,
-                      total: channelCounts.total,
-                    })}
-                  </span>
-                </div>
-                <ul className="cockpit-channel-list">
-                  {(channels.data ?? []).map((c) => {
-                    const health = channelHealthState(c);
-                    const tone =
-                      health === "healthy"
-                        ? "ok"
-                        : health === "unhealthy"
-                          ? "danger"
-                          : health === "disabled"
-                            ? "off"
-                            : "warn";
-                    return (
-                      <li key={c.channel.id} className={`cockpit-channel-item is-${tone}`}>
-                        {caps.consoleLinks ? (
-                          <Link
-                            className="cockpit-channel-name"
-                            to={`/channels?id=${c.channel.id}`}
-                            title={c.channel.name}
-                          >
-                            {c.channel.name}
-                          </Link>
-                        ) : (
-                          <span className="cockpit-channel-name" title={c.channel.name}>
-                            {c.channel.name}
-                          </span>
-                        )}
-                        <span className="cockpit-channel-meta">
-                          {health === "healthy" ? (
-                            <span className="badge badge-ok">
-                              <Zap size={10} /> {t("dashboard.ready")}
-                            </span>
-                          ) : health === "disabled" ? (
-                            <span className="badge badge-neutral">{t("dashboard.disabled")}</span>
-                          ) : (
-                            <span
-                              className={`badge badge-${health === "unhealthy" ? "danger" : "warn"}`}
+                  <ul className="cockpit-channel-list">
+                    {(channels.data ?? []).map((c) => {
+                      const health = channelHealthState(c);
+                      const tone =
+                        health === "healthy"
+                          ? "ok"
+                          : health === "unhealthy"
+                            ? "danger"
+                            : health === "disabled"
+                              ? "off"
+                              : "warn";
+                      return (
+                        <li key={c.channel.id} className={`cockpit-channel-item is-${tone}`}>
+                          {caps.consoleLinks ? (
+                            <Link
+                              className="cockpit-channel-name"
+                              to={`/channels?id=${c.channel.id}`}
+                              title={c.channel.name}
                             >
-                              <AlertTriangle size={10} />
-                              {t(`channels.healthState.${health}`)}
+                              {c.channel.name}
+                            </Link>
+                          ) : (
+                            <span className="cockpit-channel-name" title={c.channel.name}>
+                              {c.channel.name}
                             </span>
                           )}
-                        </span>
+                          <span className="cockpit-channel-meta">
+                            {health === "healthy" ? (
+                              <span className="badge badge-ok">
+                                <Zap size={10} /> {t("dashboard.ready")}
+                              </span>
+                            ) : health === "disabled" ? (
+                              <span className="badge badge-neutral">{t("dashboard.disabled")}</span>
+                            ) : (
+                              <span
+                                className={`badge badge-${health === "unhealthy" ? "danger" : "warn"}`}
+                              >
+                                <AlertTriangle size={10} />
+                                {t(`channels.healthState.${health}`)}
+                              </span>
+                            )}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </Panel>
+              ) : null}
+
+              {/* 右轨：上游站点消息（各站点自己发的公告）。它和渠道健康同一排：
+              两件事都是“网关外面发生了什么”。 */}
+              {caps.siteNews ? <SiteNewsPanel /> : null}
+            </div>
+          ) : null}
+
+          {/* 5. 模型负载消耗排行（SQL 聚合，不受列表行数上限影响）与最近代理请求流：
+            一个是模型名单，一个是刚刚发生的事，各占一半比各占满宽更好读。 */}
+          <div className="cockpit-dual-grid">
+            <Panel className="cockpit-panel cockpit-usage-panel">
+              <div className="panel-header">
+                <div className="cockpit-panel-title">
+                  <TrendingUp size={14} />
+                  <strong>{t("dashboard.topModels")}</strong>
+                </div>
+                <span className="panel-muted">
+                  {t("dashboard.rangeTokens", { n: formatTokens(windowTokens) })}
+                </span>
+              </div>
+              <div className="cockpit-usage-body">
+                <div className="cockpit-subcol">
+                  {ranked.length === 0 ? (
+                    <p className="dashboard-empty">{t("dashboard.topModelsEmpty")}</p>
+                  ) : (
+                    <ul className="model-rank">
+                      {ranked.map((m) => (
+                        <li key={m.model}>
+                          {caps.consoleLinks ? (
+                            <Link
+                              className="model-rank-name"
+                              to={`/models?model=${encodeURIComponent(m.model)}`}
+                              title={m.model}
+                            >
+                              {m.model}
+                            </Link>
+                          ) : (
+                            <span className="model-rank-name" title={m.model}>
+                              {m.model}
+                            </span>
+                          )}
+                          <span className="model-rank-track">
+                            <span
+                              className="model-rank-fill"
+                              style={{
+                                transform: `scaleX(${m.requests / maxModelRequests})`,
+                              }}
+                            />
+                          </span>
+                          <span className="model-rank-meta">
+                            <strong>{m.requests}</strong>
+                            <small>{t("dashboard.colRequests")}</small>
+                            <i>·</i>
+                            <strong>{formatTokens(m.total_tokens)}</strong>
+                            <small>{t("dashboard.colTokens")}</small>
+                            {m.failed > 0 ? (
+                              <>
+                                <i>·</i>
+                                <strong className="is-warn">{m.failed}</strong>
+                                <small>{t("dashboard.colFailed")}</small>
+                              </>
+                            ) : null}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            </Panel>
+
+            {/* 右轨：最近代理请求流（跟随所选区间） */}
+            <Panel className="cockpit-panel cockpit-logs-panel">
+              <div className="panel-header">
+                <div className="cockpit-panel-title">
+                  <ScrollText size={14} />
+                  <strong>{t("dashboard.recentLogs")}</strong>
+                </div>
+                <span className="panel-muted">{rangeCaption}</span>
+              </div>
+              {recentLogs.length === 0 ? (
+                <p className="dashboard-empty">{t("dashboard.noLogs")}</p>
+              ) : (
+                <ul className="cockpit-log-list">
+                  {recentLogs.map((log: ProxyLog) => {
+                    const tone = statusTone(log.status);
+                    const routeName = log.route_pattern?.trim();
+                    const routeLabel =
+                      routeName && routeName !== log.model ? ` · ${routeName}` : "";
+                    return (
+                      <li key={log.id} className="cockpit-log-item">
+                        <span className={`cockpit-log-status is-${tone}`} aria-hidden="true" />
+                        {caps.consoleLinks ? (
+                          <Link
+                            className="cockpit-log-model"
+                            to={`/models?model=${encodeURIComponent(log.model)}`}
+                          >
+                            {log.model}
+                            {routeLabel}
+                          </Link>
+                        ) : (
+                          // The route id is the gateway's internal handle for a
+                          // model; a member gets the model name and nothing more.
+                          <span className="cockpit-log-model">{log.model}</span>
+                        )}
+                        <div className="cockpit-log-right">
+                          {(log.total_tokens ?? 0) > 0 ? (
+                            <span className="mono-value">
+                              {formatTokens(log.total_tokens ?? 0)}
+                            </span>
+                          ) : null}
+                          <span className={`badge badge-${tone}`}>{log.status}</span>
+                          <span className="mono-value">
+                            {t("common.seconds", { n: formatSeconds(log.latency_ms) })}
+                          </span>
+                          <span className="cockpit-log-time">
+                            {relativeTime(log.created_at, t)}
+                          </span>
+                        </div>
                       </li>
                     );
                   })}
                 </ul>
-              </Panel>
-            ) : null}
-
-            {/* 右轨：上游站点消息（各站点自己发的公告）。它和渠道健康同一排：
-              两件事都是“网关外面发生了什么”。 */}
-            {caps.siteNews ? <SiteNewsPanel /> : null}
+              )}
+            </Panel>
           </div>
-        ) : null}
-
-        {/* 5. 模型负载消耗排行（SQL 聚合，不受列表行数上限影响）与最近代理请求流：
-            一个是模型名单，一个是刚刚发生的事，各占一半比各占满宽更好读。 */}
-        <div className="cockpit-dual-grid">
-          <Panel className="cockpit-panel cockpit-usage-panel">
-            <div className="panel-header">
-              <div className="cockpit-panel-title">
-                <TrendingUp size={14} />
-                <strong>{t("dashboard.topModels")}</strong>
-              </div>
-              <span className="panel-muted">
-                {t("dashboard.rangeTokens", { n: formatTokens(windowTokens) })}
-              </span>
-            </div>
-            <div className="cockpit-usage-body">
-              <div className="cockpit-subcol">
-                {ranked.length === 0 ? (
-                  <p className="dashboard-empty">{t("dashboard.topModelsEmpty")}</p>
-                ) : (
-                  <ul className="model-rank">
-                    {ranked.map((m) => (
-                      <li key={m.model}>
-                        {caps.consoleLinks ? (
-                          <Link
-                            className="model-rank-name"
-                            to={`/models?model=${encodeURIComponent(m.model)}`}
-                            title={m.model}
-                          >
-                            {m.model}
-                          </Link>
-                        ) : (
-                          <span className="model-rank-name" title={m.model}>
-                            {m.model}
-                          </span>
-                        )}
-                        <span className="model-rank-track">
-                          <span
-                            className="model-rank-fill"
-                            style={{
-                              transform: `scaleX(${m.requests / maxModelRequests})`,
-                            }}
-                          />
-                        </span>
-                        <span className="model-rank-meta">
-                          <strong>{m.requests}</strong>
-                          <small>{t("dashboard.colRequests")}</small>
-                          <i>·</i>
-                          <strong>{formatTokens(m.total_tokens)}</strong>
-                          <small>{t("dashboard.colTokens")}</small>
-                          {m.failed > 0 ? (
-                            <>
-                              <i>·</i>
-                              <strong className="is-warn">{m.failed}</strong>
-                              <small>{t("dashboard.colFailed")}</small>
-                            </>
-                          ) : null}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </div>
-          </Panel>
-
-          {/* 右轨：最近代理请求流（跟随所选区间） */}
-          <Panel className="cockpit-panel cockpit-logs-panel">
-            <div className="panel-header">
-              <div className="cockpit-panel-title">
-                <ScrollText size={14} />
-                <strong>{t("dashboard.recentLogs")}</strong>
-              </div>
-              <span className="panel-muted">{rangeCaption}</span>
-            </div>
-            {recentLogs.length === 0 ? (
-              <p className="dashboard-empty">{t("dashboard.noLogs")}</p>
-            ) : (
-              <ul className="cockpit-log-list">
-                {recentLogs.map((log: ProxyLog) => {
-                  const tone = statusTone(log.status);
-                  const routeName = log.route_pattern?.trim();
-                  const routeLabel = routeName && routeName !== log.model ? ` · ${routeName}` : "";
-                  return (
-                    <li key={log.id} className="cockpit-log-item">
-                      <span className={`cockpit-log-status is-${tone}`} aria-hidden="true" />
-                      {caps.consoleLinks ? (
-                        <Link
-                          className="cockpit-log-model"
-                          to={`/models?model=${encodeURIComponent(log.model)}`}
-                        >
-                          {log.model}
-                          {routeLabel}
-                        </Link>
-                      ) : (
-                        // The route id is the gateway's internal handle for a
-                        // model; a member gets the model name and nothing more.
-                        <span className="cockpit-log-model">{log.model}</span>
-                      )}
-                      <div className="cockpit-log-right">
-                        {(log.total_tokens ?? 0) > 0 ? (
-                          <span className="mono-value">{formatTokens(log.total_tokens ?? 0)}</span>
-                        ) : null}
-                        <span className={`badge badge-${tone}`}>{log.status}</span>
-                        <span className="mono-value">
-                          {t("common.seconds", { n: formatSeconds(log.latency_ms) })}
-                        </span>
-                        <span className="cockpit-log-time">{relativeTime(log.created_at, t)}</span>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </Panel>
         </div>
-      </div>
+      )}
     </Page>
   );
 }

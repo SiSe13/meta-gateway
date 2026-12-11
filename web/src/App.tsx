@@ -39,6 +39,7 @@ import {
 import { modeHiddenNav, useChromePrefs } from "./lib/topBar";
 import { isStaff, type ConsoleRole } from "./session";
 import { accountRequest, COOKIE_SESSION, refreshAnonymousCSRF } from "./team/transport";
+import type { Account } from "./team/types";
 import { teamText } from "./team/text";
 import { AcceptFlow } from "./features/AcceptFlow";
 import { PasswordChangeDialog } from "./features/PasswordChangeDialog";
@@ -747,6 +748,12 @@ function AuthenticatedShell({ onUnauthorized }: { onUnauthorized: () => void }) 
   const [operatorPromptReady, setOperatorPromptReady] = useState(false);
   const [passwordDialogMode, setPasswordDialogMode] = useState<"operator" | "member" | null>(null);
   const { client, role } = useSession();
+  const memberAccount = useQuery({
+    queryKey: ["me", "account"],
+    queryFn: ({ signal }) => accountRequest<Account>("/me", { signal }),
+    enabled: role === "member",
+    staleTime: 60_000,
+  });
   // A raw admin token (role === null) is the operator themselves, so it ranks
   // with an owner. Everything the console shows is then filtered by role:
   // staff get the gateway's pages, a member gets the pages that are theirs.
@@ -868,7 +875,15 @@ function AuthenticatedShell({ onUnauthorized }: { onUnauthorized: () => void }) 
   const modeHidden = new Set(modeHiddenNav(operatingMode.data?.mode));
   const pinnedNav = new Set(chrome.pinnedNav);
   const modeHidesNav = (path: string) => modeHidden.has(path) && !pinnedNav.has(path);
-  const registeredNav = CHROME_NAV_ITEMS.filter(allowedFor).map((item) => ({
+  const registeredNav = CHROME_NAV_ITEMS.filter(
+    (item) =>
+      allowedFor(item) &&
+      !(
+        role === "member" &&
+        item.path === "/logs" &&
+        memberAccount.data?.branding?.show_usage === false
+      ),
+  ).map((item) => ({
     to: item.path,
     label: t(item.labelKey),
     icon: item.icon,

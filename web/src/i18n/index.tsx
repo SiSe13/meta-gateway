@@ -16,7 +16,7 @@ import type { Dict, Locale } from "./types";
 
 export type { Locale } from "./types";
 
-const LOCALE_KEY = "meta-gateway.locale";
+const LOCALE_KEY = "balbo.locale";
 
 const dictionaries: Record<Locale, Dict> = { en, "zh-CN": zh };
 

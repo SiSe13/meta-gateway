@@ -47,7 +47,7 @@ func (r *runner) setup() error {
 	if status, _, err := r.do(http.MethodGet, "/metrics", "", nil); err != nil || status != http.StatusUnauthorized {
 		return fmt.Errorf("metrics without token: status=%d err=%v", status, err)
 	}
-	if status, body, err := r.do(http.MethodGet, "/metrics", r.metrics, nil); err != nil || status != http.StatusOK || !bytes.Contains(body, []byte("meta_gateway_ready 1")) {
+	if status, body, err := r.do(http.MethodGet, "/metrics", r.metrics, nil); err != nil || status != http.StatusOK || !bytes.Contains(body, []byte("balbo_ready 1")) {
 		return fmt.Errorf("authorized metrics: status=%d err=%v", status, err)
 	}
 
@@ -115,7 +115,7 @@ func (r *runner) setup() error {
 	}
 
 	backup := r.adminJSON(http.MethodPost, "/admin/backups", map[string]any{"path": "ignored"})
-	if backup["status"] != "success" || !strings.HasPrefix(fmt.Sprint(backup["name"]), "meta-gateway-") {
+	if backup["status"] != "success" || !strings.HasPrefix(fmt.Sprint(backup["name"]), "balbo-") {
 		return fmt.Errorf("backup failed: %#v", backup)
 	}
 	audits := r.adminArray(http.MethodGet, "/admin/audit-events?limit=100", nil)
@@ -164,7 +164,7 @@ func (r *runner) sticky() error {
 	channelAID := number(channelA, "id")
 	channelB := r.adminJSON(http.MethodPost, "/admin/channels", map[string]any{"site_id": siteID, "credential_id": credentialID, "name": "sticky-b", "base_url": r.upstream + "/ok", "models_csv": "sticky-model", "group_name": "e2e", "priority": 10, "weight": 100, "status": "enabled", "type_hint": "new-api"})
 	channelBID := number(channelB, "id")
-	route := r.adminJSON(http.MethodPost, "/admin/routes", map[string]any{"model_pattern": "sticky-model", "enabled": true})
+	route := r.adminJSON(http.MethodPost, "/admin/routes", map[string]any{"model_pattern": "sticky-model", "enabled": true, "sticky_session": true})
 	routeID := number(route, "id")
 	r.adminJSON(http.MethodPost, fmt.Sprintf("/admin/routes/%d/members", routeID), map[string]any{"channel_id": channelAID, "priority": 10, "weight": 100, "enabled": true, "auto": false, "manual_override": true})
 	r.adminJSON(http.MethodPost, fmt.Sprintf("/admin/routes/%d/members", routeID), map[string]any{"channel_id": channelBID, "priority": 10, "weight": 100, "enabled": true, "auto": false, "manual_override": true})

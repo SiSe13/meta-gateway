@@ -21,8 +21,9 @@ const (
 	accountRequest
 )
 
-// ReplayDecision is a body-free audit of one upstream send and the next action
-// the proxy considered. It is stored with the routing snapshot for the attempt.
+// ReplayDecision is a body-free audit of one upstream send and the replay
+// actions allowed by policy. An allowed action still needs remaining budget
+// and an eligible key or channel; it does not guarantee that one was used.
 type ReplayDecision struct {
 	Stage                     string `json:"stage"`
 	ErrorClass                string `json:"error_class"`
@@ -123,6 +124,12 @@ func replayRiskForRequest(req Request) replayRisk {
 		return ordinaryRequest
 	}
 	return requestReplayRisk(req.OpenAIPath, req.Body)
+}
+
+// requestDefinitelyNotSent 只在没有上游响应且传输未进入请求写出阶段时放行重放。
+func requestDefinitelyNotSent(result *relay.Result) bool {
+	return result != nil && result.StatusCode == 0 && result.Err != nil &&
+		!result.WrittenWithoutReply && !isLocalFailure(result.Err)
 }
 
 // 缺失字段及 JSON null 都不携带状态。
@@ -245,6 +252,9 @@ func (risk replayRisk) stopReason(result *relay.Result, inputMismatch bool) stri
 	}
 	if risk == accountRequest {
 		return "account_bound"
+	}
+	if requestDefinitelyNotSent(result) {
+		return ""
 	}
 	if risk == ordinaryRequest {
 		return ""

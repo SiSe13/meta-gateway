@@ -19,7 +19,7 @@ func ResolveBackupURL(raw string) (string, error) {
 	return resolveBackupLike(raw, aahBackupFolderName, aahBackupFileName)
 }
 
-// ResolveUploadTarget resolves where the native Meta Gateway exchange backup is
+// ResolveUploadTarget resolves where the native Balbo exchange backup is
 // uploaded and reports whether the address is an explicit .json file.
 // Directory-style addresses expand under their own folder so the native backup
 // never shares a path with any imported file; an explicit file address is

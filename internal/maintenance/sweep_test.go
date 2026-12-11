@@ -74,6 +74,44 @@ func TestBalanceSweeperPrunesSiteProbe(t *testing.T) {
 	}
 }
 
+func TestBalanceSweeperPrunesTeamRequestsWithProxyRetention(t *testing.T) {
+	db, err := store.OpenTest(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	old := time.Now().UTC().AddDate(0, 0, -40).Format("2006-01-02 15:04:05")
+	if _, err := db.Exec(`INSERT INTO team_requests(request_id,user_id,key_id,path,status,latency_ms,created_at)
+		VALUES ('old-member-request',1,1,'/v1/chat/completions',200,10,?)`, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO team_requests(request_id,user_id,key_id,path,status,latency_ms)
+		VALUES ('new-member-request',1,1,'/v1/chat/completions',200,10)`); err != nil {
+		t.Fatal(err)
+	}
+
+	sweeper := NewBalanceSweeperWithRetention(fakeAccount{}, db,
+		RetentionConfig{ProxyLogDays: 30},
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
+	sweeper.run(context.Background())
+
+	var remaining string
+	if err := db.QueryRow(`SELECT request_id FROM team_requests`).Scan(&remaining); err != nil || remaining != "new-member-request" {
+		t.Fatalf("remaining member request = %q, err=%v; want the fresh row", remaining, err)
+	}
+
+	// A disabled proxy-log policy also disables the paired member-summary pruner.
+	if _, err := db.Exec(`UPDATE team_requests SET created_at=?`, old); err != nil {
+		t.Fatal(err)
+	}
+	disabled := NewBalanceSweeperWithRetention(fakeAccount{}, db, RetentionConfig{ProxyLogDays: 0},
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
+	disabled.run(context.Background())
+	if got := countRows(t, db, `SELECT COUNT(*) FROM team_requests`); got != 1 {
+		t.Fatalf("member requests after disabled retention = %d, want 1", got)
+	}
+}
+
 func countRows(t *testing.T, db *store.DB, query string) int {
 	t.Helper()
 	var value int

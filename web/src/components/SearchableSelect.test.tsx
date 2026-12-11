@@ -9,7 +9,7 @@ const options = ["OpenAI", "New API", "Gemini", "Anthropic", "One API"].map((lab
   label,
   value: label,
 }));
-beforeEach(() => localStorage.setItem("meta-gateway.locale", "en"));
+beforeEach(() => localStorage.setItem("balbo.locale", "en"));
 afterEach(() => {
   cleanup();
   localStorage.clear();

@@ -360,6 +360,9 @@ func (h *TeamHandler) updateUser(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	previousMaxConcurrent := u.MaxConcurrent
+	previousQuotaTokens := u.QuotaTotalTokens
+	previousQuotaCost := u.QuotaTotalCost
 	var req struct {
 		Name                    *string  `json:"name"`
 		Status                  *string  `json:"status"`
@@ -497,28 +500,85 @@ func (h *TeamHandler) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	set := `name=?,status=?,role=?,policy_id=?,max_keys=?,max_concurrent=?,rpm=?,allow_routing=?,allow_request_preferences=?,quota_total_tokens=?,quota_total_cost=?`
-	args := []any{u.Name, u.Status, u.Role, u.PolicyID, u.MaxKeys, u.MaxConcurrent, u.RPM, u.AllowRouting, u.AllowRequestPreferences, u.QuotaTotalTokens, u.QuotaTotalCost}
+	sets := make([]string, 0, 13)
+	args := make([]any, 0, 16)
+	add := func(column string, value any) {
+		sets = append(sets, column+"=?")
+		args = append(args, value)
+	}
+	if req.Name != nil {
+		add("name", u.Name)
+	}
+	if req.Status != nil {
+		add("status", u.Status)
+	}
+	if req.Role != nil {
+		add("role", u.Role)
+	}
+	if groupsChanged {
+		add("policy_id", u.PolicyID)
+	}
+	if req.MaxKeys != nil {
+		add("max_keys", u.MaxKeys)
+	}
+	// 兑换/到期任务也会改并发上限，但不会递增 session_version；
+	// 仅当额度确实变化时写入，并用旧值检测并发授予。
+	expected := []string{"id=?", "session_version=?"}
+	whereArgs := []any{u.ID, u.Version}
+	if req.MaxConcurrent != nil && u.MaxConcurrent != previousMaxConcurrent {
+		add("max_concurrent", u.MaxConcurrent)
+		expected = append(expected, "max_concurrent=?")
+		whereArgs = append(whereArgs, previousMaxConcurrent)
+	}
+	if req.RPM != nil {
+		add("rpm", u.RPM)
+	}
+	if req.AllowRouting != nil {
+		add("allow_routing", u.AllowRouting)
+	}
+	if req.AllowRequestPreferences != nil {
+		add("allow_request_preferences", u.AllowRequestPreferences)
+	}
+	if req.QuotaTotal != nil && u.QuotaTotalTokens != previousQuotaTokens {
+		add("quota_total_tokens", u.QuotaTotalTokens)
+		expected = append(expected, "quota_total_tokens=?")
+		whereArgs = append(whereArgs, previousQuotaTokens)
+	}
+	if req.QuotaCost != nil && u.QuotaTotalCost != previousQuotaCost {
+		add("quota_total_cost", u.QuotaTotalCost)
+		expected = append(expected, "quota_total_cost=?")
+		whereArgs = append(whereArgs, previousQuotaCost)
+	}
 	// 角色和状态会随编辑表单原样提交；只有实际变更才撤销登录。
 	revokeSessions := u.Role != previousRole || u.Status != previousStatus
 	if revokeSessions {
-		set += `,session_version=session_version+1`
+		sets = append(sets, `session_version=session_version+1`)
 	}
 	if resetUsed {
-		set += `,quota_used_tokens=0,quota_used_cost=0`
+		sets = append(sets, `quota_used_tokens=0`, `quota_used_cost=0`)
 	}
-	// 不让并发的普通编辑覆盖已经生效的暂停、角色变更或密码重置。
-	var updatedID int64
-	err = tx.QueryRow(`UPDATE team_users SET `+set+` WHERE id=? AND session_version=? RETURNING id`, append(args, u.ID, u.Version)...).Scan(&updatedID)
-	if errors.Is(err, sql.ErrNoRows) {
-		teamFail(w, 409, "user_changed")
-		return
+	// session_version 防止状态/角色被并发修改时旧表单恢复旧值。
+	if len(sets) > 0 {
+		query := `UPDATE team_users SET ` + strings.Join(sets, ",") + ` WHERE ` + strings.Join(expected, " AND ") + ` RETURNING id`
+		var updatedID int64
+		if err = tx.QueryRow(query, append(args, whereArgs...)...).Scan(&updatedID); errors.Is(err, sql.ErrNoRows) {
+			teamFail(w, 409, "user_changed")
+			return
+		}
 	}
 	if err == nil && groupsChanged {
 		err = replaceUserPolicyGroups(tx, u.ID, policyIDs)
 	}
 	if err == nil && revokeSessions {
 		_, err = tx.Exec(`DELETE FROM team_sessions WHERE user_id=?`, u.ID)
+	}
+	var updated *TeamUser
+	if err == nil {
+		updated, err = scanTeamUser(tx.QueryRow(teamUserSelect+` WHERE u.id=?`, u.ID))
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		teamFail(w, 409, "user_changed")
+		return
 	}
 	if err == nil {
 		err = tx.Commit()
@@ -528,7 +588,7 @@ func (h *TeamHandler) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.audit(r, "team.user.update", u.ID)
-	teamJSON(w, 200, u)
+	teamJSON(w, 200, updated)
 }
 func (h *TeamHandler) revokeUserSessions(w http.ResponseWriter, r *http.Request) {
 	u, ok := h.managedUser(w, r)

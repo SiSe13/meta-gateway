@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Route } from "../../api/types";
 import { I18nProvider } from "../../i18n";
 import { SessionProvider } from "../../session";
@@ -64,11 +64,12 @@ describe("route-level session affinity", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "en");
+    localStorage.setItem("balbo.admin-token", "test-token");
   });
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
   });
 
   // Affinity is a per-model trade-off, so the dialog has to expose the
@@ -113,5 +114,52 @@ describe("route-level session affinity", () => {
   it("falls back to a bare inherit while the global setting loads", async () => {
     renderDialog({ id: 1, model_pattern: "unified" }, { stickyGlobalDefault: null });
     expect(inheritLabel()).toBe("Inherit");
+  });
+
+  it("waits for current matches and prevents an accidental empty auto-match", async () => {
+    let resolveMatches!: (response: Response) => void;
+    const pendingMatches = new Promise<Response>((resolve) => {
+      resolveMatches = resolve;
+    });
+    const fetchMock = vi.fn((_input: RequestInfo | URL) => pendingMatches);
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { saved } = renderDialog({ model_pattern: "  model-x  " });
+    const saveButton = screen.getByRole("button", { name: "Save" });
+    expect(saveButton).toBeDisabled();
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("model=model-x");
+    resolveMatches(
+      new Response(
+        JSON.stringify({
+          items: [
+            {
+              channel_id: 5,
+              channel_name: "channel-a",
+              model: "model-x",
+              source: "models_csv",
+            },
+          ],
+        }),
+        { headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    await screen.findByText("channel-a");
+    expect(saveButton).toBeEnabled();
+    fireEvent.click(screen.getByText("channel-a").closest("label")!);
+    expect(saveButton).toBeDisabled();
+    expect(
+      screen.getByText(
+        "Select at least one channel; to create an empty route, turn off auto-match.",
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Auto-match channels serving this model").closest("label")!);
+    expect(saveButton).toBeEnabled();
+    save();
+    expect(saved[0]?.model_pattern).toBe("model-x");
+    expect(saved[0]?.auto_match_channel_ids).toBeUndefined();
   });
 });

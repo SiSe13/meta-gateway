@@ -68,11 +68,16 @@ func (h *AdminHandler) createChannel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if err := h.ensureEnabledChannelSite(&ch); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	id, err := h.db.Channel.Create(&ch)
 	if err != nil {
 		writeStoreError(w, err)
 		return
 	}
+	markAuditResource(r, "channel", id)
 	h.modelsCache.Invalidate()
 	created, err := h.db.Channel.GetByID(id)
 	if err != nil {
@@ -110,11 +115,16 @@ func (h *AdminHandler) duplicateChannel(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if err := h.ensureEnabledChannelSite(&clone); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	newID, err := h.db.Channel.Create(&clone)
 	if err != nil {
 		writeStoreError(w, err)
 		return
 	}
+	markAuditResource(r, "channel", newID)
 	h.modelsCache.Invalidate()
 	created, err := h.db.Channel.GetByID(newID)
 	if err != nil {
@@ -467,9 +477,38 @@ func (h *AdminHandler) updateChannel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	// 渠道从关闭或自动停机变为启用时，ChannelStore.Update 会在同一事务内
+	siteChanged := patch.SiteID != nil && *patch.SiteID > 0 &&
+		(existing.SiteID == nil || *existing.SiteID != *patch.SiteID)
+	if ch.Status == domain.StatusEnabled &&
+		((patch.Status != nil && *patch.Status == domain.StatusEnabled) || siteChanged) {
+		if err := h.ensureEnabledChannelSite(&ch); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	fields := map[string]bool{
+		"name": patch.Name != nil, "base_url": patch.BaseURL != nil, "models_csv": patch.ModelsCSV != nil,
+		"group_name": patch.GroupName != nil, "priority": patch.Priority != nil, "weight": patch.Weight != nil,
+		"status": patch.Status != nil, "type_hint": patch.TypeHint != nil,
+		"max_reasoning_effort": patch.MaxReasoningEffort != nil, "payload_rules": patch.PayloadRules != nil,
+		"max_concurrent": patch.MaxConcurrent != nil, "non_stream_timeout_seconds": patch.NonStreamTimeoutSeconds != nil,
+		"stream_policy": patch.StreamPolicy != nil, "proxy_url": patch.ProxyURL != nil,
+		"header_override": patch.HeaderOverride != nil, "system_prompt": patch.SystemPrompt != nil,
+		"retry_config": patch.RetryConfig != nil, "model_sync_mode": patch.ModelSyncMode != nil,
+		"upstream_path_override": patch.UpstreamPathOverride != nil, "upstream_path_map": patch.UpstreamPathMap != nil,
+		"upstream_request_map": patch.UpstreamRequestMap != nil, "upstream_response_map": patch.UpstreamResponseMap != nil,
+		"stable_first": patch.StableFirst != nil, "call_policy": patch.CallPolicy != nil,
+		"usage_limit_cost": patch.UsageLimitCost != nil, "usage_limit_tokens": patch.UsageLimitTokens != nil,
+		"site_id": patch.SiteID != nil && *patch.SiteID > 0, "credential_id": patch.CredentialID != nil && *patch.CredentialID > 0,
+	}
+	fields["base_url"] = fields["base_url"] || ch.BaseURL != existing.BaseURL
+	fields["upstream_path_override"] = fields["upstream_path_override"] || ch.UpstreamPathOverride != existing.UpstreamPathOverride
+	fields["upstream_path_map"] = fields["upstream_path_map"] || ch.UpstreamPathMap != existing.UpstreamPathMap
+	fields["upstream_request_map"] = fields["upstream_request_map"] || ch.UpstreamRequestMap != existing.UpstreamRequestMap
+	fields["upstream_response_map"] = fields["upstream_response_map"] || ch.UpstreamResponseMap != existing.UpstreamResponseMap
+	// 渠道从关闭或自动停机变为启用时，ChannelStore.UpdateFields 会在同一事务内
 	// 恢复探测关闭的成员；人工关闭的成员仍保持关闭。
-	if err := h.db.Channel.Update(&ch); err != nil {
+	if err := h.db.Channel.UpdateFields(&ch, fields); err != nil {
 		writeStoreError(w, err)
 		return
 	}
@@ -560,6 +599,9 @@ func (h *AdminHandler) validateChannel(ch *domain.Channel) error {
 	ch.UpstreamPathMap = strings.TrimSpace(ch.UpstreamPathMap)
 	ch.UpstreamRequestMap = strings.TrimSpace(ch.UpstreamRequestMap)
 	ch.UpstreamResponseMap = strings.TrimSpace(ch.UpstreamResponseMap)
+	if ch.BaseURL != "" && !validHTTPBaseURL(ch.BaseURL) {
+		return errors.New("base_url must be an http(s) URL")
+	}
 	// new-api-style one-field configuration: an operator who pastes the complete
 	// upstream endpoint (`https://api.typesafe.ai/v1/systemone`) as the base URL
 	// gets it split into root + endpoint override instead of being handed a
@@ -649,6 +691,23 @@ func (h *AdminHandler) validateChannel(ch *domain.Channel) error {
 	}
 	proxy.ApplyProviderProfile(ch, providerType)
 	return validateUpstreamMap(ch)
+}
+
+func (h *AdminHandler) ensureEnabledChannelSite(ch *domain.Channel) error {
+	if ch.Status != domain.StatusEnabled || ch.SiteID == nil || *ch.SiteID <= 0 {
+		return nil
+	}
+	site, err := h.db.Site.GetByID(*ch.SiteID)
+	if err != nil {
+		return err
+	}
+	if site == nil {
+		return errors.New("site not found")
+	}
+	if site.Status != domain.StatusEnabled {
+		return errors.New("cannot enable a channel while its site is disabled")
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------------------

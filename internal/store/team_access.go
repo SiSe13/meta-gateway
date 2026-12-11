@@ -18,18 +18,21 @@ func (s *DownstreamKeyStore) ResolveTeamAccess(key *domain.DownstreamKey) (*doma
 	if err := expireTeamCodeGrants(s.db, key.UserID, time.Now()); err != nil {
 		return nil, errors.New("team account quota unavailable")
 	}
-	var canRoute int
+	var canRoute, showRouting int
 	var canConfigure int
 	var preferencesJSON string
 	a := &domain.TeamAccess{UserID: key.UserID, MemberIDs: make(map[int64]bool)}
-	err := s.db.QueryRow(`SELECT u.max_concurrent,u.rpm,u.allow_routing,u.allow_request_preferences,u.preferences_json,u.quota_total_tokens,u.quota_used_tokens,u.quota_total_cost,u.quota_used_cost
+	err := s.db.QueryRow(`SELECT u.max_concurrent,u.rpm,u.allow_routing,
+		COALESCE(json_extract(s.branding_json,'$.show_routing'),1),
+		u.allow_request_preferences,u.preferences_json,u.quota_total_tokens,u.quota_used_tokens,u.quota_total_cost,u.quota_used_cost
 		FROM team_users u JOIN team_settings s ON s.id=1
 		WHERE u.id=? AND u.status='active' AND s.mode='team'`, key.UserID).
-		Scan(&a.MaxConcurrent, &a.RPM, &canRoute, &canConfigure, &preferencesJSON, &a.QuotaTotalTokens, &a.QuotaUsedTokens, &a.QuotaTotalCost, &a.QuotaUsedCost)
+		Scan(&a.MaxConcurrent, &a.RPM, &canRoute, &showRouting, &canConfigure, &preferencesJSON,
+			&a.QuotaTotalTokens, &a.QuotaUsedTokens, &a.QuotaTotalCost, &a.QuotaUsedCost)
 	if err != nil {
 		return nil, errors.New("team access unavailable")
 	}
-	a.AllowRouting = canRoute != 0
+	a.AllowRouting = canRoute != 0 && showRouting != 0
 	a.AllowRequestPreferences = canConfigure != 0
 	// 多个授权分组采用并集：任一分组允许的模型或渠道即属于账户权限。
 	rows, err := s.db.Query(`SELECT p.models_json,p.members_json,p.all_models FROM team_policies p
@@ -74,11 +77,10 @@ func (s *DownstreamKeyStore) ResolveTeamAccess(key *domain.DownstreamKey) (*doma
 		_ = s.db.QueryRow(`SELECT id FROM team_route_plans WHERE user_id=? AND is_default=1`, key.UserID).Scan(&planID)
 	}
 	if planID != 0 {
-		if canRoute == 0 {
-			// Revoking personal routing withdraws the arrangement, not the key.
-			// Only a key that explicitly bound a plan is refused, so unbinding
-			// (plan_id=0) stays a way out; a key riding its own default plan just
-			// stops applying it and falls back to the site's own members and order.
+		if !a.AllowRouting {
+			// Revoking member or global routing access withdraws the arrangement,
+			// not the key; explicit bindings must be removed before they can relay.
+			// A key riding its implicit default instead falls back to site routing.
 			if implicit {
 				return a, nil
 			}

@@ -13,8 +13,8 @@ afterEach(() => {
 });
 
 it("同名模型合并计数，搜索保留来源渠道及准确的跳转地址", async () => {
-  localStorage.setItem("meta-gateway.locale", "zh-CN");
-  localStorage.setItem("meta-gateway.admin-token", "test-token");
+  localStorage.setItem("balbo.locale", "zh-CN");
+  localStorage.setItem("balbo.admin-token", "test-token");
   vi.stubGlobal(
     "fetch",
     vi.fn(

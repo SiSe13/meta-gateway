@@ -16,11 +16,11 @@ git clone https://github.com/ZiChuanLan/meta-gateway.git && cd meta-gateway
 cd web && npm ci && npm run build && cd ..
 
 # 2. 再构建二进制
-go build -o bin/meta-gateway ./cmd/server
+go build -o bin/balbo ./cmd/server
 
 # 3. 启动
 MASTER_KEY=0123456789abcdef0123456789abcdef \
-./bin/meta-gateway
+./bin/balbo
 ```
 
 ## 构建顺序不能颠倒
@@ -56,7 +56,7 @@ npm run dev      # 127.0.0.1:4173，base 为 /console/
 ```bash
 MASTER_KEY=test-key-32-chars-long!!!!!!! \
 METRICS_TOKEN=test \
-./bin/meta-gateway
+./bin/balbo
 ```
 
 ## 相关

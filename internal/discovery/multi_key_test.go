@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/lan/balbo/internal/adapters"
 	"github.com/lan/balbo/internal/crypto"
@@ -79,6 +80,125 @@ func TestRefreshMergesModelsAcrossKeys(t *testing.T) {
 	}
 	if len(siteSets) != 2 || len(siteSets[codexID]) != 2 || len(siteSets[geminiID]) != 2 {
 		t.Fatalf("site model sets = %v", siteSets)
+	}
+}
+
+func TestRefreshCredentialUpdatesOnlyThatKeyAndKeepsOtherModelsAndRoutes(t *testing.T) {
+	keyModels := map[string]string{
+		"group-codex":  `{"data":[{"id":"codex-old"},{"id":"shared-model"}]}`,
+		"group-gemini": `{"data":[{"id":"gemini-model"},{"id":"shared-model"}]}`,
+	}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		bearer := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		body, ok := keyModels[bearer]
+		if !ok {
+			http.Error(w, `{"error":{"message":"unknown key"}}`, http.StatusUnauthorized)
+			return
+		}
+		_, _ = io.WriteString(w, body)
+	}))
+	defer upstream.Close()
+
+	db, err := store.OpenTest(filepath.Join(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	enc, _ := crypto.New("single-key-refresh-test")
+	codexSecret, _ := enc.Encrypt([]byte("group-codex"))
+	geminiSecret, _ := enc.Encrypt([]byte("group-gemini"))
+	siteID, err := db.Site.Create(&domain.Site{
+		Name: "site", BaseURL: upstream.URL, Platform: "new-api", Status: domain.StatusEnabled,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	codexID, err := db.Credential.Create(&domain.Credential{
+		SiteID: siteID, Kind: "api_key", SecretEnc: []byte(codexSecret), Status: domain.StatusEnabled,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	geminiID, err := db.Credential.Create(&domain.Credential{
+		SiteID: siteID, Kind: "api_key", SecretEnc: []byte(geminiSecret), Status: domain.StatusEnabled,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	channelID, err := db.Channel.Create(&domain.Channel{
+		SiteID: &siteID, Name: "channel", BaseURL: upstream.URL,
+		Status: domain.StatusEnabled, ModelSyncMode: domain.ModelSyncModeAuto,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	service := discovery.New(db, enc, adapters.NewRegistry(nil))
+	if _, err := service.Refresh(t.Context(), channelID); err != nil {
+		t.Fatal(err)
+	}
+	beforeSnapshot, err := db.DiscoveredModel.List(&channelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeCheckedAt := make(map[string]string, len(beforeSnapshot))
+	for _, model := range beforeSnapshot {
+		beforeCheckedAt[model.ModelName] = model.CheckedAt.Format(time.RFC3339Nano)
+	}
+	keyModels["group-codex"] = `{"data":[{"id":"codex-new"}]}`
+
+	result, err := service.RefreshCredential(t.Context(), channelID, codexID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(result.Models, ",") != "codex-new" {
+		t.Fatalf("single-key result models = %v", result.Models)
+	}
+	codexSet, err := db.Credential.ModelSetByCredential(codexID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertSet(t, codexSet, "codex-new")
+	geminiSet, err := db.Credential.ModelSetByCredential(geminiID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertSet(t, geminiSet, "gemini-model", "shared-model")
+
+	snapshot, err := db.DiscoveredModel.List(&channelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshotNames []string
+	for _, model := range snapshot {
+		snapshotNames = append(snapshotNames, model.ModelName)
+	}
+	if strings.Join(snapshotNames, ",") != "codex-new,gemini-model,shared-model" {
+		t.Fatalf("merged channel snapshot = %v", snapshotNames)
+	}
+	for _, model := range snapshot {
+		if model.ModelName != "codex-new" &&
+			model.CheckedAt.Format(time.RFC3339Nano) != beforeCheckedAt[model.ModelName] {
+			t.Fatalf("single-key refresh changed stale model timestamp for %q: before=%q after=%q",
+				model.ModelName, beforeCheckedAt[model.ModelName], model.CheckedAt.Format(time.RFC3339Nano))
+		}
+	}
+	oldRoute, err := db.Route.GetByModel("codex-old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if oldRoute == nil {
+		t.Fatalf("per-key refresh deleted the old route: %+v", oldRoute)
+	}
+	members, err := db.RouteMember.ListByRoute(oldRoute.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(members) != 1 || members[0].ChannelID != channelID {
+		t.Fatalf("per-key refresh changed old route members: %+v", members)
+	}
+	if result.DeletedMembers != 0 || result.DeletedRoutes != 0 {
+		t.Fatalf("single-key refresh deleted routing: %+v", result)
 	}
 }
 

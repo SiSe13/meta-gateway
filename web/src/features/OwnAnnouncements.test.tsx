@@ -7,7 +7,7 @@ import { I18nProvider } from "../i18n";
 import { OwnAnnouncements } from "./OwnAnnouncements";
 
 beforeEach(() => {
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
   vi.stubGlobal(
     "fetch",
     vi.fn(

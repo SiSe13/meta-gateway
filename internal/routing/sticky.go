@@ -1,6 +1,8 @@
 package routing
 
 import (
+	"crypto/sha256"
+	"encoding/base32"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -45,10 +47,13 @@ type StickyStats struct {
 
 // StickyEntrySnapshot is one live affinity binding for the admin UI.
 type StickyEntrySnapshot struct {
+	// Key 是稳定的会话指纹，不包含路由使用的原始会话标识。
 	Key       string    `json:"key"`
 	ChannelID int64     `json:"channel_id"`
 	ExpiresAt time.Time `json:"expires_at"`
 }
+
+var stickyKeyEncoding = base32.HexEncoding.WithPadding(base32.NoPadding)
 
 // NewStickyStore creates a sticky store with the given TTL. A nil clock falls
 // back to the real system clock.
@@ -162,17 +167,30 @@ func (s *StickyStore) Snapshot(limit int) []StickyEntrySnapshot {
 		limit = 100
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.pruneLocked(s.clock.Now())
 	out := make([]StickyEntrySnapshot, 0, len(s.entries))
 	for key, entry := range s.entries {
 		out = append(out, StickyEntrySnapshot{Key: key, ChannelID: entry.ChannelID, ExpiresAt: entry.ExpiresAt})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ExpiresAt.Before(out[j].ExpiresAt) })
+	s.mu.Unlock()
+	for i := range out {
+		out[i].Key = stickyKeyFingerprint(out[i].Key)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].ExpiresAt.Equal(out[j].ExpiresAt) {
+			return out[i].Key < out[j].Key
+		}
+		return out[i].ExpiresAt.Before(out[j].ExpiresAt)
+	})
 	if len(out) > limit {
 		out = out[:limit]
 	}
 	return out
+}
+
+func stickyKeyFingerprint(key string) string {
+	digest := sha256.Sum256([]byte(key))
+	return "S-" + stickyKeyEncoding.EncodeToString(digest[:8])
 }
 
 func (s *StickyStore) pruneLocked(now time.Time) {

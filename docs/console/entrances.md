@@ -9,7 +9,7 @@
 | **顶栏控件** | 搜索、更新、主题、语言 | `controls` 布尔表 |
 | **导航项** | 按**路径**记录（如隐藏 `/checkins`） | `hiddenNav` 路径数组 |
 
-偏好存在浏览器本地的 `meta-gateway.topbar-items`，并且会广播一个 `meta-gateway:topbar-changed` 事件，让所有已挂载的壳层同时更新。
+偏好存在浏览器本地的 `balbo.topbar-items`（首次读取时会自动从旧键 `meta-gateway.topbar-items` 迁移），并且会广播一个 `balbo:topbar-changed` 事件，让所有已挂载的壳层同时更新。
 
 ## 二、旧格式迁移
 

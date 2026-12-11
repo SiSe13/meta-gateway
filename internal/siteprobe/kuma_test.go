@@ -11,6 +11,65 @@ import (
 	"time"
 )
 
+func TestProbeSourceURLsRequirePublicHTTPShape(t *testing.T) {
+	for _, rawURL := range []string{
+		"ftp://status.example.com/status/ai",
+		"file://status.example.com/status/ai",
+		"http://user:secret@status.example.com/status/ai",
+		"https://status.example.com/status/ai?token=secret",
+		"https://status.example.com/status/ai#private",
+		"https://status.example.com:70000/status/ai",
+		"status.example.com/status/ai",
+	} {
+		if err := ValidateSourceURL(rawURL); err == nil {
+			t.Errorf("ValidateSourceURL(%q) succeeded, want rejection", rawURL)
+		}
+	}
+	for _, rawURL := range []string{
+		"http://status.example.com/status/ai",
+		"https://status.example.com/status/ai",
+	} {
+		if err := ValidateSourceURL(rawURL); err != nil {
+			t.Errorf("ValidateSourceURL(%q) error = %v", rawURL, err)
+		}
+	}
+}
+
+func TestProbeSourceErrorsDoNotExposeURLOrPayload(t *testing.T) {
+	status := http.StatusBadGateway
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if status == http.StatusOK {
+			_, _ = w.Write([]byte(`{"secret":"payload-secret", broken`))
+			return
+		}
+		w.WriteHeader(status)
+	}))
+	defer server.Close()
+
+	endpoint := server.URL + "/status?token=url-secret"
+	_, err := getBody(context.Background(), server.Client(), endpoint)
+	if err == nil || !strings.Contains(err.Error(), "HTTP 502") {
+		t.Fatalf("getBody error = %v, want HTTP status summary", err)
+	}
+	for _, secret := range []string{"url-secret", server.URL} {
+		if strings.Contains(err.Error(), secret) {
+			t.Fatalf("getBody error exposes %q: %v", secret, err)
+		}
+	}
+
+	status = http.StatusOK
+	var payload map[string]any
+	err = getJSON(context.Background(), server.Client(), endpoint, &payload)
+	if err == nil || !strings.Contains(err.Error(), "unexpected payload") {
+		t.Fatalf("getJSON error = %v, want safe payload summary", err)
+	}
+	for _, secret := range []string{"url-secret", "payload-secret", server.URL} {
+		if strings.Contains(err.Error(), secret) {
+			t.Fatalf("getJSON error exposes %q: %v", secret, err)
+		}
+	}
+}
+
 func TestResolveKumaSource(t *testing.T) {
 	cases := []struct {
 		url  string

@@ -157,6 +157,63 @@ func TestDiscoveryPruneRequiresCompleteSnapshotAndCleansLegacyBindings(t *testin
 	}
 }
 
+func TestDiscoveryPrunesConfirmedMissingManualBinding(t *testing.T) {
+	db := openTestDB(t)
+	id := syncModeFixture(t, db, "manual-prune", domain.ModelSyncModeManual)
+	reconcile(t, db, id, "old-model", "kept-model")
+
+	routeID, err := db.Route.Create(&domain.Route{ModelPattern: "old-model", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	memberID, err := db.RouteMember.Create(&domain.RouteMember{
+		RouteID: routeID, ChannelID: id, Enabled: true, Weight: 100,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	refresh := func(partial bool) store.ReconcileResult {
+		t.Helper()
+		result, err := db.DiscoveredModel.Reconcile(t.Context(), store.ReconcileInput{
+			ChannelID: id, Models: []string{"kept-model"}, CheckedAt: time.Now(),
+			PruneMissingModels: true, PartialDiscovery: partial,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+
+	if result := refresh(false); result.DeletedMembers != 0 {
+		t.Fatalf("first missing snapshot deleted binding: %+v", result)
+	}
+	for range store.ModelChangeConfirmSynces + 1 {
+		if result := refresh(true); result.DeletedMembers != 0 {
+			t.Fatalf("partial snapshot deleted binding: %+v", result)
+		}
+	}
+	if member, err := db.RouteMember.GetByID(memberID); err != nil || member == nil {
+		t.Fatalf("partial snapshots removed binding: %+v, %v", member, err)
+	}
+	for i := 0; i < store.ModelChangeConfirmSynces; i++ {
+		result := refresh(false)
+		wantDeleted := 0
+		if i == store.ModelChangeConfirmSynces-1 {
+			wantDeleted = 1
+		}
+		if result.DeletedMembers != wantDeleted {
+			t.Fatalf("confirmed sync %d: %+v, want deleted_members=%d", i+1, result, wantDeleted)
+		}
+	}
+	if member, err := db.RouteMember.GetByID(memberID); err != nil || member != nil {
+		t.Fatalf("confirmed missing binding remains: %+v, %v", member, err)
+	}
+	if route, err := db.Route.GetByID(routeID); err != nil || route != nil {
+		t.Fatalf("empty stale route remains: %+v, %v", route, err)
+	}
+}
+
 func TestDiscoveryPruneRollsBackSnapshotOnDeleteFailure(t *testing.T) {
 	db := openTestDB(t)
 	id := syncModeFixture(t, db, "rollback", domain.ModelSyncModeAuto)

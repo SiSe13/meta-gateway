@@ -12,8 +12,8 @@ describe("platform announcements", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
-    localStorage.setItem("meta-gateway.locale", "zh-CN");
+    localStorage.setItem("balbo.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "zh-CN");
   });
 
   afterEach(() => {
@@ -53,7 +53,7 @@ describe("platform announcements", () => {
     const managementCard = await screen.findByRole("region", { name: "公告管理" });
     expect(await within(managementCard).findByText("还没有网站公告。")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "平台公告" })).toBeNull();
-    expect(screen.queryByText(/发布 Meta Gateway 自己的网站公告/)).toBeNull();
+    expect(screen.queryByText(/发布 Balbo 自己的网站公告/)).toBeNull();
 
     fireEvent.click(within(managementCard).getByRole("button", { name: "发布公告" }));
     const dialog = await screen.findByRole("dialog", { name: "发布公告" });

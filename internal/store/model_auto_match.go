@@ -162,20 +162,48 @@ func (s *DB) ChannelsWithModel(pattern string) ([]ModelChannelMatch, error) {
 // list still says the upstream name, so searching the name the operator now
 // uses would otherwise miss the channel that is already serving it. Either name
 // finds the channel; the member a match produces forwards the upstream one.
+// 渠道、站点、发现快照和路由别名均从同一查询快照读取。
 func (s *DB) ChannelsMatchingModel(pattern string, mode ModelMatchMode) ([]ModelChannelMatch, error) {
+	return s.channelsMatchingModel(s.DB, pattern, mode)
+}
+
+// channelsMatchingModel 在指定数据库快照中统一匹配渠道清单、发现快照和已路由别名。
+func (s *DB) channelsMatchingModel(query sqlExecutor, pattern string, mode ModelMatchMode) ([]ModelChannelMatch, error) {
 	expressions := mode.expressions(pattern)
 	if len(expressions) == 0 {
 		return nil, nil
 	}
-	channels, err := s.Channel.List()
+
+	enabledSites := map[int64]struct{}{}
+	siteRows, err := query.Query(`SELECT id FROM sites WHERE status = ?`, domain.StatusEnabled)
+	if err != nil {
+		return nil, fmt.Errorf("channels with model sites: %w", err)
+	}
+	for siteRows.Next() {
+		var siteID int64
+		if err := siteRows.Scan(&siteID); err != nil {
+			_ = siteRows.Close()
+			return nil, fmt.Errorf("channels with model site scan: %w", err)
+		}
+		enabledSites[siteID] = struct{}{}
+	}
+	if err := siteRows.Err(); err != nil {
+		_ = siteRows.Close()
+		return nil, fmt.Errorf("channels with model site rows: %w", err)
+	}
+	if err := siteRows.Close(); err != nil {
+		return nil, fmt.Errorf("channels with model site close: %w", err)
+	}
+
+	channels, err := listChannels(query)
 	if err != nil {
 		return nil, fmt.Errorf("channels with model channels: %w", err)
 	}
-	discovered, err := s.DiscoveredModel.List(nil)
+	discovered, err := listDiscoveredModels(query, nil)
 	if err != nil {
 		return nil, fmt.Errorf("channels with model discovery: %w", err)
 	}
-	routed, err := s.routedModelNames()
+	routed, err := routedModelNames(query)
 	if err != nil {
 		return nil, err
 	}
@@ -199,6 +227,11 @@ func (s *DB) ChannelsMatchingModel(pattern string, mode ModelMatchMode) ([]Model
 	for _, channel := range channels {
 		if channel.Status != domain.StatusEnabled {
 			continue
+		}
+		if channel.SiteID != nil {
+			if _, ok := enabledSites[*channel.SiteID]; !ok {
+				continue
+			}
 		}
 		// Candidate order is preference order for equal matches (see pickMatch):
 		// the channel's own list is the upstream truth, an alias is this
@@ -230,8 +263,9 @@ func (s *DB) ChannelsMatchingModel(pattern string, mode ModelMatchMode) ([]Model
 // serves and the upstream name it forwards for them. The forward name is the
 // member's own alias rewrite, falling back to the route's (the legacy
 // route-level mapping) and then to the route pattern itself.
-func (s *DB) routedModelNames() (map[int64][]matchCandidate, error) {
-	rows, err := s.Query(`SELECT rm.channel_id, r.model_pattern,
+// 调用方可传入数据库或事务，保证路由别名与其他模型来源一致。
+func routedModelNames(query sqlExecutor) (map[int64][]matchCandidate, error) {
+	rows, err := query.Query(`SELECT rm.channel_id, r.model_pattern,
 			COALESCE(NULLIF(CASE WHEN json_valid(rm.mapping_json) THEN json_extract(rm.mapping_json,'$.real') END,''),''),
 			COALESCE(NULLIF(CASE WHEN json_valid(r.mapping_json) THEN json_extract(r.mapping_json,'$.real') END,''),'')
 		FROM route_members rm JOIN routes r ON r.id = rm.route_id
@@ -278,20 +312,8 @@ func (s *DB) routedModelNames() (map[int64][]matchCandidate, error) {
 // routes. Members the route already has are not duplicated. A bare create
 // (no ids) stays strict and still fails on a duplicate pattern. Returns the
 // route id and how many members were attached.
+// 候选读取与路由及成员写入共用一个事务快照。
 func (s *DB) CreateRouteWithAutoMatch(rt *domain.Route, matchChannelIDs []int64, mode ModelMatchMode) (int64, int, error) {
-	// The match is computed BEFORE the transaction opens. It reads the catalog,
-	// and a read of the route tables while this transaction is writing them can
-	// only wait for its own writer — the console would see it as "saving a route
-	// never returns". It also keeps the write lock as short as the insert.
-	var matches []ModelChannelMatch
-	if len(matchChannelIDs) > 0 {
-		found, err := s.ChannelsMatchingModel(rt.ModelPattern, mode)
-		if err != nil {
-			return 0, 0, err
-		}
-		matches = found
-	}
-
 	tx, err := s.Begin()
 	if err != nil {
 		return 0, 0, fmt.Errorf("route auto match begin: %w", err)
@@ -300,8 +322,14 @@ func (s *DB) CreateRouteWithAutoMatch(rt *domain.Route, matchChannelIDs []int64,
 
 	routes := &RouteStore{db: s.DB}
 	routeID := int64(0)
+	var matches []ModelChannelMatch
 	if len(matchChannelIDs) > 0 {
 		existing, err := routes.GetByModelAnyTx(tx, rt.ModelPattern)
+		if err != nil {
+			return 0, 0, err
+		}
+		// 在事务写入前读取全部候选来源，确保匹配结果与随后创建成员使用同一数据库快照。
+		matches, err = s.channelsMatchingModel(tx, rt.ModelPattern, mode)
 		if err != nil {
 			return 0, 0, err
 		}
@@ -351,6 +379,7 @@ func (s *DB) CreateRouteWithAutoMatch(rt *domain.Route, matchChannelIDs []int64,
 // Channels the route already serves in the target group are neither attached
 // nor counted as skipped — re-running is a plain no-op, so a double click
 // cannot double-attach or look like a failure. An empty request writes nothing.
+// 本次挂载在事务内重新匹配，避免提交过期预览结果。
 func (s *DB) AttachChannelsToRoute(routeID int64, pattern string, mode ModelMatchMode, channelIDs []int64, group string) (int, int, error) {
 	if routeID <= 0 {
 		return 0, 0, errors.New("route id required")
@@ -358,16 +387,16 @@ func (s *DB) AttachChannelsToRoute(routeID int64, pattern string, mode ModelMatc
 	if len(channelIDs) == 0 {
 		return 0, 0, nil
 	}
-	matches, err := s.ChannelsMatchingModel(pattern, mode)
-	if err != nil {
-		return 0, 0, err
-	}
 	tx, err := s.Begin()
 	if err != nil {
 		return 0, 0, fmt.Errorf("attach channels begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	matches, err := s.channelsMatchingModel(tx, pattern, mode)
+	if err != nil {
+		return 0, 0, err
+	}
 	attached, skipped, err := s.attachMatchesTx(tx, routeID, channelIDs, matches, group, pattern)
 	if err != nil {
 		return 0, 0, err
@@ -381,7 +410,8 @@ func (s *DB) AttachChannelsToRoute(routeID int64, pattern string, mode ModelMatc
 // attachMatchesTx creates members in one group for the requested channels that
 // both appear in matches and are not already in that group. Route creation and
 // the console's attach action share it so the two can never drift on what
-// counts as a match.
+// counts as a match. The caller reads matches from tx before any writes.
+// 只把事务快照中仍匹配的所选渠道写入目标分组。
 func (s *DB) attachMatchesTx(tx *sql.Tx, routeID int64, matchChannelIDs []int64, matches []ModelChannelMatch, group, pattern string) (attached, skipped int, err error) {
 	group = NormalizeMemberGroup(group)
 	selected := make(map[int64]struct{}, len(matchChannelIDs))

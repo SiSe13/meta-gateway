@@ -7,7 +7,7 @@ import { ModelWorkspaceLayout } from "./ModelWorkspaceLayout";
 
 beforeEach(() => {
   localStorage.clear();
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
 });
 afterEach(() => {
   cleanup();

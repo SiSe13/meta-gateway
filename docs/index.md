@@ -2,7 +2,7 @@
 layout: home
 
 hero:
-  name: Meta Gateway
+  name: Balbo
   text: 自托管 AI 网关
   tagline: 对下游暴露 OpenAI / Anthropic 兼容协议，对上游聚合多站点渠道与模型，做路由、故障转移、用量计费与审计。
   actions:

@@ -1,6 +1,6 @@
 # 入门
 
-Meta Gateway 是自托管的 AI 网关 + 管理控制台：对下游暴露 OpenAI / Anthropic 兼容协议，对上游聚合多个站点的账号与模型，做路由、故障转移、用量计费与审计。
+Balbo 是自托管的 AI 网关 + 管理控制台：对下游暴露 OpenAI / Anthropic 兼容协议，对上游聚合多个站点的账号与模型，做路由、故障转移、用量计费与审计。
 
 架构上坚持**透明 pass-through**——不改写请求语义、不注入提示词、不伪造响应。
 
@@ -8,7 +8,7 @@ Meta Gateway 是自托管的 AI 网关 + 管理控制台：对下游暴露 OpenA
 
 | 你想做的事 | 看这里 |
 | --- | --- |
-| 先搞清楚它和 Nginx / one-api 有什么不同 | [什么是 Meta Gateway](./what-is-meta-gateway) |
+| 先搞清楚它和 Nginx / one-api 有什么不同 | [什么是 Balbo](./what-is-balbo) |
 | 搞清「站点 / 渠道 / 路由 / 令牌」这些词指的是什么 | [核心概念](./concepts) —— **建议先读这一页** |
 | 立刻跑起来 | [Docker Compose 部署](./quickstart-docker) |
 | 从源码构建 | [源码构建运行](./quickstart-source) |

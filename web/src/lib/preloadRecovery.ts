@@ -20,7 +20,7 @@
  */
 
 /** Session key holding the time of the last automatic reload. */
-const RELOAD_STAMP = "meta-gateway.preload-reload";
+const RELOAD_STAMP = "balbo.preload-reload";
 
 /**
  * How long after an automatic reload another one is refused. Long enough that
@@ -30,7 +30,7 @@ const RELOAD_STAMP = "meta-gateway.preload-reload";
 const RELOAD_COOLDOWN_MS = 30_000;
 
 /** Fired when recovery is refused because it already ran recently. */
-export const PRELOAD_EXHAUSTED_EVENT = "meta-gateway:preload-exhausted";
+export const PRELOAD_EXHAUSTED_EVENT = "balbo:preload-exhausted";
 
 function readStamp(): number {
   try {

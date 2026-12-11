@@ -264,9 +264,11 @@ func (s *Service) persistManagedSpec(id string, spec *SidecarSpec) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(pluginDir, ".meta-gateway.json"), body, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(pluginDir, hostManifestFile), body, 0o600); err != nil {
 		return err
 	}
+	// 新文件写成功后移除旧名文件，避免读取顺序之外再残留一份过期 spec。
+	_ = os.Remove(filepath.Join(pluginDir, legacyHostManifestFile))
 	if err := s.store.UpdateMeta(id, string(body)); err != nil {
 		return err
 	}
@@ -464,6 +466,13 @@ func newPluginKey() (string, error) {
 
 // pluginEnvPrefixes 插件环境变量前缀：新名在前，旧名保留兼容。
 var pluginEnvPrefixes = []string{"BALBO_PLUGIN_", "META_GATEWAY_PLUGIN_"}
+
+// hostManifestFile 是网关在插件目录里持久化的运行时 manifest；
+// legacyHostManifestFile 为改名前的文件名，读取时作为回退。
+const (
+	hostManifestFile       = ".balbo.json"
+	legacyHostManifestFile = ".meta-gateway.json"
+)
 
 func hasPluginEnvPrefix(key string) bool {
 	for _, prefix := range pluginEnvPrefixes {

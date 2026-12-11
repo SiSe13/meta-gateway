@@ -174,8 +174,8 @@ describe("exchange task workspace", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "en");
+    localStorage.setItem("balbo.admin-token", "test-token");
     installFetch();
   });
 
@@ -254,7 +254,7 @@ describe("exchange task workspace", () => {
   });
 
   it("localizes the previous WebDAV result, status and latency", async () => {
-    localStorage.setItem("meta-gateway.locale", "zh-CN");
+    localStorage.setItem("balbo.locale", "zh-CN");
     const original = fetch;
     vi.stubGlobal(
       "fetch",
@@ -564,8 +564,8 @@ describe("exchange task workspace", () => {
 });
 
 it("preserves newer input while testing a connection persists an earlier draft", async () => {
-  localStorage.setItem("meta-gateway.locale", "en");
-  localStorage.setItem("meta-gateway.admin-token", "test-token");
+  localStorage.setItem("balbo.locale", "en");
+  localStorage.setItem("balbo.admin-token", "test-token");
   installFetch();
   const original = fetch;
   vi.stubGlobal(

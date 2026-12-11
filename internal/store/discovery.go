@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -25,6 +26,8 @@ type ReconcileInput struct {
 	// successful snapshot (key -> model names). It is persisted so routing can
 	// pick a key that actually serves the requested model.
 	CredentialModels map[int64][]string
+	// RefreshCredentialID 表示本次仅刷新一个凭据；渠道快照仍合并其他 Key 最近已知的模型。
+	RefreshCredentialID int64
 	// PartialDiscovery marks a snapshot taken while only some of the channel's
 	// API keys returned a model list. Removals recorded from such a snapshot
 	// may be false positives (an unreachable key hides its models from the
@@ -44,7 +47,13 @@ type ReconcileResult struct {
 	DeletedRoutes  int `json:"deleted_routes"`
 }
 
+// List 返回指定渠道或全部渠道的发现模型快照。
 func (s *DiscoveredModelStore) List(channelID *int64) ([]domain.DiscoveredModel, error) {
+	return listDiscoveredModels(s.db, channelID)
+}
+
+// listDiscoveredModels 通过数据库或事务读取模型发现快照。
+func listDiscoveredModels(queryer sqlExecutor, channelID *int64) ([]domain.DiscoveredModel, error) {
 	query := `SELECT id, channel_id, model_name, available, source, latency_ms, checked_at FROM discovered_models`
 	var args []any
 	if channelID != nil {
@@ -52,7 +61,7 @@ func (s *DiscoveredModelStore) List(channelID *int64) ([]domain.DiscoveredModel,
 		args = append(args, *channelID)
 	}
 	query += ` ORDER BY channel_id, model_name`
-	rows, err := s.db.Query(query, args...)
+	rows, err := queryer.Query(query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("discovered model list: %w", err)
 	}
@@ -107,13 +116,38 @@ func (s *DiscoveredModelStore) Reconcile(ctx context.Context, input ReconcileInp
 	}
 	_ = rows.Close()
 
+	checkedAt := input.CheckedAt.UTC().Format(time.RFC3339Nano)
+	if input.RefreshCredentialID > 0 {
+		input.Models, err = mergeCredentialRefreshModels(ctx, tx, input, oldModels)
+		if err != nil {
+			return result, fmt.Errorf("discovery credential merge: %w", err)
+		}
+	}
 	if err = recordModelChanges(tx, input, oldModels); err != nil {
 		return result, err
 	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM discovered_models WHERE channel_id = ?`, input.ChannelID); err != nil {
+	freshModels := map[string]bool{}
+	if input.RefreshCredentialID > 0 {
+		for _, model := range input.CredentialModels[input.RefreshCredentialID] {
+			freshModels[model] = true
+		}
+		if len(input.Models) == 0 {
+			_, err = tx.ExecContext(ctx, `DELETE FROM discovered_models WHERE channel_id=?`, input.ChannelID)
+		} else {
+			models := make(map[string]bool, len(input.Models))
+			for _, model := range input.Models {
+				models[model] = true
+			}
+			args := append([]any{input.ChannelID}, modelArgs(models)...)
+			placeholders := strings.TrimSuffix(strings.Repeat("?,", len(models)), ",")
+			_, err = tx.ExecContext(ctx, `DELETE FROM discovered_models WHERE channel_id=? AND model_name NOT IN (`+placeholders+`)`, args...)
+		}
+		if err != nil {
+			return result, fmt.Errorf("discovery reconcile clear snapshot: %w", err)
+		}
+	} else if _, err = tx.ExecContext(ctx, `DELETE FROM discovered_models WHERE channel_id = ?`, input.ChannelID); err != nil {
 		return result, fmt.Errorf("discovery reconcile clear snapshot: %w", err)
 	}
-	checkedAt := input.CheckedAt.UTC().Format(time.RFC3339Nano)
 	// A renamed upstream model is already adopted. Recreating its original
 	// route on every sync would duplicate weights and evade the old cooldown.
 	aliases := map[string]bool{}
@@ -140,7 +174,20 @@ func (s *DiscoveredModelStore) Reconcile(ctx context.Context, input ReconcileInp
 	}
 
 	for _, model := range input.Models {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO discovered_models (channel_id, model_name, available, source, latency_ms, checked_at) VALUES (?, ?, 1, ?, ?, ?)`, input.ChannelID, model, input.Source, input.LatencyMs, checkedAt); err != nil {
+		if input.RefreshCredentialID == 0 {
+			_, err = tx.ExecContext(ctx, `INSERT INTO discovered_models (channel_id, model_name, available, source, latency_ms, checked_at) VALUES (?, ?, 1, ?, ?, ?)`,
+				input.ChannelID, model, input.Source, input.LatencyMs, checkedAt)
+		} else if freshModels[model] {
+			_, err = tx.ExecContext(ctx, `INSERT INTO discovered_models (channel_id, model_name, available, source, latency_ms, checked_at)
+				VALUES (?, ?, 1, ?, ?, ?)
+				ON CONFLICT(channel_id,model_name) DO UPDATE SET available=1,source=excluded.source,
+				latency_ms=excluded.latency_ms,checked_at=excluded.checked_at`,
+				input.ChannelID, model, input.Source, input.LatencyMs, checkedAt)
+		} else {
+			_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO discovered_models (channel_id, model_name, available, source, latency_ms, checked_at) VALUES (?, ?, 1, ?, ?, ?)`,
+				input.ChannelID, model, input.Source, input.LatencyMs, checkedAt)
+		}
+		if err != nil {
 			return result, fmt.Errorf("discovery reconcile insert snapshot: %w", err)
 		}
 	}
@@ -234,6 +281,85 @@ func (s *DiscoveredModelStore) Reconcile(ctx context.Context, input ReconcileInp
 	for credentialID := range input.CredentialModels {
 		s.credential.InvalidateModelSetFor(credentialID)
 	}
+	return result, nil
+}
+
+func mergeCredentialRefreshModels(
+	ctx context.Context,
+	tx *sql.Tx,
+	input ReconcileInput,
+	oldModels []string,
+) ([]string, error) {
+	selected, ok := input.CredentialModels[input.RefreshCredentialID]
+	if !ok || len(input.CredentialModels) != 1 {
+		return nil, fmt.Errorf("single-credential refresh requires exactly one credential model set")
+	}
+	var siteID int64
+	if err := tx.QueryRowContext(ctx, `SELECT c.site_id FROM credentials c
+		JOIN channels ch ON ch.site_id=c.site_id
+		WHERE ch.id=? AND c.id=? AND lower(c.kind)='api_key'
+		AND c.status='enabled' AND c.secret_enc<>''`,
+		input.ChannelID, input.RefreshCredentialID).Scan(&siteID); err != nil {
+		return nil, fmt.Errorf("credential is not an enabled API key for channel site: %w", err)
+	}
+
+	tracked := make(map[string]struct{})
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT cm.model_name FROM credential_models cm
+		JOIN credentials c ON c.id=cm.credential_id
+		WHERE c.site_id=? AND lower(c.kind)='api_key'`, siteID)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var model string
+		if err := rows.Scan(&model); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		tracked[model] = struct{}{}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+
+	merged := make(map[string]struct{}, len(oldModels)+len(selected))
+	for _, model := range oldModels {
+		if _, known := tracked[model]; !known {
+			// Keep legacy/manual snapshot entries that have no per-key owner.
+			merged[model] = struct{}{}
+		}
+	}
+	rows, err = tx.QueryContext(ctx, `SELECT DISTINCT cm.model_name FROM credential_models cm
+		JOIN credentials c ON c.id=cm.credential_id
+		WHERE c.site_id=? AND lower(c.kind)='api_key' AND c.id<>?`,
+		siteID, input.RefreshCredentialID)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var model string
+		if err := rows.Scan(&model); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		merged[model] = struct{}{}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	for _, model := range selected {
+		merged[model] = struct{}{}
+	}
+
+	result := make([]string, 0, len(merged))
+	for model := range merged {
+		result = append(result, model)
+	}
+	sort.Strings(result)
 	return result, nil
 }
 

@@ -58,7 +58,7 @@ const candidates = [
   { id: 12, model: "gemini-2.5", name: "Gemini channel", enabled: true },
 ];
 const branding = {
-  name: "Meta Gateway",
+  name: "Balbo",
   accent: "#275b85",
   logo_url: "",
   notice: "",
@@ -138,7 +138,7 @@ describe("user management module", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
+    localStorage.setItem("balbo.locale", "en");
   });
   afterEach(cleanup);
 
@@ -265,6 +265,33 @@ describe("user management module", () => {
     expect(screen.getByLabelText("Concurrency limit")).toHaveValue(5);
     expect(saveButton).toHaveAttribute("form");
     expect(saveButton.closest('[data-slot="modal-footer"]')).not.toBeNull();
+  });
+
+  it("does not resend unchanged quotas or concurrency while editing a member", async () => {
+    const calls = renderUsers();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
+      target: { value: "Alice Updated" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      const patch = calls.find(
+        (call) => call.path === "/admin/team/users/2" && call.method === "PATCH",
+      );
+      expect(patch?.body).toEqual({ name: "Alice Updated" });
+    });
+  });
+
+  it("closes an unchanged member editor without sending an empty patch", async () => {
+    const calls = renderUsers();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(
+      calls.some((call) => call.path === "/admin/team/users/2" && call.method === "PATCH"),
+    ).toBe(false);
   });
 
   it("does not repeat the login name in the member heading", async () => {

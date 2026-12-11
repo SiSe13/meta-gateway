@@ -59,7 +59,7 @@ func FetchCatalog(ctx context.Context, client *http.Client, catalogURL string) (
 	}
 	var dashboard catalogDashboard
 	if err := json.Unmarshal(body, &dashboard); err != nil {
-		return nil, fmt.Errorf("catalog returned an unexpected payload: %w", err)
+		return nil, fmt.Errorf("catalog returned an unexpected payload")
 	}
 	type entry struct {
 		name   string

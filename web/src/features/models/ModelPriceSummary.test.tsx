@@ -23,7 +23,7 @@ const quote: ModelPriceQuote = {
   cache_known: true,
 };
 beforeEach(() => {
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
   setCurrency({ symbol: "$", rate: 1 });
 });
 afterEach(cleanup);

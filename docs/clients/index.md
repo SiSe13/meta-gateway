@@ -1,6 +1,6 @@
 # 接入
 
-Meta Gateway 对下游暴露 OpenAI 与 Anthropic 兼容协议。多数客户端只需要改两处：**API Base URL** 指向网关，**API Key** 填管理后台颁发的下游令牌。
+Balbo 对下游暴露 OpenAI 与 Anthropic 兼容协议。多数客户端只需要改两处：**API Base URL** 指向网关，**API Key** 填管理后台颁发的下游令牌。
 
 | 客户端类别 | Base URL | 传输协议 | 鉴权填法 |
 | --- | --- | --- | --- |

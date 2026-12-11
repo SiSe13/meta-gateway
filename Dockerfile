@@ -24,7 +24,7 @@ COPY . .
 COPY --from=web-builder /build/internal/webui/dist ./internal/webui/dist
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
     -ldflags="-s -w -X github.com/lan/balbo/internal/buildinfo.Version=${VERSION} -X github.com/lan/balbo/internal/buildinfo.Commit=${COMMIT}" \
-    -o /bin/meta-gateway ./cmd/server
+    -o /bin/balbo ./cmd/server
 
 FROM alpine:3.22
 # libstdc++ is for hosted plugin processes, not for the gateway itself: a
@@ -32,15 +32,18 @@ FROM alpine:3.22
 # ("node") and ship its program instead of a per-platform binary. tar is what the
 # provider host unpacks npm tarballs with.
 RUN apk add --no-cache ca-certificates curl nodejs tar \
-    && addgroup -S -g 10001 metagateway \
-    && adduser -S -D -H -u 10001 -G metagateway metagateway \
-    && install -d -o metagateway -g metagateway -m 0700 /data /data/backups /update
-COPY --from=builder /bin/meta-gateway /usr/local/bin/meta-gateway
+    && addgroup -S -g 10001 balbo \
+    && adduser -S -D -H -u 10001 -G balbo balbo \
+    && install -d -o balbo -g balbo -m 0700 /data /data/backups /update
+COPY --from=builder /bin/balbo /usr/local/bin/balbo
+# 兼容改名前的运维命令（如 docker exec <容器> meta-gateway restore --from ...）。
+RUN ln -s /usr/local/bin/balbo /usr/local/bin/meta-gateway
 # /update is the one-click update's state volume (see tools/compose-updater). It is
 # created here, owned by the runtime user, for the same reason /data is: a fresh
 # named volume inherits the ownership of the image's directory, and without this
 # the gateway would get EACCES writing its update request.
-USER metagateway:metagateway
+# UID/GID 保持 10001 不变，已有数据卷的属主无需调整。
+USER balbo:balbo
 WORKDIR /data
 EXPOSE 4100
-ENTRYPOINT ["meta-gateway"]
+ENTRYPOINT ["balbo"]

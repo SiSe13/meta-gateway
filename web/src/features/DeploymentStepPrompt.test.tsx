@@ -14,8 +14,8 @@ afterEach(() => {
 });
 
 function mount(children: ReactNode) {
-  localStorage.setItem("meta-gateway.locale", "en");
-  localStorage.setItem("meta-gateway.admin-token", "session-token");
+  localStorage.setItem("balbo.locale", "en");
+  localStorage.setItem("balbo.admin-token", "session-token");
   return render(
     <QueryClientProvider
       client={

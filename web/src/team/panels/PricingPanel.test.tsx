@@ -10,7 +10,7 @@ import { PricingPanel } from "./PricingPanel";
 afterEach(cleanup);
 beforeEach(() => {
   localStorage.clear();
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
 });
 
 describe("team pricing settings", () => {
@@ -45,7 +45,7 @@ describe("team pricing settings", () => {
       settings: {
         mode: "team" as const,
         branding: {
-          name: "Meta Gateway",
+          name: "Balbo",
           logo_url: "",
           accent: "#275b85",
           notice: "",

@@ -46,7 +46,7 @@ function mount() {
 
 beforeEach(() => {
   localStorage.clear();
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => ({
@@ -72,14 +72,14 @@ afterEach(() => {
 });
 
 it("uses the MetaAPI layout while preserving existing color preferences", () => {
-  localStorage.setItem("meta-gateway.theme", "dark");
-  localStorage.setItem("meta-gateway.appearance", "classic");
+  localStorage.setItem("balbo.theme", "dark");
+  localStorage.setItem("balbo.appearance", "classic");
   mount();
   expect(document.querySelector(".theme-metapi")).toBeInTheDocument();
   expect(document.querySelector(".console-sidebar")).toBeInTheDocument();
   expect(screen.getByLabelText("Preferences")).toHaveTextContent("metapi/dark");
-  expect(localStorage.getItem("meta-gateway.appearance")).toBe("classic");
-  expect(localStorage.getItem("meta-gateway.theme")).toBe("dark");
+  expect(localStorage.getItem("balbo.appearance")).toBe("classic");
+  expect(localStorage.getItem("balbo.theme")).toBe("dark");
   expect(screen.queryByRole("radio", { name: /Classic console|Modern workspace/ })).toBeNull();
 });
 
@@ -96,10 +96,10 @@ it("follows the desktop color scheme until the operator chooses one", () => {
   mount();
   expect(screen.getByLabelText("Preferences")).toHaveTextContent("metapi/dark");
   expect(document.documentElement.classList.contains("dark")).toBe(true);
-  expect(localStorage.getItem("meta-gateway.theme")).toBeNull();
+  expect(localStorage.getItem("balbo.theme")).toBeNull();
   fireEvent.click(screen.getByRole("switch", { name: "Light and dark" }));
   expect(screen.getByLabelText("Preferences")).toHaveTextContent("metapi/light");
-  expect(localStorage.getItem("meta-gateway.theme")).toBe("light");
+  expect(localStorage.getItem("balbo.theme")).toBe("light");
 });
 
 it("applies a preset palette without changing the layout or color scheme", () => {
@@ -118,9 +118,9 @@ it("applies a preset palette without changing the layout or color scheme", () =>
 it("syncs palette changes made in another tab", () => {
   mount();
   act(() => {
-    localStorage.setItem("meta-gateway.palette", "sakura");
+    localStorage.setItem("balbo.palette", "sakura");
     window.dispatchEvent(
-      new StorageEvent("storage", { key: "meta-gateway.palette", storageArea: localStorage }),
+      new StorageEvent("storage", { key: "balbo.palette", storageArea: localStorage }),
     );
   });
   expect(document.documentElement.dataset.palette).toBe("sakura");
@@ -146,15 +146,15 @@ it("applies and persists background, card style, and density preferences", () =>
   expect(document.documentElement.dataset.background).toBe("mist");
   expect(document.documentElement.dataset.cardStyle).toBe("outlined");
   expect(document.documentElement.dataset.density).toBe("compact");
-  expect(localStorage.getItem("meta-gateway.background")).toBe("mist");
-  expect(localStorage.getItem("meta-gateway.card-style")).toBe("outlined");
-  expect(localStorage.getItem("meta-gateway.density")).toBe("compact");
+  expect(localStorage.getItem("balbo.background")).toBe("mist");
+  expect(localStorage.getItem("balbo.card-style")).toBe("outlined");
+  expect(localStorage.getItem("balbo.density")).toBe("compact");
 
   fireEvent.click(screen.getByRole("button", { name: "Reset to defaults" }));
   expect(document.documentElement.dataset.background).toBe("paper");
   expect(document.documentElement.dataset.cardStyle).toBe("raised");
   expect(document.documentElement.dataset.density).toBe("standard");
-  expect(localStorage.getItem("meta-gateway.background")).toBe("paper");
-  expect(localStorage.getItem("meta-gateway.card-style")).toBe("raised");
-  expect(localStorage.getItem("meta-gateway.density")).toBe("standard");
+  expect(localStorage.getItem("balbo.background")).toBe("paper");
+  expect(localStorage.getItem("balbo.card-style")).toBe("raised");
+  expect(localStorage.getItem("balbo.density")).toBe("standard");
 });

@@ -6,7 +6,7 @@ import { I18nProvider } from "../i18n";
 import { SessionProvider } from "../session";
 import { SiteNewsPanel } from "./SiteNewsPanel";
 
-const SEEN_KEY = "meta-gateway.site-news-seen";
+const SEEN_KEY = "balbo.site-news-seen";
 
 const response = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -61,9 +61,9 @@ describe("upstream notices panel", () => {
   beforeEach(() => {
     // A signed-in console: the panel reads the admin API, so the session has to
     // hand it a client. The fetch itself is stubbed above.
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.admin-token", "test-token");
     // The assertions below read the console's Chinese copy.
-    localStorage.setItem("meta-gateway.locale", "zh-CN");
+    localStorage.setItem("balbo.locale", "zh-CN");
     // `shouldAdvanceTime` keeps testing-library's waitFor alive: with a hard fake
     // clock its own polling never fires.
     vi.useFakeTimers({ shouldAdvanceTime: true });

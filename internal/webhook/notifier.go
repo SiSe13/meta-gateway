@@ -203,7 +203,7 @@ func (n *Notifier) deliverWebhook(ctx context.Context, legacyURL, alertURL strin
 		return false
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "meta-gateway-alert/1")
+	req.Header.Set("User-Agent", "balbo-alert/1")
 	resp, err := n.client.Do(req)
 	if err != nil {
 		log.Printf("alert: webhook %s: %v", title, err)
@@ -282,7 +282,7 @@ func (n *Notifier) deliverSMTP(cfg AlertConfig, title, message string) bool {
 	addr := net.JoinHostPort(cfg.SMTPHost, strconv.Itoa(port))
 	body := "From: " + cfg.SMTPFrom + "\r\n" +
 		"To: " + cfg.SMTPTo + "\r\n" +
-		"Subject: [meta-gateway] " + title + "\r\n" +
+		"Subject: [Balbo] " + title + "\r\n" +
 		"Content-Type: text/plain; charset=UTF-8\r\n\r\n" +
 		message
 	conn, err := net.DialTimeout("tcp", addr, smtpDialTimeout)
@@ -381,7 +381,7 @@ func (n *Notifier) Notify(ctx context.Context, kind Kind, channelID int64, chann
 		return false
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "meta-gateway-webhook/1")
+	req.Header.Set("User-Agent", "balbo-webhook/1")
 	go func() {
 		resp, err := n.client.Do(req)
 		if err != nil {

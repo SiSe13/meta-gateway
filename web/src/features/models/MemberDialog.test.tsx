@@ -17,7 +17,7 @@ const member = {
   price_prompt_per_1k: 1,
 };
 function mount() {
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
   const save = vi.fn();
   render(
     <I18nProvider>
@@ -64,7 +64,7 @@ function upstreamOptionLabels() {
 }
 const blankTarget = "Blank (forward the route name)";
 it("offers the selected channel's own models as upstream name suggestions", async () => {
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
   const save = vi.fn();
   render(
     <I18nProvider>
@@ -97,7 +97,7 @@ it("offers the selected channel's own models as upstream name suggestions", asyn
   });
 });
 it("suggests models from the member's own channel while editing", () => {
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
   render(
     <I18nProvider>
       <MemberDialog
@@ -118,7 +118,7 @@ it("suggests models from the member's own channel while editing", () => {
   expect(upstreamOptionLabels()).toEqual([blankTarget, "gpt-4o", "Custom model name"]);
 });
 it("resets the upstream target when the channel changes", async () => {
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
   const save = vi.fn();
   render(
     <I18nProvider>
@@ -154,7 +154,7 @@ it("resets the upstream target when the channel changes", async () => {
   expect(save).toHaveBeenCalledWith({ channel_id: 6, mapping_json: "" });
 });
 it("abandons a custom upstream name when the channel changes", async () => {
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
   const save = vi.fn();
   render(
     <I18nProvider>
@@ -192,7 +192,7 @@ it("abandons a custom upstream name when the channel changes", async () => {
 });
 // Clicking the custom row is a promise to type, not a choice of "nothing".
 it("keeps the picked upstream name when the custom row is clicked by mistake", async () => {
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
   const save = vi.fn();
   render(
     <I18nProvider>

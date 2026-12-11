@@ -3,6 +3,7 @@ package siteprobe
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/lan/balbo/internal/adapters"
 	"github.com/lan/balbo/internal/domain"
+	"github.com/lan/balbo/internal/outbound"
 	"github.com/lan/balbo/internal/store"
 )
 
@@ -35,6 +37,15 @@ type fixture struct {
 	channelID int64
 	routeID   int64
 	memberID  int64
+}
+
+func siteProbeTestClient(t testing.TB) *http.Client {
+	t.Helper()
+	policy, err := outbound.NewPolicy(outbound.Options{AllowCIDRs: []string{"127.0.0.0/8", "::1/128"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return outbound.NewClient(policy, outbound.ClientOptions{})
 }
 
 // newFixture wires one site (with a probe source pointed at a fake status page),
@@ -78,7 +89,7 @@ func newFixture(t *testing.T, source *ratioSource, monitor, route string) *fixtu
 	}
 	return &fixture{
 		db:        db,
-		service:   NewService(db, nil, nil),
+		service:   NewService(db, nil, siteProbeTestClient(t)),
 		siteID:    siteID,
 		channelID: channelID,
 		routeID:   routeID,
@@ -351,6 +362,75 @@ func TestFailedCollectionProducesNoVerdictAndNoAction(t *testing.T) {
 	}
 }
 
+func TestFailedTransitCollectionPersistsOnlySafeErrorSummary(t *testing.T) {
+	db, err := store.OpenTest(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/.well-known/ai-transit.json" {
+			_, _ = fmt.Fprintf(w, `{"snapshot_url":%q}`, server.URL+"/snapshot?token=snapshot-secret")
+			return
+		}
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer server.Close()
+
+	siteID, err := db.Site.Create(&domain.Site{
+		Name: "Transit", BaseURL: server.URL, Platform: "sub2api", Status: domain.StatusEnabled,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := domain.Site{
+		ID: siteID, Name: "Transit", BaseURL: server.URL, Platform: "sub2api",
+		ProbeSourceKind: SourceSub2APITransit, ProbeSourceURL: server.URL,
+	}
+	run, err := NewService(db, nil, siteProbeTestClient(t)).CollectSite(context.Background(), site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run == nil || run.Status != store.SiteProbeRunFailed {
+		t.Fatalf("run = %+v, want failed", run)
+	}
+	if !strings.Contains(run.Error, "HTTP 502") ||
+		strings.Contains(run.Error, "snapshot-secret") ||
+		strings.Contains(run.Error, server.URL) {
+		t.Fatalf("run error = %q, want safe HTTP summary", run.Error)
+	}
+	stored, err := db.LatestSiteProbeRun(siteID)
+	if err != nil || stored == nil {
+		t.Fatalf("load run: run=%+v err=%v", stored, err)
+	}
+	if stored.Error != run.Error {
+		t.Fatalf("stored error = %q, want %q", stored.Error, run.Error)
+	}
+	updated, err := db.Site.GetByID(siteID)
+	if err != nil || updated == nil {
+		t.Fatalf("load site: site=%+v err=%v", updated, err)
+	}
+	if strings.Contains(updated.ProbeLastError, "snapshot-secret") || strings.Contains(updated.ProbeLastError, server.URL) {
+		t.Fatalf("site last error exposes source details: %q", updated.ProbeLastError)
+	}
+}
+
+func TestServiceHTTPClientBlocksPrivateDestinations(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+	policy, err := outbound.NewPolicy(outbound.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(nil, nil, outbound.NewClient(policy, outbound.ClientOptions{}))
+	_, err = service.HTTPClient().Get(server.URL)
+	if !errors.Is(err, outbound.ErrBlocked) {
+		t.Fatalf("private destination error = %v, want outbound.ErrBlocked", err)
+	}
+}
+
 // A route whose members live on one site must not produce rows for another site
 // that merely publishes a model with the same name.
 //
@@ -411,7 +491,7 @@ func TestNameOnlyMatchesAreCandidatesNotRows(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	report, err := NewService(db, nil, nil).Report(DefaultPolicy())
+	report, err := NewService(db, nil, siteProbeTestClient(t)).Report(DefaultPolicy())
 	if err != nil {
 		t.Fatalf("report: %v", err)
 	}
@@ -451,7 +531,7 @@ func TestNameOnlyMatchesAreCandidatesNotRows(t *testing.T) {
 	}
 
 	// And a candidate is never acted on: applying must leave the member alone.
-	actions, err := NewService(db, nil, nil).Apply(context.Background(), ApplyRequest{DryRun: false})
+	actions, err := NewService(db, nil, siteProbeTestClient(t)).Apply(context.Background(), ApplyRequest{DryRun: false})
 	if err != nil {
 		t.Fatalf("apply: %v", err)
 	}
@@ -561,7 +641,7 @@ func TestTrafficAvailabilityDrivesTheVerdictWhenTheSitePublishesNone(t *testing.
 	routeID, _ := db.Route.Create(&domain.Route{ModelPattern: "glm-5.3-flash", Enabled: true})
 	memberID, _ := db.RouteMember.Create(&domain.RouteMember{RouteID: routeID, ChannelID: channelID, Enabled: true, Auto: true, Weight: 100})
 
-	service := NewService(db, nil, nil)
+	service := NewService(db, nil, siteProbeTestClient(t))
 	// EnabledSites resolves an auto source into (kind, url) before collecting;
 	// this test calls the collector directly, so it passes what resolution
 	// produces.
@@ -861,7 +941,7 @@ func TestPriceSourceStoresPricesWithoutAvailability(t *testing.T) {
 	routeID, _ := db.Route.Create(&domain.Route{ModelPattern: "glm-5.3-flash", Enabled: true})
 	memberID, _ := db.RouteMember.Create(&domain.RouteMember{RouteID: routeID, ChannelID: channelID, Enabled: true, Auto: true})
 
-	service := NewService(db, nil, nil)
+	service := NewService(db, nil, siteProbeTestClient(t))
 	site, _ := db.Site.GetByID(siteID)
 	if _, err := service.CollectSite(context.Background(), *site); err != nil {
 		t.Fatalf("collect: %v", err)

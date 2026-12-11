@@ -42,8 +42,8 @@ func TestAdminProxyLogsAnnotateBillingExplanation(t *testing.T) {
 	e := newTeamTestEnv(t)
 	const leak = "leak-this-snapshot-must-never-be-returned"
 	usage := []domain.UsageRecord{
-		{RequestID: "req-bill", ChannelID: 1, Model: "gpt-test", Path: "chat/completions", Status: 200, TotalTokens: 1000, Cost: 0.5, BillingStatus: "settled", BillingEvidence: billingRuleEvidence},
-		{RequestID: "req-bill", ChannelID: 1, Model: "gpt-test", Path: "chat/completions", Status: 200, TotalTokens: 1000, Cost: 0.25, BillingStatus: "estimated", BillingEvidence: billingRuleEvidence},
+		{RequestID: "req-bill", ChannelID: 1, Model: "gpt-test", Path: "chat/completions", Status: 200, PromptTokens: 900, CompletionTokens: 100, TotalTokens: 1000, CacheReadTokens: 100, CacheCreationTokens: 20, Cost: 0.5, BillingStatus: "settled", BillingEvidence: billingRuleEvidence},
+		{RequestID: "req-bill", ChannelID: 1, Model: "gpt-test", Path: "chat/completions", Status: 200, PromptTokens: 800, CompletionTokens: 200, TotalTokens: 1000, Cost: 0.25, BillingStatus: "estimated", BillingEvidence: billingRuleEvidence},
 		{RequestID: "req-legacy", ChannelID: 1, Model: "gpt-test", Path: "chat/completions", Status: 200, TotalTokens: 1000, Cost: 0.1},
 		{RequestID: "req-bad", ChannelID: 1, Model: "gpt-test", Path: "chat/completions", Status: 200, TotalTokens: 1000, Cost: 0.1, BillingStatus: "settled", BillingEvidence: leak},
 	}
@@ -87,6 +87,11 @@ func TestAdminProxyLogsAnnotateBillingExplanation(t *testing.T) {
 		}
 		if entries[0]["status"] != "settled" || entries[1]["status"] != "estimated" {
 			t.Fatalf("req-bill statuses = %v/%v", entries[0]["status"], entries[1]["status"])
+		}
+		if entries[0]["cost"] != 0.5 || entries[0]["prompt_tokens"] != float64(900) ||
+			entries[0]["completion_tokens"] != float64(100) || entries[0]["cache_read_tokens"] != float64(100) ||
+			entries[0]["cache_creation_tokens"] != float64(20) {
+			t.Fatalf("req-bill usage breakdown = %#v", entries[0])
 		}
 		evidence, ok := entries[0]["evidence"].(map[string]any)
 		if !ok || evidence["owner"] != "model:gpt-test" || evidence["revision"] != float64(7) {
@@ -135,7 +140,13 @@ func TestMemberRequestsCarryNoBillingExplanation(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.db.ProxyLog.Insert(&domain.ProxyLog{RequestID: "req-m", ChannelID: 1, Model: "gpt-test", Status: 200, Attempt: 1}); err != nil {
+	if _, err := e.db.ProxyLog.Insert(&domain.ProxyLog{
+		RequestID: "req-m", ChannelID: 1, Model: "gpt-test", Status: 200, Attempt: 1,
+		TokensPerSecond: 18.5, ClientIP: "203.0.113.20",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.Exec(`UPDATE proxy_logs SET tokens_per_second=? WHERE request_id=?`, 18.5, "req-m"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.db.Usage.Insert(&domain.UsageRecord{
@@ -149,6 +160,14 @@ func TestMemberRequestsCarryNoBillingExplanation(t *testing.T) {
 	raw := alice.request("GET", "/me/requests", nil, 200)
 	if bytes.Contains(raw, []byte(owner)) || bytes.Contains(raw, []byte("billing")) {
 		t.Fatalf("member request list leaked the billing snapshot: %s", raw)
+	}
+	var memberRows []map[string]any
+	if err := json.Unmarshal(raw, &memberRows); err != nil || len(memberRows) != 1 {
+		t.Fatalf("decode member requests: rows=%#v err=%v", memberRows, err)
+	}
+	if memberRows[0]["client_ip"] != "203.0.113.20" ||
+		memberRows[0]["tokens_per_second"] != float64(18.5) {
+		t.Fatalf("member request latency details = %#v", memberRows[0])
 	}
 	if !bytes.Contains(e.admin("GET", "/admin/proxy-logs?limit=10", nil, 200), []byte(owner)) {
 		t.Fatal("admin logs did not annotate the same request")

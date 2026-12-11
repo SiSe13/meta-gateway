@@ -72,7 +72,7 @@ curl -X POST -H "Authorization: Bearer <session_token>" \
 **同一次请求只会出现在列表里一次**，无论中间轮换过几个渠道。每次上游尝试仍然各写一行原始记录（这是审计、健康统计与计费回执的依据），但除最后一次外都会被标记为「已合并」，列表只显示每条请求**最终的那一行**，并把之前的尝试作为**故障转移链路**附在这一行上：
 
 - **行内**：渠道列下方有一条紧凑链路 `渠道A 429 → 渠道B 502 → 渠道C ✓`，一眼看出试过谁、死在哪；
-- **展开**：「故障转移链路」面板按顺序列出每一跳的渠道（可点击跳转）、实际请求的模型、状态码、耗时，以及**该跳上游返回的原始错误文本**，最后一跳标「最终采用」；
+- **展开**：「故障转移链路」面板按顺序列出每一跳的渠道（可点击跳转）、实际请求的模型、状态码、耗时，以及安全的状态摘要，最后一跳标「最终采用」；上游原始错误正文不会落库；
 - **CSV 导出**：失败链路会导出成 `渠道A 429 (upstream_429) → 渠道B 502 (upstream_5xx)` 一行。
 
 几个口径随之对齐：
@@ -102,9 +102,20 @@ curl -s -H "Authorization: Bearer <session_token>" \
   "https://<host>/admin/proxy-logs?downstream_key_id=3&status=failed"
 ```
 
+慢请求筛选使用 `slow_only=true`，阈值为 5 秒，并在结果上限前执行；管理端与成员端都支持该条件：
+
+```text
+GET /admin/proxy-logs?slow_only=true&limit=100
+GET /me/requests?slow_only=true
+```
+
+管理端的 `upstream_request_id` 精确筛选会匹配故障转移链中的任一跳，并返回整次请求；不用先猜该 ID 是否属于最终采用的渠道。
+
 ### 全文检索与 FTS5
 
 日志支持全文检索。索引列：`model`、`error_brief`、`error_detail`、`path`、`request_id`、`upstream_request_id`、`upstream_url`、`client_ua`——所以「哪些请求来自 opencode」直接搜 `opencode` 即可。
+
+`error_detail`、`probe_results.error`、`keepalive_events.error`、`site_probe_runs.error` 与 `sites.probe_last_error` 只保存 HTTP 状态摘要或通用失败类别；不会保存上游响应正文、底层传输错误字符串或完整来源 URL，以免上游回显的凭据或请求内容进入日志。第三方目录状态只保留来源 origin。普通 `/v1` 错误正文仍透明返回给客户端，后台探测/保活仅记录结果摘要。此保护只作用于新写入的记录，不会自动改写已有记录。
 
 **FTS5 索引的列是固定的**：启动时 `logfts.go` 会比对 `PRAGMA table_info(proxy_logs_fts)` 与期望列，缺列就 drop 表 + 触发器再重建。
 

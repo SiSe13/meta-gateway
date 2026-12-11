@@ -9,6 +9,7 @@ import { ConfirmProvider } from "./components/ConfirmProvider";
 import { App } from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { installPreloadRecovery } from "./lib/preloadRecovery";
+import { migrateLegacyStorageKeys } from "./lib/storageMigration";
 import { UnsavedChangesBoundary } from "./lib/RouterBoundary";
 import "./styles.css";
 import "./styles/tokens.css";
@@ -41,6 +42,9 @@ const queryClient = new QueryClient({
     mutations: { retry: false },
   },
 });
+
+// 改名前写入的 meta-gateway.* 存储键须在任何模块读取之前迁移到 balbo.*。
+migrateLegacyStorageKeys();
 
 // A tab opened before a deploy runs the old build while the server only has the
 // new chunks; reloading once picks up the shell that matches them.

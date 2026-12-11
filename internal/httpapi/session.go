@@ -292,7 +292,7 @@ func (h *sessionHandler) setup(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]string{
 		"secret":      secret,
-		"otpauth_uri": totp.URI("MetaGateway", "admin", secret),
+		"otpauth_uri": totp.URI("Balbo", "admin", secret),
 	})
 }
 

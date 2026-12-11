@@ -176,7 +176,13 @@ func (s *UsageStore) List(filter UsageFilter) ([]domain.UsageRecord, error) {
 		record.Stream = stream != 0
 		result = append(result, record)
 	}
-	return result, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("usage list close: %w", err)
+	}
+	return result, nil
 }
 
 // Summary aggregates usage within a scope.
@@ -258,7 +264,7 @@ func (s *UsageStore) attachAvgLatency(summary *domain.UsageSummary, scope UsageS
 		return nil
 	}
 	query := `SELECT CAST(COALESCE(AVG(latency_ms),0) AS INTEGER) FROM proxy_logs`
-	where := []string{"status >= 200", "status < 300"}
+	where := []string{"status >= 200", "status < 300", "merged_into IS NULL"}
 	args := []any{}
 	if scope.DownstreamKeyID != nil {
 		where = append(where, "downstream_key_id = ?")
@@ -589,22 +595,32 @@ func (s *UsageStore) BillingByRequestIDs(ids []string) (map[string][]domain.Bill
 			args[i] = id
 		}
 		rows, err := s.db.Query(
-			`SELECT request_id, billing_status, billing_evidence FROM usage_records WHERE request_id IN (`+placeholders+`) ORDER BY id`,
+			`SELECT request_id, billing_status, billing_evidence, cost, prompt_tokens, completion_tokens, total_tokens, cache_read_tokens, cache_creation_tokens
+			FROM usage_records WHERE request_id IN (`+placeholders+`) ORDER BY id`,
 			args...,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("usage billing by request: %w", err)
 		}
 		for rows.Next() {
-			var requestID, status, evidence string
-			if err := rows.Scan(&requestID, &status, &evidence); err != nil {
+			var explanation domain.BillingExplanation
+			var requestID, evidence string
+			if err := rows.Scan(
+				&requestID,
+				&explanation.Status,
+				&evidence,
+				&explanation.Cost,
+				&explanation.PromptTokens,
+				&explanation.CompletionTokens,
+				&explanation.TotalTokens,
+				&explanation.CacheReadTokens,
+				&explanation.CacheCreationTokens,
+			); err != nil {
 				rows.Close()
 				return nil, fmt.Errorf("usage billing by request scan: %w", err)
 			}
-			out[requestID] = append(out[requestID], domain.BillingExplanation{
-				Status:   status,
-				Evidence: billingEvidenceJSON(evidence),
-			})
+			explanation.Evidence = billingEvidenceJSON(evidence)
+			out[requestID] = append(out[requestID], explanation)
 		}
 		err = rows.Err()
 		rows.Close()

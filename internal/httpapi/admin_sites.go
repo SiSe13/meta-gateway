@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/lan/balbo/internal/adapters"
@@ -181,8 +180,7 @@ func validateSite(site *domain.Site) string {
 	if site.Name == "" {
 		return "name is required"
 	}
-	parsed, err := url.Parse(site.BaseURL)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+	if !validHTTPBaseURL(site.BaseURL) {
 		return "base_url must be an http(s) URL"
 	}
 	if site.Status != domain.StatusEnabled && site.Status != domain.StatusDisabled {
@@ -209,6 +207,7 @@ func (h *AdminHandler) createSite(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
+	markAuditResource(r, "site", id)
 	created, err := h.db.Site.GetByID(id)
 	if err != nil {
 		writeStoreError(w, err)
@@ -252,7 +251,7 @@ func (h *AdminHandler) updateSite(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "site not found")
 		return
 	}
-	// Store.Update 整体覆盖四个字段；用指针区分"未传"与"传空"，未传字段保留原值。
+	// 用指针区分"未传"与"传空"，保存时只写本次明确提交的字段。
 	var req struct {
 		Name     *string `json:"name"`
 		BaseURL  *string `json:"base_url"`
@@ -280,8 +279,20 @@ func (h *AdminHandler) updateSite(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, msg)
 		return
 	}
-	site.ID = id
-	if err := h.db.Site.Update(&site); err != nil {
+	var name, baseURL, platform, status *string
+	if req.Name != nil {
+		name = &site.Name
+	}
+	if req.BaseURL != nil {
+		baseURL = &site.BaseURL
+	}
+	if req.Platform != nil {
+		platform = &site.Platform
+	}
+	if req.Status != nil {
+		status = &site.Status
+	}
+	if err := h.db.Site.UpdateFields(id, name, baseURL, platform, status); err != nil {
 		writeStoreError(w, err)
 		return
 	}

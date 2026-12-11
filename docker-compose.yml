@@ -70,6 +70,8 @@ services:
       # External site-probe history (one row per monitored model per site per
       # round) is pruned daily; 0 disables the pruner.
       SITE_PROBE_RETENTION_DAYS: "${SITE_PROBE_RETENTION_DAYS:-7}"
+      PROXY_LOG_RETENTION_DAYS: "${PROXY_LOG_RETENTION_DAYS:-30}"
+      USAGE_RETENTION_DAYS: "${USAGE_RETENTION_DAYS:-365}"
       SITE_PROBE_INTERVAL_SECONDS: "${SITE_PROBE_INTERVAL_SECONDS:-900}"
       SITE_PROBE_JITTER_SECONDS: "${SITE_PROBE_JITTER_SECONDS:-120}"
       # Upstream notice-board reader (dashboard "站点消息"). Env bootstrap for the

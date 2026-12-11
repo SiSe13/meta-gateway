@@ -148,3 +148,29 @@ func TestParkedChannelStaysEditable(t *testing.T) {
 		t.Fatalf("limit = %v, want the saved 50", updated.UsageLimitCost)
 	}
 }
+
+func TestExplicitChannelDisableWinsOverBudgetRelease(t *testing.T) {
+	base, _, db := setupServer(t, "http://127.0.0.1:1")
+	_, conn := postConnection(t, base, "admin-secret", map[string]any{
+		"base_url": "https://api.example.com",
+		"secret":   "sk-test",
+	})
+	if _, err := db.Exec(`UPDATE channels SET status=?, usage_limit_hit='cost', usage_limit_hit_at=datetime('now') WHERE id=?`,
+		domain.StatusAutoDisabled, conn.Channel.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	status, body := adminJSONBody(t, base, "admin-secret", http.MethodPut,
+		fmt.Sprintf("/admin/channels/%d", conn.Channel.ID),
+		map[string]any{"status": domain.StatusDisabled, "usage_limit_cost": 50})
+	if status != http.StatusOK {
+		t.Fatalf("explicit disable and limit update: status=%d body=%s", status, body)
+	}
+	var updated domain.Channel
+	if err := json.Unmarshal(body, &updated); err != nil {
+		t.Fatal(err)
+	}
+	if updated.Status != domain.StatusDisabled {
+		t.Fatalf("status=%q, want explicit manual disable", updated.Status)
+	}
+}

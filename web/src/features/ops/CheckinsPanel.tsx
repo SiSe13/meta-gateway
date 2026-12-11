@@ -115,8 +115,9 @@ export function CheckinsPanel() {
     );
   }, [runtime.data, scheduleDraft]);
   const saveSchedule = useAdminMutation({
-    mutationFn: (next: { enabled: boolean; cron: string }) => {
-      const editable = runtime.data?.editable;
+    mutationFn: async (next: { enabled: boolean; cron: string }) => {
+      const { data } = await runtime.refetch({ throwOnError: true });
+      const editable = data?.editable;
       if (!editable) throw new Error("runtime settings unavailable");
       return s.updateRuntimeSettings({
         ...editable,

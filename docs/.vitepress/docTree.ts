@@ -42,7 +42,7 @@ export const SECTIONS: DocSection[] = [
 				text: '起步',
 				items: [
 					{ text: '概览', link: '/guide/' },
-					{ text: '什么是 Meta Gateway', link: '/guide/what-is-meta-gateway' },
+					{ text: '什么是 Balbo', link: '/guide/what-is-balbo' },
 					{ text: '核心概念', link: '/guide/concepts' },
 				],
 			},

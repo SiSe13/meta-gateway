@@ -22,11 +22,11 @@ it("resumes observing an update after remount without submitting it twice", asyn
   const apply = await screen.findByRole("button", { name: /Update to v4\.0\.0-beta\.2/ });
   await waitFor(() => expect(apply).toBeEnabled());
   fireEvent.click(apply);
-  await waitFor(() => expect(sessionStorage.getItem("meta-gateway.update-watch")).not.toBeNull());
-  const before = sessionStorage.getItem("meta-gateway.update-watch");
+  await waitFor(() => expect(sessionStorage.getItem("balbo.update-watch")).not.toBeNull());
+  const before = sessionStorage.getItem("balbo.update-watch");
   first.unmount();
   mount(<UpdateDialog update={props} onClose={() => {}} />);
-  expect(sessionStorage.getItem("meta-gateway.update-watch")).toBe(before);
+  expect(sessionStorage.getItem("balbo.update-watch")).toBe(before);
   expect(
     fetcher.mock.calls.filter(([path]) => String(path).includes("/self-update/apply")),
   ).toHaveLength(1);
@@ -109,8 +109,8 @@ it("keeps manual checking out of the dialog when update checks are off", async (
 });
 
 function mount(children: ReactNode, locale = "en") {
-  localStorage.setItem("meta-gateway.locale", locale);
-  localStorage.setItem("meta-gateway.admin-token", "session-token");
+  localStorage.setItem("balbo.locale", locale);
+  localStorage.setItem("balbo.admin-token", "session-token");
   return render(
     <QueryClientProvider
       client={

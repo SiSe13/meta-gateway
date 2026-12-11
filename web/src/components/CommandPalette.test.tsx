@@ -44,7 +44,7 @@ afterEach(() => {
 
 function mount(role: ConsoleRole | null) {
   identity.role = role;
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   // Even cached staff results must not be visible to members.
   qc.setQueryData(["command-search", "Models"], {

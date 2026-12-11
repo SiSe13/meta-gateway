@@ -77,7 +77,15 @@ func TestMain(m *testing.M) {
 // production builds.
 func NewTestRouter(t *testing.T, cfg *config.Config, db *store.DB, enc *crypto.Encrypter) http.Handler {
 	t.Helper()
-	return newTestRouterWithDeps(t, cfg, db, enc, Dependencies{})
+	testCfg := config.Config{}
+	if cfg != nil {
+		testCfg = *cfg
+		testCfg.OutboundAllowCIDRs = append([]string(nil), cfg.OutboundAllowCIDRs...)
+	}
+	// Integration tests use loopback mock servers; keep that exception inside
+	// the test router so production retains the default private-network block.
+	testCfg.OutboundAllowCIDRs = append(testCfg.OutboundAllowCIDRs, "127.0.0.0/8", "::1/128")
+	return newTestRouterWithDeps(t, &testCfg, db, enc, Dependencies{})
 }
 
 func newTestRouterWithDeps(t *testing.T, cfg *config.Config, db *store.DB, enc *crypto.Encrypter, deps Dependencies) http.Handler {

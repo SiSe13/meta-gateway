@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"testing"
 
 	"github.com/lan/balbo/internal/domain"
@@ -132,6 +133,96 @@ func TestUsageCacheSyncIsAbsoluteOrderedAndResetSafe(t *testing.T) {
 	db.DownstreamKey.setCachedUsageIfEpoch(id, 40, 0, epoch)
 	if got := db.DownstreamKey.byID[id].QuotaUsedTokens; got != 0 {
 		t.Fatalf("callback from before reset restored old usage: %d", got)
+	}
+}
+
+func TestDownstreamKeyUpdateFieldsPreservesConcurrentChanges(t *testing.T) {
+	db, err := OpenTest(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	key := &domain.DownstreamKey{
+		TokenHash: "hash-partial-update", Name: "before", Enabled: true, Scopes: "relay",
+		ModelAllowlist: "old-model", QuotaTotalTokens: 1000,
+	}
+	id, err := db.DownstreamKey.Create(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale, err := db.DownstreamKey.GetByID(id)
+	if err != nil || stale == nil {
+		t.Fatalf("get key: %+v err=%v", stale, err)
+	}
+
+	// 模拟另一个管理操作先修改了本次请求未提交的字段。
+	if _, err := db.Exec(`UPDATE downstream_keys SET model_allowlist=?, quota_used_tokens=?, quota_used_cost=? WHERE id=?`,
+		"new-model", 80, 1.25, id); err != nil {
+		t.Fatal(err)
+	}
+	stale.Name = "after"
+	if err := db.DownstreamKey.UpdateFields(stale, map[string]bool{"name": true}, false); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.DownstreamKey.GetByID(id)
+	if err != nil || got == nil {
+		t.Fatalf("read updated key: %+v err=%v", got, err)
+	}
+	if got.Name != "after" || got.ModelAllowlist != "new-model" || got.QuotaUsedTokens != 80 || got.QuotaUsedCost != 1.25 {
+		t.Fatalf("partial update lost concurrent fields: %+v", got)
+	}
+}
+
+func TestDownstreamKeyUpdateFieldsResetsUsageAtomically(t *testing.T) {
+	db, err := OpenTest(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	key := &domain.DownstreamKey{
+		TokenHash: "hash-atomic-reset", Name: "before", Enabled: true, Scopes: "relay",
+		QuotaUsedTokens: 90, QuotaUsedCost: 3.5,
+	}
+	id, err := db.DownstreamKey.Create(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE downstream_keys SET quota_used_tokens=?, quota_used_cost=? WHERE id=?`, 90, 3.5, id); err != nil {
+		t.Fatal(err)
+	}
+	key.ID = id
+	key.Name = "after"
+	if err := db.DownstreamKey.UpdateFields(key, map[string]bool{"name": true}, true); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.DownstreamKey.GetByID(id)
+	if err != nil || got == nil {
+		t.Fatalf("read reset key: %+v err=%v", got, err)
+	}
+	if got.Name != "after" || got.QuotaUsedTokens != 0 || got.QuotaUsedCost != 0 {
+		t.Fatalf("configuration and quota reset did not commit together: %+v", got)
+	}
+}
+
+func TestDownstreamKeyMissingMutationsReturnNoRows(t *testing.T) {
+	db, err := OpenTest(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	const missingID = 987654321
+	key := &domain.DownstreamKey{ID: missingID, Name: "missing"}
+	if err := db.DownstreamKey.UpdateFields(key, map[string]bool{"name": true}, false); err != sql.ErrNoRows {
+		t.Fatalf("UpdateFields missing key error=%v want sql.ErrNoRows", err)
+	}
+	if err := db.DownstreamKey.Delete(missingID); err != sql.ErrNoRows {
+		t.Fatalf("Delete missing key error=%v want sql.ErrNoRows", err)
+	}
+	if err := db.DownstreamKey.ResetUsage(missingID); err != sql.ErrNoRows {
+		t.Fatalf("ResetUsage missing key error=%v want sql.ErrNoRows", err)
+	}
+	if err := db.DownstreamKey.RotateToken(missingID, "hash", "enc"); err != sql.ErrNoRows {
+		t.Fatalf("RotateToken missing key error=%v want sql.ErrNoRows", err)
 	}
 }
 

@@ -340,7 +340,9 @@ func (h *sessionHandler) claimOwner(w http.ResponseWriter, r *http.Request) {
 		Outcome:      "success",
 		StatusCode:   http.StatusOK,
 	}
-	_ = h.db.AuditEvent.Insert(event)
+	if err := h.db.AuditEvent.Insert(event); err == nil {
+		markAuditRecorded(r)
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, response)
 }

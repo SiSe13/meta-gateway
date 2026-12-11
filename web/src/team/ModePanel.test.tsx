@@ -8,7 +8,7 @@ import type { ModeInfo, TeamRequest } from "./types";
 afterEach(cleanup);
 beforeEach(() => {
   localStorage.clear();
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
 });
 
 function setup(mode: "personal" | "team", hasOwner: boolean, ownerBootstrapAvailable = true) {

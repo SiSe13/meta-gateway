@@ -53,13 +53,12 @@ func (db *DB) GC() (*GCResult, error) {
 		{"site_probe_heartbeats", `DELETE FROM site_probe_heartbeats WHERE site_id NOT IN (SELECT id FROM sites)`, &res.SiteHeartbeats},
 		{"route_request_outcomes", `DELETE FROM route_request_outcomes WHERE route_id NOT IN (SELECT id FROM routes)`, &res.RouteOutcomes},
 		{"route_members", `DELETE FROM route_members WHERE route_id NOT IN (SELECT id FROM routes) OR channel_id NOT IN (SELECT id FROM channels)`, &res.RouteMembers},
-		// proxy_logs / usage_records 不再按孤儿清理：渠道和下游 Key 是硬删除，
-		// 按外键清理会连带删掉历史请求日志与计费记录（downstream_key_id=0 的记录也会被误删）。
-		// 这两张表改由 PruneProxyLogs / PruneUsageRecords 按保留天数清理。
+		// 请求、计费和选路快照是事后审计记录，不按当前父资源是否存在清理；
+		// proxy_logs / usage_records / decision_snapshots 分别由保留期任务清理。
+		// 否则删除渠道、Key 或路由会提前抹去历史证据，也会绕过 retention=0。
 		{"discovered_models", `DELETE FROM discovered_models WHERE channel_id NOT IN (SELECT id FROM channels)`, &res.Discovered},
 		{"checkin_logs", `DELETE FROM checkin_logs WHERE credential_id NOT IN (SELECT id FROM credentials)`, &res.CheckinLogs},
 		{"balance_history", `DELETE FROM balance_history WHERE channel_id NOT IN (SELECT id FROM channels)`, &res.BalanceHistory},
-		{"decision_snapshots", `DELETE FROM decision_snapshots WHERE route_id NOT IN (SELECT id FROM routes)`, &res.DecisionSnaps},
 		{"channel_health_history", `DELETE FROM channel_health_history WHERE channel_id NOT IN (SELECT id FROM channels)`, &res.HealthHistory},
 		{"channel_model_blocks", `DELETE FROM channel_model_blocks WHERE channel_id NOT IN (SELECT id FROM channels)`, &res.ModelBlocks},
 		{"redemption_codes", `DELETE FROM redemption_codes WHERE redeemed_by_key_id != 0 AND redeemed_by_key_id NOT IN (SELECT id FROM downstream_keys)`, &res.Redemptions},

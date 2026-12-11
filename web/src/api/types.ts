@@ -263,6 +263,8 @@ export interface DownstreamKey {
   allowed_ips?: string;
   group_name?: string;
   route_group_name?: string;
+  /** Member key's personal routing plan; 0 follows the member's current default. */
+  plan_id?: number;
   today_tokens?: number;
   today_cost?: number;
   last_30_days_tokens?: number;
@@ -303,6 +305,8 @@ export type KeyUpdateInput = {
   allowed_ips?: string;
   route_group_name?: string;
   group_name?: string;
+  /** Member keys only: 0 follows the member's current default plan. */
+  plan_id?: number;
   reset_used?: boolean;
 };
 
@@ -397,6 +401,13 @@ export interface LatencyHistogram {
 export interface BillingExplanation {
   status: string;
   evidence: BillingEvidence | null;
+  /** Amount and usage for this one metered attempt, not the request total. */
+  cost?: number;
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  total_tokens?: number;
+  cache_read_tokens?: number;
+  cache_creation_tokens?: number;
 }
 
 /**
@@ -468,8 +479,9 @@ export interface ProxyLog {
   mapped_reasoning_effort?: string;
   tokens_per_second?: number;
   stream?: boolean;
+  request_kind?: string;
+  completion_outcome?: string;
   path?: string;
-  session_key?: string;
   session_id?: string;
   upstream_request_id?: string;
   /**
@@ -957,18 +969,6 @@ export interface SiteProbeAdoptResult {
   skipped?: string;
 }
 
-/** One site from a public monitoring directory, matched against our sites. */
-export interface SiteProbeCatalogEntry {
-  name: string;
-  url: string;
-  /** "" = pricing-shaped, the auto source derived from the platform covers it. */
-  kind: "uptime_kuma" | "newapi" | "sub2api_transit" | "auto" | "";
-  models?: number;
-  /** create | update | skip (a custom source already configured). */
-  action: string;
-  existing_site?: string;
-}
-
 /** What a pasted URL turned out to be, with a preview of its data. */
 export interface SiteProbeDetection {
   kind: "uptime_kuma" | "newapi" | "sub2api_transit";
@@ -1355,7 +1355,6 @@ export interface RuntimeEditableSettings {
   routing_concurrency_limit: number;
   webhook_url?: string;
   proxy_url?: string;
-  max_concurrent?: number;
   discovery_cron?: string;
   db_gc_cron?: string;
   /** Scheduled model probing. Empty cron = schedule off. */
@@ -1541,7 +1540,6 @@ export interface RouteExplanation {
   evaluated_at: string;
   selected_priority?: number;
   candidates: RouteEvaluation[];
-  session_key?: string;
   sticky_channel_id?: number;
   sticky_hit?: boolean;
   sticky_reason?: string;
@@ -2250,13 +2248,13 @@ export interface SiteObservations {
 
 /** One monitoring-directory snapshot, as this gateway holds it. */
 export interface ThirdPartySync {
-  /** Address the snapshot was read from; absent before the first attempt. */
+  /** Snapshot origin only; path and query values are intentionally omitted. */
   catalog_url?: string;
   /** When the last attempt ran, successful or not. */
   attempted_at?: string;
   /** When the last attempt succeeded. Empty means it never has. */
   synced_at?: string;
   readings: number;
-  /** The last attempt's failure, in the directory's or the network's words. */
+  /** A safe status or failure summary without raw URLs or response bodies. */
   error?: string;
 }

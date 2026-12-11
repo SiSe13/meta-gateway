@@ -15,7 +15,7 @@
 BALBO_PLUGIN_{ID,DIR,ADDR,PORT,KEY}
 ```
 
-插件目录会写入 `.meta-gateway.json` 持久化运行时 spec。
+插件目录会写入 `.balbo.json` 持久化运行时 spec（改名前的 `.meta-gateway.json` 仍会被读取）。
 
 ## 插件协议 v1
 

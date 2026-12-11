@@ -75,9 +75,12 @@ func ResolveKumaSource(rawURL string) (base string, slug string, err error) {
 	if trimmed == "" {
 		return "", "", fmt.Errorf("probe source url is empty")
 	}
-	parsed, err := url.Parse(trimmed)
-	if err != nil || parsed.Host == "" {
-		return "", "", fmt.Errorf("invalid probe source url")
+	if err := ValidateSourceURL(trimmed); err != nil {
+		return "", "", err
+	}
+	parsed, err := parseHTTPSourceURL(trimmed)
+	if err != nil {
+		return "", "", err
 	}
 	base = parsed.Scheme + "://" + parsed.Host
 	segments := make([]string, 0, 3)
@@ -323,7 +326,7 @@ func getJSON(ctx context.Context, client *http.Client, endpoint string, out any)
 		return err
 	}
 	if err := json.Unmarshal(body, out); err != nil {
-		return fmt.Errorf("probe source %s returned an unexpected payload: %w", endpoint, err)
+		return fmt.Errorf("probe source returned an unexpected payload")
 	}
 	return nil
 }
@@ -331,26 +334,35 @@ func getJSON(ctx context.Context, client *http.Client, endpoint string, out any)
 // getBody performs a bounded public GET and returns the raw body.
 func getBody(ctx context.Context, client *http.Client, endpoint string) ([]byte, error) {
 	if client == nil {
-		client = &http.Client{Timeout: 20 * time.Second}
+		return nil, fmt.Errorf("probe source HTTP client is unavailable")
+	}
+	if _, err := parseHTTPSourceURL(endpoint); err != nil {
+		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("invalid probe source request")
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "meta-gateway-site-probe/1.0")
+	req.Header.Set("User-Agent", "balbo-site-probe/1.0")
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, fmt.Errorf("probe source request failed")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	const maxProbeBytes = 8 << 20
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxProbeBytes))
 	if err != nil {
-		return nil, err
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, fmt.Errorf("probe source response could not be read")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("probe source %s answered %d", endpoint, resp.StatusCode)
+		return nil, fmt.Errorf("probe source answered HTTP %d", resp.StatusCode)
 	}
 	return body, nil
 }

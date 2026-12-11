@@ -111,8 +111,8 @@ describe("dashboard time range", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "en");
+    localStorage.setItem("balbo.admin-token", "test-token");
   });
   afterEach(() => {
     cleanup();
@@ -209,7 +209,7 @@ describe("member overview", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
+    localStorage.setItem("balbo.locale", "en");
   });
   afterEach(() => {
     cleanup();
@@ -217,7 +217,7 @@ describe("member overview", () => {
   });
 
   it("shows the member's own usage without operator controls", async () => {
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.admin-token", "test-token");
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
@@ -236,7 +236,7 @@ describe("member overview", () => {
               rpm: 120,
             },
             policies: [{ id: 2, name: "Standard", all_models: true }],
-            branding: { name: "Meta Gateway", api_base_url: "https://gw.example/v1" },
+            branding: { name: "Balbo", api_base_url: "https://gw.example/v1" },
             credit: {
               total: 5000000,
               used: 2000000,
@@ -316,5 +316,28 @@ describe("member overview", () => {
       screen.queryByText("Clients call this URL with a downstream token."),
     ).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Replay/ })).not.toBeInTheDocument();
+  });
+
+  it("does not request or display member usage when usage visibility is disabled", async () => {
+    const fetcher = vi.fn();
+    vi.stubGlobal("fetch", fetcher);
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <I18nProvider>
+          <MemoryRouter>
+            <DashboardView
+              source={memberDashboardSource}
+              caps={MEMBER_DASHBOARD_CAPS}
+              usageVisible={false}
+            />
+          </MemoryRouter>
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("Usage records are currently unavailable.")).toBeInTheDocument();
+    expect(fetcher).not.toHaveBeenCalled();
   });
 });

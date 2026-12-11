@@ -33,7 +33,7 @@ export function downloadText(filename: string, text: string, mime = "text/csv;ch
   window.setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
-/** `meta-gateway-logs-20260917-2016.csv` — sortable, filesystem-safe. */
+/** `balbo-logs-20260917-2016.csv` — sortable, filesystem-safe. */
 export function timestampedName(prefix: string, extension: string, at = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   const stamp = `${at.getFullYear()}${pad(at.getMonth() + 1)}${pad(at.getDate())}-${pad(at.getHours())}${pad(at.getMinutes())}${pad(at.getSeconds())}`;

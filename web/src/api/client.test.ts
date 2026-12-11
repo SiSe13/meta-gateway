@@ -63,7 +63,7 @@ describe("ApiClient", () => {
 });
 
 describe("api.proxyLogs filters", () => {
-  it("builds query string for site/channel/key/model/status filters", async () => {
+  it("builds query string for site/channel/key/model/status/latency filters", async () => {
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(new Response(JSON.stringify([]), { status: 200 }));
@@ -74,10 +74,11 @@ describe("api.proxyLogs filters", () => {
       downstream_key_id: 9,
       model: "gpt-test",
       status: "failed",
+      slow_only: true,
       limit: 50,
     });
     expect(String(fetchMock.mock.calls[0]![0])).toBe(
-      "/admin/proxy-logs?site_id=7&channel_id=42&downstream_key_id=9&model=gpt-test&status=failed&limit=50",
+      "/admin/proxy-logs?site_id=7&channel_id=42&downstream_key_id=9&model=gpt-test&status=failed&slow_only=true&limit=50",
     );
   });
 
@@ -128,6 +129,20 @@ describe("api.unifyApply", () => {
 });
 
 describe("api connection and usage contracts", () => {
+  it("refreshes models for one credential without selecting the channel-wide endpoint", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        new Response(JSON.stringify({ channel_id: 5, models: [] }), { status: 200 }),
+      );
+    const { api } = await import("./client");
+    await api(new ApiClient("token")).refreshChannelCredential(5, 143);
+    const [path, init] = fetchMock.mock.calls[0]!;
+    expect(path).toBe("/admin/discovery/channels/5/keys/143/refresh");
+    expect(init?.method).toBe("POST");
+    expect(path).not.toBe("/admin/discovery/channels/5/refresh");
+  });
+
   it("creates a connection through the transactional endpoint", async () => {
     const fetchMock = vi
       .spyOn(globalThis, "fetch")

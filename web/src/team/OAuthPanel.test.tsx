@@ -11,7 +11,7 @@ import type { OAuthSettings, TeamRequest } from "./types";
 
 beforeEach(() => {
   localStorage.clear();
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
 });
 
 afterEach(() => {

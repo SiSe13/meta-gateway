@@ -12,7 +12,7 @@ const base: ModelMetadata = {
   vendor: "Demo",
   notes: "",
 };
-beforeEach(() => localStorage.setItem("meta-gateway.locale", "en"));
+beforeEach(() => localStorage.setItem("balbo.locale", "en"));
 afterEach(cleanup);
 it("capability edits preserve legacy prices and rule text without a second pricing editor", () => {
   const save = vi.fn();

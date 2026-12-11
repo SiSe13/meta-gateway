@@ -702,11 +702,7 @@ func validateProbeSource(kind, url string) error {
 		// The snapshot is discovered at request time, so only the URL shape can
 		// be checked here; a host without the discovery file fails the round
 		// (and the detect preview tells the operator before they save).
-		parsed, parseErr := neturl.Parse(strings.TrimSpace(url))
-		if parseErr != nil || parsed.Host == "" {
-			return errors.New("invalid probe source url")
-		}
-		return nil
+		return siteprobe.ValidateSourceURL(url)
 	default:
 		return errors.New("unsupported probe source kind")
 	}

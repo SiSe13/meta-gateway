@@ -9,6 +9,7 @@ import type {
   RouteOverview,
   UsageSummary,
 } from "../../api/types";
+import type { Plan } from "../../team/types";
 
 /**
  * Where a list page gets its data, and what it is allowed to do with it.
@@ -33,6 +34,8 @@ export type KeysSource = {
   usageSummary: (signal?: AbortSignal) => Promise<UsageSummary>;
   routeOverviews: (signal?: AbortSignal) => Promise<RouteOverview[]>;
   routeGroups: (signal?: AbortSignal) => Promise<{ groups: string[] }>;
+  /** Member-owned personal routing plans; unavailable to operator key sources. */
+  routePlans?: (signal?: AbortSignal) => Promise<Plan[]>;
   /** Tenant groups a token may be bound to (multi-user gateways only). */
   keyGroups?: (signal?: AbortSignal) => Promise<{ groups: string[] }>;
   modelMetadata: (signal?: AbortSignal) => Promise<{ items: ModelMetadata[] }>;
@@ -80,6 +83,8 @@ export type KeysCapabilities = {
    * operating mode as well.
    */
   team: boolean;
+  /** Bind a member key to one of that member's personal routing plans. */
+  planBinding: boolean;
 };
 
 export const MEMBER_KEY_CAPS: KeysCapabilities = {
@@ -97,6 +102,7 @@ export const MEMBER_KEY_CAPS: KeysCapabilities = {
   modelRange: true,
   concurrency: true,
   team: false,
+  planBinding: false,
 };
 
 export const ADMIN_KEY_CAPS: KeysCapabilities = {
@@ -114,4 +120,5 @@ export const ADMIN_KEY_CAPS: KeysCapabilities = {
   modelRange: true,
   concurrency: true,
   team: true,
+  planBinding: false,
 };

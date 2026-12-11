@@ -111,8 +111,17 @@ function backend({
   const createRoute = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
     json({ id: 77, model_pattern: "m", enabled: true }),
   );
-  const autoMatch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
-    json({ added: 2, skipped: 0 }),
+  const modelChannels = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+    json({
+      items: [
+        {
+          model: "model-01",
+          channel_id: 91,
+          channel_name: "Serving channel",
+          source: "models_csv",
+        },
+      ],
+    }),
   );
   vi.stubGlobal(
     "fetch",
@@ -136,12 +145,12 @@ function backend({
       if (path === "/admin/site-probe/source") return save(input, init);
       if (path === "/admin/site-probe/collect") return collect(input, init);
       if (path === "/admin/site-probe/apply") return apply(input, init);
+      if (path === "/admin/discovery/model-channels") return modelChannels(input, init);
       if (path === "/admin/routes" && init?.method === "POST") return createRoute(input, init);
-      if (path.endsWith("/auto-match")) return autoMatch(input, init);
       return json({});
     }),
   );
-  return { save, collect, apply, report, createRoute, autoMatch };
+  return { save, collect, apply, report, createRoute, modelChannels };
 }
 function json(value: unknown, status = 200) {
   return new Response(JSON.stringify(value), {
@@ -171,8 +180,8 @@ function mount() {
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
-  localStorage.setItem("meta-gateway.locale", "en");
-  localStorage.setItem("meta-gateway.admin-token", "test-token");
+  localStorage.setItem("balbo.locale", "en");
+  localStorage.setItem("balbo.admin-token", "test-token");
 });
 afterEach(() => {
   cleanup();
@@ -405,26 +414,25 @@ it("offers each collected model's availability details from its row", async () =
   expect(dialog).toHaveTextContent("Site reported");
 });
 
-it("adopts a model as two calls: create the route, then attach what serves it", async () => {
-  // Creating a route with an empty auto-match list attaches nothing, so the
-  // attach has to be the follow-up call — the empty list *there* is what means
-  // "every channel that serves this name". The bulk bar is the only attach the
-  // catalogue offers now: the last column is the model's availability.
+it("adopts a model with its verified channels in the atomic route create", async () => {
+  // The bulk bar only offers models without routes. Resolve matching channels
+  // first, then let the create endpoint attach them transactionally.
   const actions = backend({ items: 3 });
   mount();
   await screen.findByText("model-01");
   fireEvent.click(screen.getByRole("button", { name: "Bulk select" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "model-01" }));
   fireEvent.click(screen.getByRole("button", { name: "Attach routes" }));
+  await waitFor(() => expect(actions.modelChannels).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(actions.createRoute).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(actions.autoMatch).toHaveBeenCalledTimes(1));
   const createBody = JSON.parse(
     String((actions.createRoute.mock.calls[0]?.[1] as RequestInit).body),
   );
-  expect(createBody).toEqual({ model_pattern: "model-01", enabled: true });
-  const attachPath = String(actions.autoMatch.mock.calls[0]?.[0]);
-  expect(attachPath).toContain("/admin/routes/77/auto-match");
-  const attachBody = JSON.parse(String((actions.autoMatch.mock.calls[0]?.[1] as RequestInit).body));
-  expect(attachBody).toEqual({ channel_ids: [], group_name: "", match: "exact" });
+  expect(createBody).toEqual({
+    model_pattern: "model-01",
+    enabled: true,
+    auto_match_channel_ids: [91],
+    auto_match_mode: "exact",
+  });
   expect(await screen.findByText(/Attached 1 models/)).toBeInTheDocument();
 });

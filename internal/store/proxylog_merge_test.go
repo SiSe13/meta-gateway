@@ -1,7 +1,9 @@
 package store_test
 
 import (
+	"encoding/json"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +22,15 @@ func TestProxyLogDisplaySessionID(t *testing.T) {
 		recordAttempt(t, db, &domain.ProxyLog{
 			RequestID: requestID, SessionKey: sessionKey, Status: 200,
 		})
+		if sessionKey != "" {
+			var stored string
+			if err := db.QueryRow(`SELECT session_key FROM proxy_logs WHERE request_id=?`, requestID).Scan(&stored); err != nil {
+				t.Fatal(err)
+			}
+			if stored == sessionKey || !strings.HasPrefix(stored, "balbo-sha256:") {
+				t.Fatalf("stored session identifier is not redacted: %q", stored)
+			}
+		}
 	}
 	rows, err := db.ProxyLog.List(10)
 	if err != nil {
@@ -33,6 +44,13 @@ func TestProxyLogDisplaySessionID(t *testing.T) {
 	if len(rows) != 4 || !format.MatchString(ids["first"]) || ids["first"] != ids["second"] ||
 		!format.MatchString(ids["other-key"]) || ids["other-key"] == ids["first"] || ids["no-session"] != "" {
 		t.Fatalf("unexpected session IDs: %v", ids)
+	}
+	raw, err := json.Marshal(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), session) || strings.Contains(string(raw), `"session_key"`) {
+		t.Fatalf("proxy log JSON exposed the raw session identifier: %s", raw)
 	}
 }
 
@@ -61,16 +79,17 @@ func TestProxyLogMergeCollapsesFailoverChain(t *testing.T) {
 	recordAttempt(t, db, &domain.ProxyLog{
 		RequestID: requestID, ChannelID: 11, Model: "gpt-4o", Status: 429,
 		ErrorBrief: "upstream_429", ErrorDetail: `{"error":{"code":"rate_limited"}}`,
-		LatencyMs: 120,
+		LatencyMs: 120, UpstreamRequestID: "upstream-hop-1",
 	})
 	recordAttempt(t, db, &domain.ProxyLog{
 		RequestID: requestID, ChannelID: 12, Model: "gpt-4o", UpstreamModel: "gpt-4o-2024",
 		Status: 502, ErrorBrief: "upstream_5xx", ErrorDetail: "bad gateway from origin",
-		LatencyMs: 300,
+		LatencyMs: 300, UpstreamRequestID: "upstream-hop-2",
 	})
 	recordAttempt(t, db, &domain.ProxyLog{
 		RequestID: requestID, ChannelID: 13, Model: "gpt-4o", Status: 200, LatencyMs: 900,
-		TotalTokens: 42,
+		UpstreamRequestID: "upstream-hop-3",
+		TotalTokens:       42,
 	})
 
 	rows, err := db.ProxyLog.ListFilter(store.ProxyLogFilter{Limit: 50})
@@ -106,6 +125,17 @@ func TestProxyLogMergeCollapsesFailoverChain(t *testing.T) {
 	}
 	if row.Attempts[0].ErrorDetail != `{"error":{"code":"rate_limited"}}` {
 		t.Fatalf("hop 0 error_detail = %q, want the upstream's own text", row.Attempts[0].ErrorDetail)
+	}
+	for _, upstreamID := range []string{"upstream-hop-1", "upstream-hop-2", "upstream-hop-3"} {
+		matched, err := db.ProxyLog.ListFilter(store.ProxyLogFilter{
+			UpstreamRequestID: upstreamID, Limit: 50,
+		})
+		if err != nil {
+			t.Fatalf("filter upstream request %q: %v", upstreamID, err)
+		}
+		if len(matched) != 1 || matched[0].RequestID != requestID || len(matched[0].Attempts) != 3 {
+			t.Fatalf("filter upstream request %q returned %+v, want the full failover chain", upstreamID, matched)
+		}
 	}
 
 	// The dashboard numbers must agree with the table: one request, one outcome.

@@ -181,6 +181,19 @@ func TestResponsesTimeoutRetainsReplayBoundaries(t *testing.T) {
 			if result == nil || !errors.Is(result.Err, context.DeadlineExceeded) || len(upstream.calls) != 1 {
 				t.Fatalf("result=%+v calls=%v, want one send", result, upstream.calls)
 			}
+			if tc.pinned {
+				snapshot, err := service.db.DecisionSnapshotForAttempt(req.RequestID, 1)
+				if err != nil || snapshot == nil {
+					t.Fatalf("pinned decision snapshot=%+v err=%v", snapshot, err)
+				}
+				var audit decisionSnapshotPayload
+				if err := json.Unmarshal(snapshot.Payload, &audit); err != nil {
+					t.Fatal(err)
+				}
+				if len(audit.ReplayDecisions) != 1 || audit.ReplayDecisions[0].AllowCrossChannelFailover {
+					t.Fatalf("pinned replay audit=%+v, want cross-channel failover denied", audit.ReplayDecisions)
+				}
+			}
 		})
 	}
 }

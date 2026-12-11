@@ -354,7 +354,7 @@ func fetch(ctx context.Context, client *http.Client, url string) ([]byte, int, e
 	if err != nil {
 		return nil, 0, err
 	}
-	req.Header.Set("User-Agent", "meta-gateway-site-detect/1.0")
+	req.Header.Set("User-Agent", "balbo-site-detect/1.0")
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, 0, err

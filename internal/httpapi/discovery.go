@@ -31,6 +31,7 @@ func (h *DiscoveryHandler) SetModelsCache(cache *modelsCache) {
 func (h *DiscoveryHandler) Register(r chi.Router) {
 	r.Post("/discovery/channels/{id}/probe", h.probeChannel)
 	r.Post("/discovery/channels/{id}/refresh", h.refreshChannel)
+	r.Post("/discovery/channels/{channelId}/keys/{credentialId}/refresh", h.refreshCredential)
 	r.Post("/discovery/channels/{id}/keys/test", h.testChannelKeys)
 	r.Post("/discovery/refresh", h.refreshAll)
 	r.Post("/discovery/models-preview", h.previewModels)
@@ -126,6 +127,26 @@ func (h *DiscoveryHandler) refreshChannel(w http.ResponseWriter, r *http.Request
 		return
 	}
 	result, err := h.service.Refresh(r.Context(), id)
+	if err != nil {
+		writeDiscoveryError(w, r, err)
+		return
+	}
+	h.modelsCache.Invalidate()
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *DiscoveryHandler) refreshCredential(w http.ResponseWriter, r *http.Request) {
+	channelID, ok := pathID(w, r, "channelId")
+	if !ok {
+		return
+	}
+	credentialID, ok := pathID(w, r, "credentialId")
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	result, err := h.service.RefreshCredential(ctx, channelID, credentialID)
 	if err != nil {
 		writeDiscoveryError(w, r, err)
 		return

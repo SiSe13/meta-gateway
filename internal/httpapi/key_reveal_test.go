@@ -150,6 +150,10 @@ func TestDownstreamKeyRevealAndRotate(t *testing.T) {
 	if status != http.StatusNotFound {
 		t.Fatalf("missing reveal expected 404, got %d", status)
 	}
+	status, _, _ = adminCall(t, base, http.MethodDelete, "/admin/downstream-keys/999999", nil)
+	if status != http.StatusNotFound {
+		t.Fatalf("missing key delete expected 404, got %d", status)
+	}
 }
 
 func TestCredentialSecretReveal(t *testing.T) {

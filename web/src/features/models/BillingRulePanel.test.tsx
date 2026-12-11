@@ -59,7 +59,7 @@ function wrap(
 }
 beforeEach(() => {
   localStorage.clear();
-  localStorage.setItem("meta-gateway.locale", "en");
+  localStorage.setItem("balbo.locale", "en");
   calls = [];
   vi.stubGlobal(
     "fetch",

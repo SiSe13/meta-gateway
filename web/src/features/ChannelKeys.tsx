@@ -1,16 +1,21 @@
-import { ChevronDown, ChevronUp, Eye, HeartPulse, Pencil, RefreshCw, Trash2 } from "lucide-react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
 import {
-  Button as HeroButton,
-  Input as HeroInput,
-  Switch as HeroSwitch,
-  TextArea as HeroTextArea,
-} from "@heroui/react";
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Eye,
+  HeartPulse,
+  Pencil,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { Button as HeroButton, Input as HeroInput, Switch as HeroSwitch } from "@heroui/react";
 import { api } from "../api/client";
 import type { Channel, ChannelKeyTestResult, Credential } from "../api/types";
 import { ModelPicker } from "../components/ModelPicker";
 import { ResultStrip } from "../components/ResultStrip";
+import { SearchableSelect } from "../components/SearchableSelect";
 import { SecretRevealDialog } from "../components/SecretRevealDialog";
 import {
   Button,
@@ -25,6 +30,8 @@ import { useAdminMutation } from "../hooks/useAdminMutation";
 import { useI18n } from "../i18n";
 import { formatGroupName } from "../lib/format";
 import { apiKeyLooksWrong, keyHintFor, splitApiKeys } from "../lib/apiKeyPaste";
+import type { KeyPaste } from "../lib/apiKeyPaste";
+import { mappingRealName } from "../lib/alias";
 import { useSession } from "../session";
 import { formatErrorMessage } from "../formatError";
 import { parseCredentialMeta, withCredentialMetaValue } from "./credentialMeta";
@@ -108,17 +115,23 @@ export function ChannelKeysDialog({
   const queryClient = useQueryClient();
   const [apiKeyName, setApiKeyName] = useState("");
   const [apiKey, setApiKey] = useState("");
+  const [pastedKeys, setPastedKeys] = useState<KeyPaste | null>(null);
   // What the last paste added, so a multi-key submit cannot look like a no-op.
   const [pasteSummary, setPasteSummary] = useState<{ added: number; duplicates: number } | null>(
     null,
   );
-  const pendingPaste = splitApiKeys(apiKey);
+  const pendingPaste = pastedKeys ?? splitApiKeys(apiKey);
   const keyHint = keyHintFor(channel.type_hint ?? "");
-  // Only meaningful for a single key: a pasted blob is not one token.
   const keyWarning =
-    pendingPaste.keys.length === 1 && apiKeyLooksWrong(channel.type_hint ?? "", apiKey);
+    pendingPaste.keys.length === 1 &&
+    apiKeyLooksWrong(channel.type_hint ?? "", pendingPaste.keys[0] ?? "");
   const [keyModelsDraft, setKeyModelsDraft] = useState<Record<number, string>>({});
   const [expandedModelIds, setExpandedModelIds] = useState<Set<number>>(() => new Set());
+  const [aliasModelByKey, setAliasModelByKey] = useState<Record<number, string>>({});
+  const [aliasDrafts, setAliasDrafts] = useState<Record<string, string>>({});
+  const [keySyncResults, setKeySyncResults] = useState<
+    Record<number, { count?: number; error?: unknown }>
+  >({});
   // Reveal: decrypt and show the plaintext secret of one credential.
   const [revealing, setRevealing] = useState<Credential | null>(null);
   const [revealedSecret, setRevealedSecret] = useState<string | null>(null);
@@ -128,6 +141,26 @@ export function ChannelKeysDialog({
     id: number;
     label: string;
   } | null>(null);
+  const routeOverviews = useQuery({
+    queryKey: ["route-overviews"],
+    queryFn: ({ signal }) => service.routeOverviews(signal),
+  });
+  const aliasesByModel = useMemo(() => {
+    const aliases = new Map<string, string>();
+    for (const overview of routeOverviews.data ?? []) {
+      for (const candidate of overview.members ?? []) {
+        if (candidate.channel.id !== channel.id) continue;
+        const real =
+          candidate.upstream_model ||
+          mappingRealName(candidate.member.mapping_json) ||
+          mappingRealName(overview.route.mapping_json);
+        if (real && real !== overview.route.model_pattern) {
+          aliases.set(real, overview.route.model_pattern);
+        }
+      }
+    }
+    return aliases;
+  }, [channel.id, routeOverviews.data]);
   const reveal = useAdminMutation({
     mutationFn: (v: { siteId: number; id: number }) => service.revealCredential(v.siteId, v.id),
     toastOnError: false,
@@ -146,6 +179,49 @@ export function ChannelKeysDialog({
     invalidateKeys: [["credentials"]],
     toastOnError: false,
     onSuccess: () => setRenaming(null),
+  });
+  const refreshCredential = useAdminMutation({
+    mutationFn: (credentialId: number) =>
+      service.refreshChannelCredential(channel.id, credentialId),
+    pendingIdOf: (credentialId) => credentialId,
+    invalidateKeys: [
+      ["credentials"],
+      ["channel-overviews"],
+      ["channels"],
+      ["discovered-models", channel.id],
+      ["route-overviews"],
+      ["routes"],
+      ["models"],
+    ],
+    toastOnError: false,
+    onSuccess: (result, credentialId) =>
+      setKeySyncResults((previous) => ({
+        ...previous,
+        [credentialId]: { count: result.models?.length ?? 0 },
+      })),
+    onError: (error, credentialId) =>
+      setKeySyncResults((previous) => ({ ...previous, [credentialId]: { error } })),
+  });
+  const saveModelAlias = useAdminMutation({
+    mutationFn: (input: { model: string; alias: string }) =>
+      service.setChannelModelAlias(channel.id, input.model, input.alias.trim()),
+    invalidateKeys: [["route-overviews"], ["routes"], ["models"], ["channel-overviews"]],
+    onSuccess: (_result, input) =>
+      setAliasDrafts((previous) => {
+        const next = { ...previous };
+        delete next[input.model];
+        return next;
+      }),
+  });
+  const removeModelAlias = useAdminMutation({
+    mutationFn: (model: string) => service.setChannelModelAlias(channel.id, model, model),
+    invalidateKeys: [["route-overviews"], ["routes"], ["models"], ["channel-overviews"]],
+    onSuccess: (_result, model) =>
+      setAliasDrafts((previous) => {
+        const next = { ...previous };
+        delete next[model];
+        return next;
+      }),
   });
 
   // —— 批量操作：勾选、测活、删除 ——
@@ -256,12 +332,13 @@ export function ChannelKeysDialog({
     // added, duplicates are reported instead of silently dropped. The name is
     // only applied when a single key is submitted — labelling three different
     // keys the same would be a lie.
-    const { keys, duplicates } = splitApiKeys(apiKey);
+    const { keys, duplicates } = pendingPaste;
     if (keys.length === 0) return;
     const label = keys.length === 1 ? apiKeyName.trim() || undefined : undefined;
     keys.forEach((secret, index) => onAddApiKey(secret, index === 0 ? label : undefined));
     setPasteSummary(keys.length > 1 || duplicates > 0 ? { added: keys.length, duplicates } : null);
     setApiKey("");
+    setPastedKeys(null);
     setApiKeyName("");
   };
 
@@ -287,7 +364,10 @@ export function ChannelKeysDialog({
             {accountSyncSupported ? (
               <Button
                 variant="secondary"
-                disabled={pending || Boolean(syncKeysPending || syncModelsPending)}
+                disabled={
+                  pending ||
+                  Boolean(syncKeysPending || syncModelsPending || refreshCredential.isPending)
+                }
                 title={t("channels.keyImportHint")}
                 onClick={onSyncKeys}
               >
@@ -301,7 +381,12 @@ export function ChannelKeysDialog({
               disabled={
                 pending ||
                 !canSyncModels ||
-                Boolean(syncKeysPending || syncModelsPending || addApiKeyPending) ||
+                Boolean(
+                  syncKeysPending ||
+                  syncModelsPending ||
+                  addApiKeyPending ||
+                  refreshCredential.isPending,
+                ) ||
                 testingIds.size > 0
               }
               title={t("channels.keySyncModelsHint")}
@@ -342,6 +427,7 @@ export function ChannelKeysDialog({
               disabled={
                 pending ||
                 Boolean(syncModelsPending) ||
+                refreshCredential.isPending ||
                 testingIds.size > 0 ||
                 deleteSelected.isPending
               }
@@ -404,6 +490,23 @@ export function ChannelKeysDialog({
                     (model) => !ownModels.some((own) => matchesModel(model, own)),
                   )
                 : [];
+              const aliasSources =
+                ownModels.length > 0
+                  ? ownModels
+                  : selectedModels.filter((model) => !model.endsWith("*"));
+              const aliasModels = [
+                ...new Set(
+                  aliasSources.filter(
+                    (model) => model !== "" && !model.includes("*") && !model.includes("?"),
+                  ),
+                ),
+              ];
+              const selectedAliasModel =
+                aliasModelByKey[item.id] && aliasModels.includes(aliasModelByKey[item.id]!)
+                  ? aliasModelByKey[item.id]!
+                  : (aliasModels[0] ?? "");
+              const currentAlias = aliasesByModel.get(selectedAliasModel) ?? "";
+              const aliasValue = aliasDrafts[selectedAliasModel] ?? currentAlias;
               return (
                 <li
                   key={item.id}
@@ -630,31 +733,73 @@ export function ChannelKeysDialog({
                         <span>{t("keys.modelAllowlist")}</span>
                         <InfoTip label={t("channels.keyModelsHint")} />
                       </span>
-                      <HeroButton
-                        type="button"
-                        variant="ghost"
-                        className={`credential-key-model-toggle ${modelsExpanded ? "is-open" : ""}`}
-                        aria-label={t("channels.keyModelsToggle")}
-                        aria-expanded={modelsExpanded}
-                        aria-controls={`credential-key-models-${item.id}`}
-                        onPress={() => toggleModelPicker(item.id)}
-                      >
-                        <span className="credential-key-model-summary">
-                          {selectedModels.length > 0
-                            ? t("channels.keyModelsSelected", {
-                                n: selectedModels.length,
-                              })
-                            : t(
-                                hasSnapshot ? "channels.keyModelsAll" : "channels.keyModelsUnknown",
-                              )}
-                        </span>
-                        {modelsExpanded ? (
-                          <ChevronUp size={16} aria-hidden="true" />
-                        ) : (
-                          <ChevronDown size={16} aria-hidden="true" />
-                        )}
-                      </HeroButton>
+                      <div className="credential-key-model-buttons">
+                        <Button
+                          variant="quiet"
+                          className="credential-key-single-sync"
+                          icon={<RefreshCw size={13} />}
+                          loading={refreshCredential.pendingId === item.id}
+                          disabled={
+                            pending ||
+                            !enabled ||
+                            !item.has_secret ||
+                            refreshCredential.isPending ||
+                            Boolean(syncModelsPending) ||
+                            testingIds.size > 0
+                          }
+                          title={t("channels.keySyncOneHint")}
+                          onClick={() => {
+                            setKeySyncResults((previous) => {
+                              const next = { ...previous };
+                              delete next[item.id];
+                              return next;
+                            });
+                            refreshCredential.mutate(item.id);
+                          }}
+                        >
+                          {t("channels.keySyncOne")}
+                        </Button>
+                        <HeroButton
+                          type="button"
+                          variant="ghost"
+                          className={`credential-key-model-toggle ${modelsExpanded ? "is-open" : ""}`}
+                          aria-label={t("channels.keyModelsToggle")}
+                          aria-expanded={modelsExpanded}
+                          aria-controls={`credential-key-models-${item.id}`}
+                          onPress={() => toggleModelPicker(item.id)}
+                        >
+                          <span className="credential-key-model-summary">
+                            {selectedModels.length > 0
+                              ? t("channels.keyModelsSelected", {
+                                  n: selectedModels.length,
+                                })
+                              : t(
+                                  hasSnapshot
+                                    ? "channels.keyModelsAll"
+                                    : "channels.keyModelsUnknown",
+                                )}
+                          </span>
+                          {modelsExpanded ? (
+                            <ChevronUp size={16} aria-hidden="true" />
+                          ) : (
+                            <ChevronDown size={16} aria-hidden="true" />
+                          )}
+                        </HeroButton>
+                      </div>
                     </div>
+                    {keySyncResults[item.id]?.error ? (
+                      <p className="credential-key-test is-failed">
+                        {formatErrorMessage(keySyncResults[item.id]!.error, t)}
+                      </p>
+                    ) : keySyncResults[item.id]?.count !== undefined ? (
+                      <p className="credential-key-test is-ok">
+                        {keySyncResults[item.id]!.count === 0
+                          ? t("channels.keyModelsEmptyResult")
+                          : t("channels.keySyncOneResult", {
+                              n: keySyncResults[item.id]!.count!,
+                            })}
+                      </p>
+                    ) : null}
                     {modelsExpanded ? (
                       <div
                         id={`credential-key-models-${item.id}`}
@@ -691,6 +836,78 @@ export function ChannelKeysDialog({
                             className="credential-key-model-picker"
                           />
                         ) : null}
+                        {aliasModels.length > 0 ? (
+                          <div className="credential-key-alias-control">
+                            <Field
+                              label={t("channels.keyModelAlias")}
+                              hint={t("channels.keyModelAliasHint")}
+                            >
+                              <div className="credential-key-alias-row">
+                                <SearchableSelect
+                                  options={aliasModels.map((model) => ({
+                                    value: model,
+                                    label: model,
+                                  }))}
+                                  value={selectedAliasModel}
+                                  onChange={(model) =>
+                                    setAliasModelByKey((previous) => ({
+                                      ...previous,
+                                      [item.id]: model,
+                                    }))
+                                  }
+                                  ariaLabel={t("channels.keyModelAliasModel")}
+                                  placeholder={t("channels.keyModelAliasModel")}
+                                />
+                                <HeroInput
+                                  aria-label={t("channels.keyModelAliasValue")}
+                                  value={aliasValue}
+                                  placeholder={t("channels.keyModelAliasPlaceholder")}
+                                  disabled={saveModelAlias.isPending || removeModelAlias.isPending}
+                                  onChange={(event) =>
+                                    setAliasDrafts((previous) => ({
+                                      ...previous,
+                                      [selectedAliasModel]: event.target.value,
+                                    }))
+                                  }
+                                />
+                                {aliasValue.trim() !== currentAlias && aliasValue.trim() ? (
+                                  <Button
+                                    variant="secondary"
+                                    icon={<Check size={14} />}
+                                    disabled={saveModelAlias.isPending}
+                                    loading={
+                                      saveModelAlias.isPending &&
+                                      saveModelAlias.variables?.model === selectedAliasModel
+                                    }
+                                    onClick={() =>
+                                      saveModelAlias.mutate({
+                                        model: selectedAliasModel,
+                                        alias: aliasValue,
+                                      })
+                                    }
+                                  >
+                                    {t("channels.aliasSave")}
+                                  </Button>
+                                ) : null}
+                                {currentAlias ? (
+                                  <Button
+                                    variant="quiet"
+                                    className="credential-key-alias-remove"
+                                    icon={<Trash2 size={14} />}
+                                    disabled={removeModelAlias.isPending}
+                                    loading={
+                                      removeModelAlias.isPending &&
+                                      removeModelAlias.variables === selectedAliasModel
+                                    }
+                                    onClick={() => removeModelAlias.mutate(selectedAliasModel)}
+                                  >
+                                    {t("channels.aliasRemove")}
+                                  </Button>
+                                ) : null}
+                              </div>
+                            </Field>
+                          </div>
+                        ) : null}
                       </div>
                     ) : null}
                   </div>
@@ -715,21 +932,40 @@ export function ChannelKeysDialog({
                 }
               }}
             />
-            <HeroTextArea
+            <HeroInput
               className="credential-key-secret-input"
               spellCheck={false}
               autoComplete="off"
-              value={apiKey}
+              value={pastedKeys ? "" : apiKey}
               onChange={(e) => {
                 setApiKey(e.target.value);
+                setPastedKeys(null);
                 setPasteSummary(null);
+              }}
+              onPaste={(event) => {
+                const text = event.clipboardData.getData("text");
+                const parsed = splitApiKeys(text);
+                if (
+                  text.includes("\n") ||
+                  text.includes("\r") ||
+                  parsed.keys.length > 1 ||
+                  parsed.duplicates > 0
+                ) {
+                  event.preventDefault();
+                  setPasteSummary(null);
+                  if (parsed.keys.length > 1 || parsed.duplicates > 0) {
+                    setApiKey("");
+                    setPastedKeys(parsed);
+                  } else {
+                    setApiKey(parsed.keys[0] ?? "");
+                    setPastedKeys(null);
+                  }
+                }
               }}
               placeholder={t("channels.apiKeyPlaceholder")}
               disabled={pending || Boolean(addApiKeyPending)}
               onKeyDown={(e) => {
-                // A newline is part of a multi-key paste, so Enter submits only when
-                // the value is a single key (Ctrl/Cmd+Enter always submits).
-                if (e.key === "Enter" && (e.ctrlKey || e.metaKey || !apiKey.includes("\n"))) {
+                if (e.key === "Enter") {
                   e.preventDefault();
                   submitAdd();
                 }
@@ -755,16 +991,18 @@ export function ChannelKeysDialog({
               })}
             </p>
           ) : null}
-          {pendingPaste.keys.length > 1 || pasteSummary ? (
+          {pasteSummary ? (
+            <p className="map-section-hint">
+              {t("channels.apiKeyPasteAdded", { n: pasteSummary.added })}
+              {pasteSummary.duplicates > 0
+                ? ` · ${t("channels.apiKeyPasteDuplicates", { n: pasteSummary.duplicates })}`
+                : ""}
+            </p>
+          ) : pendingPaste.keys.length > 1 || pendingPaste.duplicates > 0 ? (
             <p className="map-section-hint">
               {t("channels.apiKeyPasteCount", { n: pendingPaste.keys.length })}
               {pendingPaste.duplicates > 0
                 ? ` · ${t("channels.apiKeyPasteDuplicates", { n: pendingPaste.duplicates })}`
-                : pasteSummary && pasteSummary.duplicates > 0
-                  ? ` · ${t("channels.apiKeyPasteDuplicates", { n: pasteSummary.duplicates })}`
-                  : ""}
-              {pasteSummary
-                ? ` · ${t("channels.apiKeyPasteAdded", { n: pasteSummary.added })}`
                 : ""}
             </p>
           ) : null}

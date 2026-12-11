@@ -42,31 +42,34 @@ func (r *Registry) WritePrometheus(w io.Writer, ready bool) error {
 	durations := maps.Clone(r.duration)
 	rate := maps.Clone(r.rate)
 	r.mu.Unlock()
-	if _, err := fmt.Fprintln(w, "# TYPE meta_gateway_ready gauge"); err != nil {
-		return err
-	}
-	if _, err := fmt.Fprintf(w, "meta_gateway_ready %d\n", boolInt(ready)); err != nil {
-		return err
-	}
-	if _, err := fmt.Fprintln(w, "# TYPE meta_gateway_http_requests_total counter"); err != nil {
-		return err
-	}
-	for _, key := range slices.Sorted(maps.Keys(requests)) {
-		parts := strings.Split(key, "\x00")
-		fmt.Fprintf(w, "meta_gateway_http_requests_total{method=%s,route=%s,status_class=%s} %d\n", quote(parts[0]), quote(parts[1]), quote(parts[2]), requests[key])
-	}
-	if _, err := fmt.Fprintln(w, "# TYPE meta_gateway_http_request_duration_seconds_sum counter"); err != nil {
-		return err
-	}
-	for _, key := range slices.Sorted(maps.Keys(durations)) {
-		parts := strings.Split(key, "\x00")
-		fmt.Fprintf(w, "meta_gateway_http_request_duration_seconds_sum{method=%s,route=%s,status_class=%s} %s\n", quote(parts[0]), quote(parts[1]), quote(parts[2]), strconv.FormatFloat(durations[key], 'f', 6, 64))
-	}
-	if _, err := fmt.Fprintln(w, "# TYPE meta_gateway_rate_limit_rejections_total counter"); err != nil {
-		return err
-	}
-	for _, key := range slices.Sorted(maps.Keys(rate)) {
-		fmt.Fprintf(w, "meta_gateway_rate_limit_rejections_total{scope=%s} %d\n", quote(key), rate[key])
+	// 每个指标同时以新前缀 balbo_ 和改名前的 meta_gateway_ 输出，已有监控面板与告警无需立即修改。
+	for _, prefix := range []string{"balbo_", "meta_gateway_"} {
+		if _, err := fmt.Fprintf(w, "# TYPE %sready gauge\n", prefix); err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(w, "%sready %d\n", prefix, boolInt(ready)); err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(w, "# TYPE %shttp_requests_total counter\n", prefix); err != nil {
+			return err
+		}
+		for _, key := range slices.Sorted(maps.Keys(requests)) {
+			parts := strings.Split(key, "\x00")
+			fmt.Fprintf(w, "%shttp_requests_total{method=%s,route=%s,status_class=%s} %d\n", prefix, quote(parts[0]), quote(parts[1]), quote(parts[2]), requests[key])
+		}
+		if _, err := fmt.Fprintf(w, "# TYPE %shttp_request_duration_seconds_sum counter\n", prefix); err != nil {
+			return err
+		}
+		for _, key := range slices.Sorted(maps.Keys(durations)) {
+			parts := strings.Split(key, "\x00")
+			fmt.Fprintf(w, "%shttp_request_duration_seconds_sum{method=%s,route=%s,status_class=%s} %s\n", prefix, quote(parts[0]), quote(parts[1]), quote(parts[2]), strconv.FormatFloat(durations[key], 'f', 6, 64))
+		}
+		if _, err := fmt.Fprintf(w, "# TYPE %srate_limit_rejections_total counter\n", prefix); err != nil {
+			return err
+		}
+		for _, key := range slices.Sorted(maps.Keys(rate)) {
+			fmt.Fprintf(w, "%srate_limit_rejections_total{scope=%s} %d\n", prefix, quote(key), rate[key])
+		}
 	}
 	return nil
 }

@@ -34,6 +34,7 @@ const settings = (overrides: Record<string, unknown>) => ({
 function setup(payload: Record<string, unknown>, logRows: unknown[] = []) {
   const calls: { path: string; body: Record<string, unknown> }[] = [];
   const logQueries: string[] = [];
+  let serverSettings = payload;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -43,15 +44,14 @@ function setup(payload: Record<string, unknown>, logRows: unknown[] = []) {
         if (init?.method === "PUT") {
           const body = JSON.parse(String(init.body)) as Record<string, unknown>;
           calls.push({ path, body });
-          return response(
-            settings({
-              source: "admin_override",
-              has_override: true,
-              editable: { ...(payload.editable as object), ...body },
-            }),
-          );
+          serverSettings = settings({
+            source: "admin_override",
+            has_override: true,
+            editable: { ...(serverSettings.editable as object), ...body },
+          });
+          return response(serverSettings);
         }
-        return response(payload);
+        return response(serverSettings);
       }
       if (path === "/admin/checkin/logs") {
         logQueries.push(url.search);
@@ -97,15 +97,19 @@ function setup(payload: Record<string, unknown>, logRows: unknown[] = []) {
       </I18nProvider>
     </QueryClientProvider>,
   );
-  return { calls, logQueries };
+  return {
+    calls,
+    logQueries,
+    setServerSettings: (next: Record<string, unknown>) => (serverSettings = next),
+  };
 }
 
 describe("scheduled check-in panel", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "zh-CN");
-    localStorage.setItem("meta-gateway.admin-token", "test-token");
+    localStorage.setItem("balbo.locale", "zh-CN");
+    localStorage.setItem("balbo.admin-token", "test-token");
   });
   afterEach(() => {
     cleanup();
@@ -161,6 +165,30 @@ describe("scheduled check-in panel", () => {
     fireEvent.click(screen.getByRole("button", { name: "保存计划" }));
     await waitFor(() => expect(calls).toHaveLength(1));
     expect(calls[0]?.body).toMatchObject({ checkin_enabled: true, checkin_cron: "0 8 * * *" });
+  });
+
+  it("merges a schedule save into the latest runtime settings", async () => {
+    const initial = settings({});
+    const { calls, setServerSettings } = setup(initial);
+    const settingsButton = await screen.findByRole("button", { name: "设置" });
+    await waitFor(() => expect(settingsButton).toBeEnabled());
+    fireEvent.click(settingsButton);
+    await screen.findByText(/定时设置来源：环境变量/);
+    fireEvent.click(screen.getByLabelText("启用定时签到"));
+
+    setServerSettings(
+      settings({
+        editable: { ...(initial.editable as object), retry_times: 9 },
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "保存计划" }));
+
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.body).toMatchObject({
+      retry_times: 9,
+      checkin_enabled: true,
+      checkin_cron: "0 8 * * *",
+    });
   });
 
   // A manual run's outcome must not be visible only in the result strip below

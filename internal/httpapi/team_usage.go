@@ -23,7 +23,22 @@ import (
 // (every key that person holds), while the console usually looks at one KEY.
 // Asking by account is the only honest way to answer "how much have I used",
 // because a person may hold several keys.
+func (h *TeamHandler) requireUsageEnabled(w http.ResponseWriter) bool {
+	settings, ok := h.settingsForRequest(w)
+	if !ok {
+		return false
+	}
+	if !settings.Branding.ShowUsage {
+		teamFail(w, http.StatusForbidden, "usage_disabled")
+		return false
+	}
+	return true
+}
+
 func (h *TeamHandler) myUsageSummary(w http.ResponseWriter, r *http.Request) {
+	if !h.requireUsageEnabled(w) {
+		return
+	}
 	user := teamActor(r).User
 	since, until, ok := parseTimeRange(w, r.URL.Query())
 	if !ok {
@@ -53,6 +68,9 @@ func (h *TeamHandler) myDisplaySettings(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *TeamHandler) myUsageSeries(w http.ResponseWriter, r *http.Request) {
+	if !h.requireUsageEnabled(w) {
+		return
+	}
 	user := teamActor(r).User
 	query := r.URL.Query()
 	since, until, ok := parseTimeRange(w, query)
@@ -69,6 +87,9 @@ func (h *TeamHandler) myUsageSeries(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *TeamHandler) myTopModels(w http.ResponseWriter, r *http.Request) {
+	if !h.requireUsageEnabled(w) {
+		return
+	}
 	user := teamActor(r).User
 	query := r.URL.Query()
 	since, until, ok := parseTimeRange(w, query)
@@ -95,13 +116,7 @@ func (h *TeamHandler) myTopModels(w http.ResponseWriter, r *http.Request) {
 // myLatencyHistogram shares the admin buckets and percentiles, with a mandatory
 // server-derived account scope. Disabling usage hides both list and histogram.
 func (h *TeamHandler) myLatencyHistogram(w http.ResponseWriter, r *http.Request) {
-	settings, err := h.settings()
-	if err != nil {
-		teamFail(w, 500, "settings_unavailable")
-		return
-	}
-	if !settings.Branding.ShowUsage {
-		teamFail(w, 403, "usage_disabled")
+	if !h.requireUsageEnabled(w) {
 		return
 	}
 	query := r.URL.Query()

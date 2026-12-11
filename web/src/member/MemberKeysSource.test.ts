@@ -43,3 +43,51 @@ it("preserves cancellation instead of reporting a zero summary", async () => {
   );
   await expect(memberKeysSource.usageSummary(controller.signal)).rejects.toBe(aborted);
 });
+
+it("round-trips personal key plans without dropping an explicit unbind", async () => {
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input);
+    const method = (init?.method ?? "GET").toUpperCase();
+    if (path === "/me/keys" && method === "GET") {
+      return new Response(
+        JSON.stringify([
+          {
+            id: 8,
+            name: "pinned",
+            enabled: true,
+            hint: "abcd",
+            models: "",
+            expires_at: "",
+            allowed_ips: "",
+            plan_id: 23,
+            created_at: "2026-12-01",
+          },
+        ]),
+      );
+    }
+    if (path === "/me/plans") {
+      return new Response(
+        JSON.stringify([{ id: 23, name: "Research", default: false, routes: {} }]),
+      );
+    }
+    if (path === "/me/keys" && method === "POST") {
+      return new Response(JSON.stringify({ id: 9, token: "secret-token" }));
+    }
+    if (path === "/me/keys/8" && method === "PATCH") {
+      return new Response(JSON.stringify({ ok: true }));
+    }
+    return new Response('{"error":"unexpected request"}', { status: 500 });
+  });
+  vi.stubGlobal("fetch", fetcher);
+
+  expect((await memberKeysSource.keys())[0]?.plan_id).toBe(23);
+  expect(await memberKeysSource.routePlans?.()).toEqual([
+    { id: 23, name: "Research", default: false, routes: {} },
+  ]);
+  await memberKeysSource.createKey?.({ name: "new", plan_id: 23 });
+  await memberKeysSource.updateKey?.(8, { plan_id: 0 });
+
+  const writes = fetcher.mock.calls.filter(([, init]) => init?.method);
+  expect(JSON.parse(String(writes[0]?.[1]?.body))).toEqual({ name: "new", plan_id: 23 });
+  expect(JSON.parse(String(writes[1]?.[1]?.body))).toEqual({ plan_id: 0 });
+});

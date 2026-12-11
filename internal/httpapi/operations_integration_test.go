@@ -41,37 +41,60 @@ func TestOperationsEndpointsAndAdminAudit(t *testing.T) {
 	assertStatus(t, http.MethodGet, server.URL+"/console/assets/missing.js", "", nil, http.StatusNotFound)
 	assertStatus(t, http.MethodGet, server.URL+"/metrics", "", nil, http.StatusUnauthorized)
 	metrics := assertStatus(t, http.MethodGet, server.URL+"/metrics", "metrics-test", nil, http.StatusOK)
-	if !strings.Contains(string(metrics), "meta_gateway_ready 1") {
+	if !strings.Contains(string(metrics), "balbo_ready 1") {
 		t.Fatalf("metrics=%s", metrics)
 	}
 
 	assertStatus(t, http.MethodGet, server.URL+"/admin/sites", "wrong", nil, http.StatusUnauthorized)
 	site := []byte(`{"name":"audited","base_url":"https://example.com","platform":"openai-compatible","status":"enabled"}`)
-	assertStatus(t, http.MethodPost, server.URL+"/admin/sites", "admin-test", site, http.StatusCreated)
+	createdSiteRaw := assertStatus(t, http.MethodPost, server.URL+"/admin/sites", "admin-test", site, http.StatusCreated)
+	var createdSite struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal(createdSiteRaw, &createdSite); err != nil || createdSite.ID <= 0 {
+		t.Fatalf("created site = %s err=%v", createdSiteRaw, err)
+	}
+	assertStatus(t, http.MethodGet, server.URL+"/admin/sites/999999", "admin-test", nil, http.StatusNotFound)
 	auditRaw := assertStatus(t, http.MethodGet, server.URL+"/admin/audit-events?limit=20", "admin-test", nil, http.StatusOK)
 	var events []store.AuditEvent
 	if err := json.Unmarshal(auditRaw, &events); err != nil {
 		t.Fatal(err)
 	}
-	var foundSuccess, foundAuth bool
+	var foundSuccess, foundAuth, foundFailedRead bool
 	for _, event := range events {
-		if event.Action == "admin.site.create" && event.Outcome == "success" && event.StatusCode == http.StatusCreated {
+		if event.Action == "admin.site.create" && event.Outcome == "success" &&
+			event.StatusCode == http.StatusCreated && event.ResourceID != nil &&
+			*event.ResourceID == createdSite.ID && event.ResourceName == "audited" {
 			foundSuccess = true
 		}
 		if event.Action == "admin.auth" && event.Category == "unauthorized" {
 			foundAuth = true
 		}
+		if event.Action == "admin.site.request" && event.Outcome == "failure" &&
+			event.StatusCode == http.StatusNotFound && event.Category == "not_found" &&
+			event.ResourceID != nil && *event.ResourceID == 999999 {
+			foundFailedRead = true
+		}
 	}
-	if !foundSuccess || !foundAuth {
+	if !foundSuccess || !foundAuth || !foundFailedRead {
 		t.Fatalf("events=%+v", events)
 	}
+	filteredRaw := assertStatus(t, http.MethodGet, server.URL+"/admin/audit-events?limit=20&outcome=success&resource_kind=site", "admin-test", nil, http.StatusOK)
+	var filtered []store.AuditEvent
+	if err := json.Unmarshal(filteredRaw, &filtered); err != nil {
+		t.Fatal(err)
+	}
+	if len(filtered) != 1 || filtered[0].Action != "admin.site.create" || filtered[0].Outcome != "success" {
+		t.Fatalf("filtered audit events=%+v", filtered)
+	}
+	assertStatus(t, http.MethodGet, server.URL+"/admin/audit-events?outcome=unknown", "admin-test", nil, http.StatusBadRequest)
 
 	backupRaw := assertStatus(t, http.MethodPost, server.URL+"/admin/backups", "admin-test", []byte(`{"path":"ignored"}`), http.StatusCreated)
 	var backupRecord store.BackupRecord
 	if err := json.Unmarshal(backupRaw, &backupRecord); err != nil {
 		t.Fatal(err)
 	}
-	if backupRecord.Status != "success" || !strings.HasPrefix(backupRecord.Name, "meta-gateway-") {
+	if backupRecord.Status != "success" || !strings.HasPrefix(backupRecord.Name, "balbo-") {
 		t.Fatalf("backup=%+v", backupRecord)
 	}
 	listRaw := assertStatus(t, http.MethodGet, server.URL+"/admin/backups", "admin-test", nil, http.StatusOK)

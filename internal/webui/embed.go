@@ -1,4 +1,4 @@
-// Package webui serves the embedded Meta Gateway Admin application.
+// Package webui serves the embedded Balbo Admin application.
 package webui
 
 import (

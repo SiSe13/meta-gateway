@@ -7,9 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/lan/balbo/internal/domain"
 	"github.com/lan/balbo/internal/relay"
@@ -39,6 +37,23 @@ func (s *Service) recordMemberFailure(req Request, memberID, channelID int64, mo
 	}
 	s.recordChannelFailure(channelID)
 	s.observeError(channelID, model)
+}
+
+// upstreamHealthFailureCategory 只把明确的上游可用性故障纳入渠道健康记账。
+func upstreamHealthFailureCategory(result *relay.Result) string {
+	if result == nil {
+		return ""
+	}
+	if result.Err != nil {
+		if isLocalFailure(result.Err) {
+			return ""
+		}
+		return "transport"
+	}
+	if result.StatusCode == http.StatusTooManyRequests || result.StatusCode >= http.StatusInternalServerError {
+		return fmt.Sprintf("upstream_status_%d", result.StatusCode)
+	}
+	return ""
 }
 
 // transportPenalty implements the jitter exemption for transport failures
@@ -238,32 +253,12 @@ func (s *Service) recordAttempt(req Request, candidate domain.RoutingCandidate, 
 	}
 }
 
-// attemptErrorDetail extracts a short excerpt of what the upstream actually
-// returned for a failed attempt — the error body text for HTTP failures, or
-// the transport error string when nothing arrived. Successes and live stream
-// bodies are left untouched (only non-2xx bodies are buffered, so reading
-// them is safe).
+// attemptErrorDetail 只记录安全的状态摘要，避免上游回显凭据或请求内容进入日志。
 func attemptErrorDetail(result *relay.Result) string {
-	if result == nil {
+	if result == nil || result.Err != nil || result.StatusCode < http.StatusBadRequest {
 		return ""
 	}
-	var text string
-	switch {
-	case result.Err != nil:
-		text = result.Err.Error()
-	case result.StatusCode >= 400 && result.Body != nil:
-		text = modelNotFoundText(result)
-	default:
-		return ""
-	}
-	text = strings.TrimSpace(text)
-	if len(text) > 600 {
-		text = text[:600]
-		for len(text) > 0 && !utf8.ValidString(text) {
-			text = text[:len(text)-1]
-		}
-	}
-	return text
+	return fmt.Sprintf("upstream returned HTTP %d", result.StatusCode)
 }
 
 // RecordUsage persists metered tokens for a completed relay response.

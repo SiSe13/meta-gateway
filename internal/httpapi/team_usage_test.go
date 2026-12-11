@@ -1,13 +1,54 @@
 package httpapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/lan/balbo/internal/domain"
 )
+
+func TestMemberSlowOnlyFiltersBeforeLimit(t *testing.T) {
+	e := newTeamTestEnv(t)
+	e.enable()
+	member := e.member("slow-requests", "member")
+	keyID, _ := member.key("slow-filter-key")
+
+	insert := func(requestID string, latency int) {
+		t.Helper()
+		if _, err := e.db.Exec(`INSERT INTO team_requests(request_id,user_id,key_id,path,status,latency_ms)
+			VALUES(?,?,?,'/v1/chat/completions',200,?)`, requestID, member.userID, keyID, latency); err != nil {
+			t.Fatalf("insert member request: %v", err)
+		}
+	}
+	insert("older-slow", 5000)
+	for i := range 200 {
+		insert(fmt.Sprintf("newer-fast-%03d", i), 4999)
+	}
+
+	if rows := member.request("GET", "/me/requests", nil, http.StatusOK); bytes.Contains(rows, []byte("older-slow")) {
+		t.Fatalf("unfiltered latest page unexpectedly contains older request: %s", rows)
+	}
+
+	raw := member.request("GET", "/me/requests?slow_only=true", nil, http.StatusOK)
+	var rows []struct {
+		RequestID string `json:"request_id"`
+		LatencyMs int    `json:"latency_ms"`
+	}
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		t.Fatalf("decode slow-only rows: %v (%s)", err, raw)
+	}
+	if len(rows) != 1 || rows[0].RequestID != "older-slow" || rows[0].LatencyMs != 5000 {
+		t.Fatalf("slow-only rows = %+v, want the older request at the threshold", rows)
+	}
+	member.request("GET", "/me/requests?slow_only=maybe", nil, http.StatusBadRequest)
+	member.request("GET", "/me/requests?q="+url.QueryEscape(strings.Repeat("中", 43)), nil, http.StatusOK)
+	member.request("GET", "/me/requests?q="+url.QueryEscape(strings.Repeat("中", 129)), nil, http.StatusBadRequest)
+}
 
 // A member's overview counts that member's own traffic and nothing else.
 //
@@ -93,4 +134,24 @@ func TestMemberUsageOverviewIsScopedToTheAccount(t *testing.T) {
 	// A member has no business reading the gateway's own totals: the admin
 	// endpoints stay behind the admin gate.
 	alice.request("GET", "/admin/usage/summary", nil, http.StatusForbidden)
+}
+
+func TestMemberUsageEndpointsRespectVisibilitySetting(t *testing.T) {
+	e := newTeamTestEnv(t)
+	e.enable()
+	member := e.member("usage-hidden", "member")
+
+	if _, err := e.db.Exec(`UPDATE team_settings SET branding_json=json_set(branding_json,'$.show_usage',json('false')) WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{
+		"/me/usage/summary",
+		"/me/usage/series",
+		"/me/usage/top-models",
+		"/me/requests",
+		"/me/requests/latency-histogram",
+		"/me/model-stats",
+	} {
+		member.request("GET", path, nil, http.StatusForbidden)
+	}
 }

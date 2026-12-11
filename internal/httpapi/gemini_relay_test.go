@@ -469,7 +469,7 @@ func TestChannelOverridesEndToEnd(t *testing.T) {
 	}
 	channelID := rows[0].ID
 	put(t, serverURL+"/admin/channels/"+itoa(channelID), map[string]any{
-		"header_override": `{"X-Channel-Header": "mg-test", "User-Agent": "MetaGateway/1.0"}`,
+		"header_override": `{"X-Channel-Header": "mg-test", "User-Agent": "Balbo/1.0"}`,
 		"system_prompt":   "You are the relay gateway.",
 	})
 
@@ -487,7 +487,7 @@ func TestChannelOverridesEndToEnd(t *testing.T) {
 	if echo.Headers["x-channel-header"] != "mg-test" {
 		t.Fatalf("header override missing: %+v", echo.Headers)
 	}
-	if echo.Headers["user-agent"] != "MetaGateway/1.0" {
+	if echo.Headers["user-agent"] != "Balbo/1.0" {
 		t.Fatalf("user-agent override missing: %+v", echo.Headers)
 	}
 	if !strings.Contains(echo.Body, `"role":"system"`) || !strings.Contains(echo.Body, "You are the relay gateway.") {

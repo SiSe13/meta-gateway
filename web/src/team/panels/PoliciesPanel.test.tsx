@@ -31,7 +31,7 @@ function renderPoliciesPanel(request: TeamRequest) {
     settings: {
       mode: "team" as const,
       branding: {
-        name: "Meta Gateway",
+        name: "Balbo",
         logo_url: "",
         accent: "#275b85",
         notice: "",
@@ -63,7 +63,7 @@ function renderPoliciesPanel(request: TeamRequest) {
 describe("authorization groups", () => {
   beforeEach(() => {
     localStorage.clear();
-    localStorage.setItem("meta-gateway.locale", "en");
+    localStorage.setItem("balbo.locale", "en");
   });
   afterEach(() => {
     cleanup();
