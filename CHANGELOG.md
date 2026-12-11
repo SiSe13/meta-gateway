@@ -1,8 +1,36 @@
 # Changelog
 
-All notable changes to Meta Gateway are documented here. Versions follow
+All notable changes to Balbo are documented here. Versions follow
 [SemVer](https://semver.org/); each entry lands together with its git tag and
 Docker image (`sise13/meta-gateway:<version>`).
+
+## [Unreleased]
+
+## [v1.2.16] - 2026-12-11
+
+### Added
+
+- 请求记录展示流式/压缩类型、合并后的首字节与总耗时，并提供 Token 和费用明细；管理端与个人端保持一致。
+- 支持对单个上游 Key 独立同步模型，并为模型设置对外别名；站点级同步仍保留。
+- 新增 `PROXY_LOG_RETENTION_DAYS`（默认 30）和 `USAGE_RETENTION_DAYS`（默认 365），每日按 `created_at` 分批清理请求日志和计费记录；设为 0 表示不清理。
+
+### Improved
+
+- 区分同渠道凭据尝试与跨渠道重试。仅确认请求尚未发送时，传输超时才可安全切换；故障渠道会进入冷却并解除会话粘性，避免后续请求反复命中。
+- 嵌入式控制台静态资源支持 gzip 压缩缓存，插件同时兼容 `BALBO_PLUGIN_*` 与旧环境变量前缀。
+- 路由权重为 0 的成员不再参与自适应和延迟策略分流。
+- 产品界面、文档和配置示例统一使用 Balbo 名称，并迁移已有浏览器偏好设置。
+
+### Fixed
+
+- 数据库 GC 不再按孤儿行清理 `proxy_logs` 和 `usage_records`，避免删除渠道或下游 Key 后误删历史记录（包括 `downstream_key_id=0`）；删除站点也不再清除相关历史请求与计费记录。
+- 删除站点或设置渠道模型别名后立即刷新 `/v1/models` 缓存，避免返回过期模型。
+- 模型同步按最新上游快照清理已消失的普通模型绑定，同时保留显式自定义绑定和别名映射。
+- 运行时设置校验错误按类型返回 400；非法 `alert_config_json` 不再误报 500。修正站点、团队和审计相关的数据校验及历史记录行为。
+
+### Tests
+
+- 覆盖单 Key 模型同步与别名、上游模型快照清理、请求日志明细、未发送请求的安全故障转移、日志保留和站点删除等行为。
 
 ## [v1.2.15] - 2026-12-09
 
