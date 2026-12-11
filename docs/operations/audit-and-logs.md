@@ -100,7 +100,13 @@ curl -s -H "Authorization: Bearer <session_token>" \
 # 某个客户令牌的失败请求
 curl -s -H "Authorization: Bearer <session_token>" \
   "https://<host>/admin/proxy-logs?downstream_key_id=3&status=failed"
+
+# 按状态、请求类型和来源 IP 组合筛选
+curl -s -H "Authorization: Bearer <session_token>" \
+  "https://<host>/admin/proxy-logs?status=success&request_type=stream&client_ip=203.0.113.7"
 ```
+
+`status` 支持 `success`（2xx）、`failed`（4xx/5xx）及精确 HTTP 状态码；`request_type` 支持 `stream`、`compaction` 和 `other`（非流式且非压缩）。`client_ip` 按日志中解析出的来源 IP 精确匹配。成员端 `/me/requests` 使用相同的 `request_type` / `client_ip` 条件，状态值为 `success` / `error`，且始终限定在当前账户内。
 
 慢请求筛选使用 `slow_only=true`，阈值为 5 秒，并在结果上限前执行；管理端与成员端都支持该条件：
 

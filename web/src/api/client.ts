@@ -640,7 +640,9 @@ export const api = (client: ApiClient) => ({
       /** Restrict to the rows one client token produced. */
       downstream_key_id?: number;
       model?: string;
-      status?: number | "failed";
+      status?: number | "success" | "failed";
+      request_type?: "stream" | "compaction" | "other";
+      client_ip?: string;
       slow_only?: boolean;
       upstream_request_id?: string;
       before_id?: number;
@@ -660,6 +662,8 @@ export const api = (client: ApiClient) => ({
       query.set("downstream_key_id", String(filters.downstream_key_id));
     if (filters?.model) query.set("model", filters.model);
     if (filters?.status != null) query.set("status", String(filters.status));
+    if (filters?.request_type) query.set("request_type", filters.request_type);
+    if (filters?.client_ip) query.set("client_ip", filters.client_ip);
     if (filters?.slow_only) query.set("slow_only", "true");
     if (filters?.upstream_request_id) query.set("upstream_request_id", filters.upstream_request_id);
     if (filters?.before_id != null) query.set("before_id", String(filters.before_id));

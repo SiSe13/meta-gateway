@@ -50,6 +50,68 @@ func TestMemberSlowOnlyFiltersBeforeLimit(t *testing.T) {
 	member.request("GET", "/me/requests?q="+url.QueryEscape(strings.Repeat("中", 129)), nil, http.StatusBadRequest)
 }
 
+func TestMemberRequestLogTypeAndClientIPFilters(t *testing.T) {
+	e := newTeamTestEnv(t)
+	e.enable()
+	member := e.member("request-filters", "member")
+	keyID, _ := member.key("filter-key")
+	seed := []struct {
+		requestID string
+		path      string
+		status    int
+		stream    bool
+	}{
+		{"member-stream", "/v1/responses", http.StatusOK, true},
+		{"member-compact", "/v1/responses/compact", http.StatusOK, false},
+		{"member-other", "/v1/chat/completions", http.StatusBadGateway, false},
+	}
+	for _, row := range seed {
+		if _, err := e.db.Exec(`INSERT INTO team_requests(request_id,user_id,key_id,path,status,latency_ms)
+			VALUES(?,?,?,?,?,100)`, row.requestID, member.userID, keyID, row.path, row.status); err != nil {
+			t.Fatalf("insert member request: %v", err)
+		}
+		if _, err := e.db.ProxyLog.Insert(&domain.ProxyLog{
+			RequestID: row.requestID, DownstreamKeyID: keyID, Model: "filter-model",
+			Status: row.status, LatencyMs: 100, Attempt: 1, Stream: row.stream,
+			Path: row.path, ClientIP: "203.0.113.7",
+		}); err != nil {
+			t.Fatalf("insert proxy log: %v", err)
+		}
+	}
+
+	requestIDs := func(path string) []string {
+		t.Helper()
+		raw := member.request("GET", path, nil, http.StatusOK)
+		var rows []struct {
+			RequestID string `json:"request_id"`
+		}
+		if err := json.Unmarshal(raw, &rows); err != nil {
+			t.Fatalf("decode member requests: %v (%s)", err, raw)
+		}
+		ids := make([]string, len(rows))
+		for i := range rows {
+			ids[i] = rows[i].RequestID
+		}
+		return ids
+	}
+	if got := requestIDs("/me/requests?request_type=stream&client_ip=203.0.113.7"); len(got) != 1 ||
+		got[0] != "member-stream" {
+		t.Fatalf("stream filter matched %v", got)
+	}
+	if got := requestIDs("/me/requests?request_type=compaction"); len(got) != 1 ||
+		got[0] != "member-compact" {
+		t.Fatalf("compaction filter matched %v", got)
+	}
+	if got := requestIDs("/me/requests?request_type=other&status=error"); len(got) != 1 ||
+		got[0] != "member-other" {
+		t.Fatalf("ordinary failed filter matched %v", got)
+	}
+	if got := requestIDs("/me/requests?status=success&client_ip=203.0.113.7"); len(got) != 2 {
+		t.Fatalf("successful IP filter matched %v", got)
+	}
+	member.request("GET", "/me/requests?request_type=unknown", nil, http.StatusBadRequest)
+}
+
 // A member's overview counts that member's own traffic and nothing else.
 //
 // This boundary is the entire risk of giving members an overview: the

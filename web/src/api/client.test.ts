@@ -74,11 +74,13 @@ describe("api.proxyLogs filters", () => {
       downstream_key_id: 9,
       model: "gpt-test",
       status: "failed",
+      request_type: "stream",
+      client_ip: "203.0.113.7",
       slow_only: true,
       limit: 50,
     });
     expect(String(fetchMock.mock.calls[0]![0])).toBe(
-      "/admin/proxy-logs?site_id=7&channel_id=42&downstream_key_id=9&model=gpt-test&status=failed&slow_only=true&limit=50",
+      "/admin/proxy-logs?site_id=7&channel_id=42&downstream_key_id=9&model=gpt-test&status=failed&request_type=stream&client_ip=203.0.113.7&slow_only=true&limit=50",
     );
   });
 

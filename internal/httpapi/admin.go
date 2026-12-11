@@ -340,6 +340,7 @@ func (h *AdminHandler) latencyHistogram(w http.ResponseWriter, r *http.Request) 
 const maxHistogramSample = 100000
 
 const maxProxyLogFilterRunes = 256
+const maxProxyLogClientIPFilterRunes = 128
 
 func (h *AdminHandler) listProxyLogs(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
@@ -373,18 +374,24 @@ func (h *AdminHandler) listProxyLogs(w http.ResponseWriter, r *http.Request) {
 	model := strings.TrimSpace(query.Get("model"))
 	upstreamRequestID := strings.TrimSpace(query.Get("upstream_request_id"))
 	searchQuery := strings.TrimSpace(query.Get("q"))
+	clientIP := strings.TrimSpace(query.Get("client_ip"))
 	if utf8.RuneCountInString(model) > maxProxyLogFilterRunes ||
 		utf8.RuneCountInString(upstreamRequestID) > maxProxyLogFilterRunes ||
-		utf8.RuneCountInString(searchQuery) > maxProxyLogFilterRunes {
+		utf8.RuneCountInString(searchQuery) > maxProxyLogFilterRunes ||
+		utf8.RuneCountInString(clientIP) > maxProxyLogClientIPFilterRunes {
 		writeError(w, http.StatusBadRequest, "log filter value too long")
 		return
 	}
 	var status *int
 	failedOnly := false
+	successOnly := false
 	if raw := strings.TrimSpace(query.Get("status")); raw != "" {
-		if raw == "failed" {
+		switch raw {
+		case "failed":
 			failedOnly = true
-		} else {
+		case "success":
+			successOnly = true
+		default:
 			parsed, err := strconv.Atoi(raw)
 			if err != nil || parsed < 100 || parsed > 599 {
 				writeError(w, http.StatusBadRequest, "invalid status")
@@ -392,6 +399,13 @@ func (h *AdminHandler) listProxyLogs(w http.ResponseWriter, r *http.Request) {
 			}
 			status = &parsed
 		}
+	}
+	requestType := strings.TrimSpace(query.Get("request_type"))
+	switch requestType {
+	case "", "stream", "compaction", "other":
+	default:
+		writeError(w, http.StatusBadRequest, "invalid request_type")
+		return
 	}
 	slowOnly := false
 	if raw := strings.TrimSpace(query.Get("slow_only")); raw != "" {
@@ -412,8 +426,11 @@ func (h *AdminHandler) listProxyLogs(w http.ResponseWriter, r *http.Request) {
 		DownstreamKeyID:   downstreamKeyID,
 		Model:             model,
 		Status:            status,
+		SuccessOnly:       successOnly,
 		FailedOnly:        failedOnly,
 		SlowOnly:          slowOnly,
+		RequestType:       requestType,
+		ClientIP:          clientIP,
 		UpstreamRequestID: upstreamRequestID,
 		BeforeID:          beforeID,
 		Since:             since,

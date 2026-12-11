@@ -5,7 +5,9 @@ export type LogFilters = {
   channel_id?: number;
   downstream_key_id?: number;
   model?: string;
-  status?: "failed";
+  status?: "success" | "failed";
+  request_type?: "stream" | "compaction" | "other";
+  client_ip?: string;
   slow_only?: boolean;
   upstream_request_id?: string;
   q?: string;

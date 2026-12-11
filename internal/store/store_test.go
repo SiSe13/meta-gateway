@@ -1787,6 +1787,63 @@ func TestProxyLogSlowOnlyFiltersBeforeLimit(t *testing.T) {
 	}
 }
 
+func TestProxyLogStatusTypeAndClientIPFilters(t *testing.T) {
+	db := openTestDB(t)
+	seed := []domain.ProxyLog{
+		{
+			RequestID: "stream-ok", Model: "filter-test", Status: 200, LatencyMs: 10,
+			Attempt: 1, Stream: true, Path: "/v1/responses", ClientIP: "203.0.113.7",
+		},
+		{
+			RequestID: "compact-ok", Model: "filter-test", Status: 200, LatencyMs: 10,
+			Attempt: 1, Path: "/v1/responses/compact", ClientIP: "203.0.113.7",
+		},
+		{
+			RequestID: "ordinary-failed", Model: "filter-test", Status: 502, LatencyMs: 10,
+			Attempt: 1, Path: "/v1/chat/completions", ClientIP: "203.0.113.7",
+		},
+		{
+			RequestID: "other-ip", Model: "filter-test", Status: 200, LatencyMs: 10,
+			Attempt: 1, Stream: true, Path: "/v1/responses", ClientIP: "203.0.113.8",
+		},
+	}
+	for i := range seed {
+		_, err := db.ProxyLog.Insert(&seed[i])
+		if err != nil {
+			t.Fatalf("insert %s: %v", seed[i].RequestID, err)
+		}
+	}
+	requestIDs := func(filter store.ProxyLogFilter) []string {
+		t.Helper()
+		rows, err := db.ProxyLog.ListFilter(filter)
+		if err != nil {
+			t.Fatalf("list logs: %v", err)
+		}
+		result := make([]string, len(rows))
+		for i := range rows {
+			result[i] = rows[i].RequestID
+		}
+		return result
+	}
+
+	if got := requestIDs(store.ProxyLogFilter{SuccessOnly: true, ClientIP: "203.0.113.7"}); len(got) != 2 ||
+		got[0] != "compact-ok" || got[1] != "stream-ok" {
+		t.Fatalf("successful rows by IP = %v", got)
+	}
+	if got := requestIDs(store.ProxyLogFilter{FailedOnly: true, RequestType: "other"}); len(got) != 1 ||
+		got[0] != "ordinary-failed" {
+		t.Fatalf("ordinary failed rows = %v", got)
+	}
+	if got := requestIDs(store.ProxyLogFilter{RequestType: "compaction"}); len(got) != 1 ||
+		got[0] != "compact-ok" {
+		t.Fatalf("compaction rows = %v", got)
+	}
+	if got := requestIDs(store.ProxyLogFilter{RequestType: "stream", ClientIP: "203.0.113.7"}); len(got) != 1 ||
+		got[0] != "stream-ok" {
+		t.Fatalf("stream rows by IP = %v", got)
+	}
+}
+
 // TestCacheTokenAccounting 验证缓存读/写 token 经真实记账链路（RecordRelayUsage）
 // 同时写入 usage_records 并回填到 proxy_logs 最新一行。
 func TestCacheTokenAccounting(t *testing.T) {

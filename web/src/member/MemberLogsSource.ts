@@ -25,7 +25,9 @@ export const memberLogsSource: LogsSource = {
     const params = new URLSearchParams();
     if (filters.model) params.set("model", filters.model);
     if (filters.downstream_key_id) params.set("key_id", String(filters.downstream_key_id));
-    if (filters.status === "failed") params.set("status", "error");
+    if (filters.status) params.set("status", filters.status === "failed" ? "error" : "success");
+    if (filters.request_type) params.set("request_type", filters.request_type);
+    if (filters.client_ip) params.set("client_ip", filters.client_ip);
     if (filters.slow_only) params.set("slow_only", "true");
     if (filters.q) params.set("q", filters.q);
     if (filters.since) params.set("since", filters.since);

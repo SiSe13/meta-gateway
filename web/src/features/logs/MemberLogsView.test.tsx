@@ -238,6 +238,11 @@ it("shows member effort, token names, split usage and first-byte seconds", async
   expect(screen.getByText("6.0s").closest(".log-duration")).toHaveClass("is-warn");
   const headers = Array.from(container.querySelectorAll("thead th"), (cell) => cell.textContent);
   expect(headers.indexOf("Request IP")).toBe(headers.indexOf("Reasoning effort") + 1);
+  expect(headers).not.toContain("Type");
+  expect(container.querySelector(".log-status-cell .log-kind-badges")).toHaveTextContent("Stream");
+  expect(container.querySelector(".log-status-cell .log-kind-badges")).toHaveTextContent(
+    "Compaction",
+  );
   fireEvent.click(screen.getByRole("button", { name: "Token details" }));
   expect(await screen.findByText("Input tokens")).toBeInTheDocument();
   expect(screen.getByText("Cache read tokens")).toBeInTheDocument();

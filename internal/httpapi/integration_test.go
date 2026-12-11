@@ -875,6 +875,8 @@ func TestProxyLogsListFilters(t *testing.T) {
 		"/admin/proxy-logs?before_id=-1",
 		"/admin/proxy-logs?status=banana",
 		"/admin/proxy-logs?slow_only=maybe",
+		"/admin/proxy-logs?request_type=unknown",
+		"/admin/proxy-logs?client_ip=" + strings.Repeat("x", 129),
 		"/admin/proxy-logs?limit=0",
 		"/admin/proxy-logs?limit=9999",
 	} {
@@ -885,6 +887,21 @@ func TestProxyLogsListFilters(t *testing.T) {
 		if strings.Contains(body, "SQL") || strings.Contains(strings.ToLower(body), "sqlite") {
 			t.Fatalf("%s leaked SQL detail: %s", badPath, body)
 		}
+	}
+
+	if _, err := db.ProxyLog.Insert(&domain.ProxyLog{
+		RequestID: "req-filter-details", ChannelID: chA, Model: "gpt-filter",
+		Status: 200, LatencyMs: 120, Attempt: 1, Stream: true,
+		Path: "/v1/responses", ClientIP: "203.0.113.19",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	status, logs, body = getLogs("/admin/proxy-logs?status=success&request_type=stream&client_ip=203.0.113.19")
+	if status != http.StatusOK {
+		t.Fatalf("combined detail filters status=%d body=%s", status, body)
+	}
+	if got := requestIDs(logs); strings.Join(got, ",") != "req-filter-details" {
+		t.Fatalf("combined detail filters matched %v", got)
 	}
 }
 

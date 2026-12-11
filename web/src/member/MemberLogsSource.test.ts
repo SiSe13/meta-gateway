@@ -38,11 +38,15 @@ it("preserves member-visible request detail without requesting admin data", asyn
     model: "gpt-test",
     q: "req-1",
     slow_only: true,
+    request_type: "compaction",
+    client_ip: "203.0.113.7",
   });
   expect(String(fetcher.mock.calls[0]?.[0])).toContain("/me/requests?");
   const url = new URL(String(fetcher.mock.calls[0]?.[0]), "https://example.test");
   expect(url.searchParams.get("q")).toBe("req-1");
   expect(url.searchParams.get("slow_only")).toBe("true");
+  expect(url.searchParams.get("request_type")).toBe("compaction");
+  expect(url.searchParams.get("client_ip")).toBe("203.0.113.7");
   expect(rows[0]).toMatchObject({
     downstream_key_id: 7,
     prompt_tokens: 10,

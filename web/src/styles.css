@@ -9106,6 +9106,12 @@ label.check input[type="checkbox"]:not(.switch) {
 .log-status-cell {
   position: relative;
 }
+.log-status-stack {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  min-width: 0;
+}
 /* Flex line keeps the status light, the badge and any error label on one
    vertically-centered row — the light used to ride on the text x-height
    while the badge centered inside its own 24px box, so the dots misaligned. */
@@ -9149,16 +9155,18 @@ label.check input[type="checkbox"]:not(.switch) {
 .log-token-summary > small {
   color: var(--muted);
 }
-.logs-table[data-columns="12"] table {
-  min-width: 1320px;
+.logs-table[data-columns="11"] table {
+  width: max-content;
+  min-width: min(100%, 1240px);
 }
-.logs-table[data-columns="10"] table {
-  min-width: 1080px;
+.logs-table[data-columns="9"] table {
+  width: max-content;
+  min-width: min(100%, 1010px);
 }
 .logs-split th:nth-child(2) {
   min-width: 200px;
 }
-.logs-table[data-columns="12"] th:nth-child(5) {
+.logs-table[data-columns="11"] th:nth-child(5) {
   min-width: 160px;
 }
 .log-row-clickable > td:first-child {
@@ -9235,17 +9243,23 @@ label.check input[type="checkbox"]:not(.switch) {
   border-top: 1px solid color-mix(in srgb, var(--sidebar-ink) 20%, transparent);
 }
 .log-latency-stack {
+  --duration-color: var(--success);
   display: grid;
-  gap: 2px;
-  min-width: 112px;
+  gap: 1px;
+  min-width: 0;
+  padding-left: 7px;
+  border-left: 2px solid var(--duration-color);
   white-space: nowrap;
   font-size: 11px;
 }
+.log-latency-stack.is-warn { --duration-color: var(--warning); }
+.log-latency-stack.is-slow { --duration-color: var(--danger); }
 .log-latency-line {
-  display: flex;
+  display: grid;
+  grid-template-columns: max-content max-content;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: start;
+  gap: 0 9px;
 }
 .log-latency-line > span {
   color: var(--muted);
@@ -9264,18 +9278,10 @@ label.check input[type="checkbox"]:not(.switch) {
   color: var(--ink-soft);
 }
 .log-latency-line.log-duration {
-  --duration-color: var(--success);
-  padding-left: 6px;
-  border-left: 2px solid var(--duration-color);
+  color: var(--duration-color);
 }
 .log-latency-line.log-duration > strong {
   color: var(--duration-color);
-}
-.log-latency-line.log-duration.is-warn {
-  --duration-color: var(--warning);
-}
-.log-latency-line.log-duration.is-slow {
-  --duration-color: var(--danger);
 }
 .log-kind-badges {
   display: inline-flex;
@@ -9285,10 +9291,11 @@ label.check input[type="checkbox"]:not(.switch) {
 .log-kind-badge {
   display: inline-flex;
   align-items: center;
-  min-height: 20px;
-  padding: 1px 6px;
+  min-height: 18px;
+  padding: 0 6px;
   border-radius: 4px;
   font-size: 11px;
+  font-weight: 600;
   line-height: 1.35;
   white-space: nowrap;
 }

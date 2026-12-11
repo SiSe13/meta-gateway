@@ -238,7 +238,7 @@ describe("proxy log filters", () => {
       screen.getByRole("textbox", { name: "Search model, error, path, request ID" }),
       { target: { value: " quota " } },
     );
-    expect(screen.queryByRole("button", { name: "Exact filters" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "More filters" })).toBeInTheDocument();
     const filterBar = document.querySelector(".log-filter-main");
     expect(filterBar).toContainElement(screen.getByRole("textbox", { name: "Model" }));
     expect(filterBar).toContainElement(screen.getByRole("button", { name: "Export CSV" }));
@@ -307,10 +307,31 @@ describe("proxy log filters", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     await waitFor(() => expect(requests.at(-1)!.get("slow_only")).toBeNull());
     expect(screen.getByRole("switch", { name: "Slow only (≥5s)" })).not.toBeChecked();
-    expect(screen.getByRole("switch", { name: "Failures only" })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Status" })).toHaveTextContent("All statuses");
     expect(screen.getByTestId("location")).toBeEmptyDOMElement();
     expect(await screen.findByText("fast-model")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
+  });
+
+  it("applies status, request type and client IP filters", async () => {
+    const { requests } = renderLogs();
+    await screen.findByText("fast-model");
+    fireEvent.click(screen.getByRole("button", { name: "More filters" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Status" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Successful" }));
+    fireEvent.click(screen.getByRole("button", { name: "Type" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Stream" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Request IP" }), {
+      target: { value: "203.0.113.7" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+
+    await waitFor(() => {
+      expect(requests.at(-1)?.get("status")).toBe("success");
+      expect(requests.at(-1)?.get("request_type")).toBe("stream");
+      expect(requests.at(-1)?.get("client_ip")).toBe("203.0.113.7");
+    });
   });
 
   it("keeps Clear available when an applied filter is erased but not submitted", async () => {
@@ -588,7 +609,11 @@ describe("log row drill-down", () => {
         created_at: "2026-09-30T10:00:00Z",
       },
     ]);
-    fireEvent.click(await screen.findByText("gpt-5"));
+    await screen.findByText("gpt-5");
+    const channelLink = screen.getByRole("link", { name: "Unnamed channel" });
+    expect(channelLink).toHaveAttribute("title", "https://up.example.com/v1/chat/completions");
+    expect(channelLink).not.toHaveTextContent("https://up.example.com");
+    fireEvent.click(screen.getByText("gpt-5"));
 
     expect(await screen.findByText("Request chain")).toBeInTheDocument();
     // Scoped to the chain: the token filter select carries the same name as an
@@ -686,8 +711,11 @@ describe("log row drill-down", () => {
     ]);
     await screen.findByText("gpt-5");
     const duration = screen.getByText(display).closest(".log-duration");
+    const stack = duration?.closest(".log-latency-stack");
     expect(duration).toHaveClass("log-duration");
     expect(duration?.className).toBe(`log-latency-line log-duration${tone ? ` ${tone}` : ""}`);
+    if (tone) expect(stack).toHaveClass(tone);
+    else expect(stack).not.toHaveClass("is-warn", "is-slow");
     expect(duration?.parentElement).toHaveAttribute(
       "title",
       "Green below 5s, amber from 5s to under 9s, red at 9s and above.",
@@ -758,7 +786,12 @@ describe("log row drill-down", () => {
     const headers = Array.from(container.querySelectorAll("thead th"), (cell) => cell.textContent);
     expect(headers.indexOf("Request IP")).toBe(headers.indexOf("Channel") + 1);
     expect(headers).toContain("Latency");
-    expect(headers).toContain("Type");
+    expect(headers).not.toContain("Type");
+    const statusCell = container.querySelector(".log-status-cell");
+    expect(statusCell).toHaveTextContent("200");
+    expect(statusCell?.querySelector(".log-kind-badges")).toHaveTextContent("Stream");
+    expect(statusCell?.querySelector(".log-kind-badges")).toHaveTextContent("Compaction");
+    expect(headers.indexOf("Cost")).toBeLessThan(headers.indexOf("Latency"));
     expect(container.querySelector(".logs-table")).toBeInTheDocument();
 
     const tokenDetails = screen.getByRole("button", { name: "Token details" });

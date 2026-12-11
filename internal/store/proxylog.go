@@ -62,8 +62,11 @@ type ProxyLogFilter struct {
 	DownstreamKeyID   *int64
 	Model             string
 	Status            *int
+	SuccessOnly       bool
 	FailedOnly        bool
 	SlowOnly          bool
+	RequestType       string
+	ClientIP          string
 	UpstreamRequestID string
 	BeforeID          *int64
 	Limit             int
@@ -358,12 +361,27 @@ func (s *ProxyLogStore) ListFilter(f ProxyLogFilter) ([]domain.ProxyLog, error) 
 	if f.Status != nil {
 		where = append(where, "pl.status = ?")
 		args = append(args, *f.Status)
+	} else if f.SuccessOnly {
+		where = append(where, "pl.status >= 200 AND pl.status < 300")
 	} else if f.FailedOnly {
 		where = append(where, "pl.status >= 400")
 	}
 	if f.SlowOnly {
 		where = append(where, "pl.latency_ms >= ?")
 		args = append(args, SlowRequestThresholdMS)
+	}
+	if f.ClientIP != "" {
+		where = append(where, "pl.client_ip = ?")
+		args = append(args, f.ClientIP)
+	}
+	compactionPath := "lower(rtrim(pl.path, '/')) LIKE '%responses/compact'"
+	switch f.RequestType {
+	case "stream":
+		where = append(where, "pl.stream = 1")
+	case "compaction":
+		where = append(where, compactionPath)
+	case "other":
+		where = append(where, "pl.stream = 0 AND NOT ("+compactionPath+")")
 	}
 	if f.BeforeID != nil {
 		where = append(where, "pl.id < ?")

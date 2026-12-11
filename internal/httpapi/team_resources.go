@@ -755,6 +755,28 @@ func (h *TeamHandler) myRequests(w http.ResponseWriter, r *http.Request) {
 		teamFail(w, 400, "invalid_request")
 		return
 	}
+	clientIP := strings.TrimSpace(r.URL.Query().Get("client_ip"))
+	if utf8.RuneCountInString(clientIP) > maxProxyLogClientIPFilterRunes {
+		teamFail(w, 400, "invalid_request")
+		return
+	}
+	if clientIP != "" {
+		where += ` AND pl.client_ip=?`
+		args = append(args, clientIP)
+	}
+	compactionPath := `lower(rtrim(q.path, '/')) LIKE '%responses/compact'`
+	switch r.URL.Query().Get("request_type") {
+	case "", "all":
+	case "stream":
+		where += ` AND COALESCE(pl.stream,0)=1`
+	case "compaction":
+		where += ` AND ` + compactionPath
+	case "other":
+		where += ` AND COALESCE(pl.stream,0)=0 AND NOT (` + compactionPath + `)`
+	default:
+		teamFail(w, 400, "invalid_request")
+		return
+	}
 	if search := strings.TrimSpace(r.URL.Query().Get("q")); search != "" {
 		if utf8.RuneCountInString(search) > 128 {
 			teamFail(w, 400, "invalid_request")
