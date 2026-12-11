@@ -24,12 +24,12 @@ func seedLogs(t *testing.T, db *store.DB) {
 
 func TestBuildLogFTSMatch(t *testing.T) {
 	cases := map[string]string{
-		"gemini":        `"gemini"*`,
-		"gemini flash":  `"gemini"* AND "flash"*`,
-		`bad"*()input:`: `"bad""*()input:"*`,
+		"gemini":        `{error_brief error_detail path request_id} : "gemini"*`,
+		"gemini flash":  `{error_brief error_detail path request_id} : "gemini"* AND {error_brief error_detail path request_id} : "flash"*`,
+		`bad"*()input:`: `{error_brief error_detail path request_id} : "bad""*()input:"*`,
 		"   ":           "",
 		"":              "",
-		"req-alpha-001": `"req-alpha-001"*`,
+		"req-alpha-001": `{error_brief error_detail path request_id} : "req-alpha-001"*`,
 	}
 	for in, want := range cases {
 		if got := store.BuildLogFTSMatch(in); got != want {
@@ -38,8 +38,8 @@ func TestBuildLogFTSMatch(t *testing.T) {
 	}
 }
 
-// The point of the index: find a log by a fragment of its error text or model
-// name without a full table scan.
+// The point of the index: find a log by a fragment of its error text, path, or
+// request ID without scanning unrelated model and upstream metadata.
 func TestProxyLogFullTextSearch(t *testing.T) {
 	db := openTestDB(t)
 	seedLogs(t, db)
@@ -57,14 +57,21 @@ func TestProxyLogFullTextSearch(t *testing.T) {
 		return out
 	}
 
-	if got := find("gemini"); len(got) != 1 || got[0] != "req-alpha-001" {
-		t.Errorf("model prefix search = %v", got)
+	if got := find("gemini"); len(got) != 0 {
+		t.Errorf("general search must not include model = %v", got)
 	}
 	if got := find("quota"); len(got) != 1 || got[0] != "req-gamma-003" {
 		t.Errorf("error detail search = %v", got)
 	}
 	if got := find("images/edits"); len(got) != 1 || got[0] != "req-beta-002" {
 		t.Errorf("path search = %v", got)
+	}
+	if got := find("req-alpha-001"); len(got) != 1 || got[0] != "req-alpha-001" {
+		t.Errorf("request ID search = %v", got)
+	}
+	modelRows, err := db.ProxyLog.ListFilter(store.ProxyLogFilter{Model: "gemini-2.5-flash", Limit: 50})
+	if err != nil || len(modelRows) != 1 || modelRows[0].RequestID != "req-alpha-001" {
+		t.Errorf("exact model filter = %v, err=%v", modelRows, err)
 	}
 	if got := find("nothing-matches-this"); len(got) != 0 {
 		t.Errorf("expected no hits, got %v", got)
@@ -75,44 +82,34 @@ func TestProxyLogFullTextSearch(t *testing.T) {
 	}
 }
 
-// The client identity is searchable, so "which requests came from opencode" is
-// a query rather than a scan. The client string only reaches the index through
-// the UPDATE triggers (the log row is enriched after the request finishes), so
-// a column missing from those triggers would silently leave the row findable by
-// its other fields only.
-func TestProxyLogSearchFindsClientUserAgent(t *testing.T) {
+// General search is limited to error, path, and request ID. Dedicated model
+// filters and upstream-only fields must not be folded into its result set.
+func TestProxyLogSearchExcludesModelAndUpstreamMetadata(t *testing.T) {
 	db := openTestDB(t)
-	for _, row := range []domain.ProxyLog{
-		{RequestID: "from-opencode", Model: "m", Status: 200},
-		{RequestID: "from-pi", Model: "m", Status: 200},
-	} {
-		if _, err := db.ProxyLog.Insert(&row); err != nil {
-			t.Fatalf("insert: %v", err)
+	row := domain.ProxyLog{
+		RequestID: "req-demo-1", Model: "opencode-model", Status: 200, Path: "/v1/chat/completions",
+		UpstreamRequestID: "opencode-upstream-777", UpstreamURL: "https://opencode.example/v1/chat/completions",
+	}
+	if _, err := db.ProxyLog.Insert(&row); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ProxyLog.UpdateMetaByRequestID("req-demo-1", 5, "opencode", "opencode/1.18.34 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14"); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, query := range []string{"opencode-model", "opencode-upstream", "opencode.example", "opencode/1.18.34"} {
+		rows, err := db.ProxyLog.ListFilter(store.ProxyLogFilter{Query: query, Limit: 50})
+		if err != nil {
+			t.Fatalf("search %q: %v", query, err)
+		}
+		if len(rows) != 0 {
+			t.Errorf("general search %q matched model or upstream metadata: %+v", query, rows)
 		}
 	}
-	if err := db.ProxyLog.UpdateMetaByRequestID("from-opencode", 5, "opencode", "opencode/1.18.34 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.ProxyLog.UpdateMetaByRequestID("from-pi", 5, "pi", "pi (win32 10.0.26300; x64)"); err != nil {
-		t.Fatal(err)
-	}
 
-	rows, err := db.ProxyLog.ListFilter(store.ProxyLogFilter{Query: "opencode", Limit: 50})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rows) != 1 || rows[0].RequestID != "from-opencode" {
-		t.Fatalf("client search = %+v", rows)
-	}
-	if rows[0].ClientUA != "opencode/1.18.34 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14" {
-		t.Fatalf("client_ua not projected back: %+v", rows[0])
-	}
-
-	// A build without FTS5 has no index to check; the LIKE branch above is the
-	// whole feature there.
 	var indexed int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM proxy_logs_fts WHERE proxy_logs_fts MATCH 'opencode'`).Scan(&indexed); err == nil && indexed != 1 {
-		t.Fatalf("indexed client rows = %d, want 1", indexed)
+	if err := db.QueryRow(`SELECT COUNT(*) FROM proxy_logs_fts WHERE proxy_logs_fts MATCH '{error_brief error_detail path request_id} : "opencode"*'`).Scan(&indexed); err == nil && indexed != 0 {
+		t.Fatalf("general-search index matched %d unrelated rows", indexed)
 	}
 }
 
@@ -161,28 +158,28 @@ func TestProxyLogSearchComposesWithSiteFilter(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, row := range []domain.ProxyLog{
-				{RequestID: "matching", ChannelID: channelID, Model: "gemini-2.5-flash", Status: 200},
-				{RequestID: "wrong-model", ChannelID: channelID, Model: "gpt-image-2", Status: 200},
-				{RequestID: "other-site", Model: "gemini-2.5-flash", Status: 200},
+				{RequestID: "row-one", ChannelID: channelID, Model: "gemini-2.5-flash", Path: "/v1/site-match", Status: 200},
+				{RequestID: "row-two", ChannelID: channelID, Model: "gpt-image-2", Path: "/v1/other", Status: 200},
+				{RequestID: "row-three", Model: "gemini-2.5-flash", Path: "/v1/site-match", Status: 200},
 			} {
 				if _, err := db.ProxyLog.Insert(&row); err != nil {
 					t.Fatal(err)
 				}
 			}
-			rows, err := db.ProxyLog.ListFilter(store.ProxyLogFilter{Query: "gemini", SiteID: &siteID, Limit: 50})
+			rows, err := db.ProxyLog.ListFilter(store.ProxyLogFilter{Query: "site-match", SiteID: &siteID, Limit: 50})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(rows) != 1 || rows[0].RequestID != "matching" {
+			if len(rows) != 1 || rows[0].RequestID != "row-one" {
 				t.Fatalf("search + site returned %+v", rows)
 			}
 			if !fallback {
 				var indexed int
-				if err := db.QueryRow(`SELECT COUNT(*) FROM proxy_logs_fts WHERE proxy_logs_fts MATCH 'gemini'`).Scan(&indexed); err != nil {
+				if err := db.QueryRow(`SELECT COUNT(*) FROM proxy_logs_fts WHERE proxy_logs_fts MATCH '{error_brief error_detail path request_id} : "site-match"*'`).Scan(&indexed); err != nil {
 					t.Fatalf("FTS path must be exercised: %v", err)
 				}
 				if indexed != 2 {
-					t.Fatalf("FTS indexed %d rows, want 2", indexed)
+					t.Fatalf("FTS matched %d path rows, want 2", indexed)
 				}
 			}
 		})
@@ -194,14 +191,16 @@ func TestProxyLogSearchFindsLiteralIdentifiers(t *testing.T) {
 	seedLogs(t, db)
 	for _, tc := range []struct{ query, requestID string }{
 		{"req-alpha-001", "req-alpha-001"},
-		{"gemini-2.5-flash", "req-alpha-001"},
-		{"grok-imagine-image-edit", "req-beta-002"},
+		{"gemini-2.5-flash", ""},
+		{"grok-imagine-image-edit", ""},
 	} {
 		rows, err := db.ProxyLog.ListFilter(store.ProxyLogFilter{Query: tc.query})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(rows) != 1 || rows[0].RequestID != tc.requestID {
+		if tc.requestID == "" && len(rows) != 0 {
+			t.Errorf("general search %q should not match a model name: %+v", tc.query, rows)
+		} else if tc.requestID != "" && (len(rows) != 1 || rows[0].RequestID != tc.requestID) {
 			t.Errorf("search %q returned %+v", tc.query, rows)
 		}
 	}
@@ -262,22 +261,29 @@ func TestProxyLogSearchLikeFallback(t *testing.T) {
 	if len(rows) != 1 || rows[0].RequestID != "req-gamma-003" {
 		t.Errorf("like fallback = %+v", rows)
 	}
+	rows, err = db.ProxyLog.ListFilter(store.ProxyLogFilter{Query: "gemini", Limit: 50})
+	if err != nil {
+		t.Fatalf("like fallback model exclusion: %v", err)
+	}
+	if len(rows) != 0 {
+		t.Errorf("like fallback must not search models: %+v", rows)
+	}
 }
 
 // Availability is cached per database handle: a second database must build its
 // own index instead of inheriting the first one's answer.
 func TestLogFTSAvailabilityIsPerDatabase(t *testing.T) {
 	first := openTestDB(t)
-	if _, err := first.ProxyLog.ListFilter(store.ProxyLogFilter{Query: "gemini"}); err != nil {
+	if _, err := first.ProxyLog.ListFilter(store.ProxyLogFilter{Query: "quota"}); err != nil {
 		t.Fatalf("first db: %v", err)
 	}
 	second := openTestDB(t)
 	seedLogs(t, second)
-	rows, err := second.ProxyLog.ListFilter(store.ProxyLogFilter{Query: "gemini", Limit: 10})
+	rows, err := second.ProxyLog.ListFilter(store.ProxyLogFilter{Query: "quota", Limit: 10})
 	if err != nil {
 		t.Fatalf("second db: %v", err)
 	}
-	if len(rows) != 1 || rows[0].RequestID != "req-alpha-001" {
+	if len(rows) != 1 || rows[0].RequestID != "req-gamma-003" {
 		t.Errorf("second db search = %+v", rows)
 	}
 }

@@ -131,7 +131,9 @@ func logFTSHasColumn(db *sql.DB, column string) bool {
 	return false
 }
 
-// BuildLogFTSMatch turns free text into a safe FTS5 MATCH expression.
+// BuildLogFTSMatch turns free text into a safe FTS5 MATCH expression over the
+// request ID, path, and error fields. Model and upstream metadata have their
+// own controls or are intentionally not searchable from the general query.
 //
 // Raw user input cannot be handed to MATCH: characters like `*`, `:`, `^` and
 // unbalanced quotes are query syntax, and a syntax error surfaces as a 500 on
@@ -149,7 +151,7 @@ func BuildLogFTSMatch(query string) string {
 		// text and the query. Removing '-' would turn req-alpha into reqalpha,
 		// which can never match the indexed identifier. Doubled quotes escape
 		// the only delimiter inside an FTS string literal.
-		tokens = append(tokens, `"`+strings.ReplaceAll(field, `"`, `""`)+`"*`)
+		tokens = append(tokens, `{error_brief error_detail path request_id} : "`+strings.ReplaceAll(field, `"`, `""`)+`"*`)
 	}
 	if len(tokens) == 0 {
 		return ""

@@ -649,7 +649,7 @@ export const api = (client: ApiClient) => ({
       limit?: number;
       since?: string;
       until?: string;
-      /** Free text across model, error text, path and request ids (FTS5). */
+      /** Free text across error text, path and request IDs (FTS5). */
       q?: string;
     },
     signal?: AbortSignal,

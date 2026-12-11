@@ -9,7 +9,6 @@ export type LogFilters = {
   request_type?: "stream" | "compaction" | "other";
   client_ip?: string;
   slow_only?: boolean;
-  upstream_request_id?: string;
   q?: string;
   since?: string;
   until?: string;

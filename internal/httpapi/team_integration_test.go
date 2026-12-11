@@ -638,9 +638,13 @@ func TestTeamRoutingGrantRevocationAndUsageOwnership(t *testing.T) {
 	if !bytes.Contains(records, []byte(`"tokens":3`)) {
 		t.Fatalf("request usage %s", records)
 	}
-	modelMatches := alice.request("GET", "/me/requests?q=team-model", nil, 200)
-	if !bytes.Contains(modelMatches, []byte(`"model":"team-model"`)) {
-		t.Fatalf("member search did not find its model: %s", modelMatches)
+	modelKeywordMatches := alice.request("GET", "/me/requests?q=team-model", nil, 200)
+	if string(modelKeywordMatches) != "[]\n" {
+		t.Fatalf("member keyword search unexpectedly included model names: %s", modelKeywordMatches)
+	}
+	exactModelMatches := alice.request("GET", "/me/requests?model=team-model", nil, 200)
+	if !bytes.Contains(exactModelMatches, []byte(`"model":"team-model"`)) {
+		t.Fatalf("member exact model filter did not find its model: %s", exactModelMatches)
 	}
 	pathMatches := alice.request("GET", "/me/requests?q=completions", nil, 200)
 	if !bytes.Contains(pathMatches, []byte(`"path":"/v1/chat/completions"`)) {

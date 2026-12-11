@@ -227,7 +227,7 @@ it("shows member effort, token names, split usage and first-byte seconds", async
   await screen.findByText("member-model");
   expect(await screen.findByText("My token")).toBeInTheDocument();
   expect(screen.queryByText(row.request_id)).not.toBeInTheDocument();
-  expect(screen.getByText("high")).toBeInTheDocument();
+  expect(screen.getByText("High")).toBeInTheDocument();
   expect(screen.getByText("0.250 s")).toBeInTheDocument();
   expect(screen.getByText("15.2 tok/s")).toBeInTheDocument();
   expect(screen.getByText("203.0.113.7")).toBeInTheDocument();

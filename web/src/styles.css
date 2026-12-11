@@ -9156,11 +9156,11 @@ label.check input[type="checkbox"]:not(.switch) {
   color: var(--muted);
 }
 .logs-table[data-columns="11"] table {
-  width: max-content;
+  width: 100%;
   min-width: min(100%, 1240px);
 }
 .logs-table[data-columns="9"] table {
-  width: max-content;
+  width: 100%;
   min-width: min(100%, 1010px);
 }
 .logs-split th:nth-child(2) {
@@ -9193,6 +9193,40 @@ label.check input[type="checkbox"]:not(.switch) {
 .log-breakdown-hit-area {
   display: inline-flex;
   align-items: center;
+}
+.log-channel-cell {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.log-channel-cell > a {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.log-channel-connection-trigger {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+}
+.log-channel-connection-bubble {
+  width: min(420px, calc(100vw - 24px));
+  padding: 10px 12px;
+}
+.log-channel-connection-content {
+  display: grid;
+  gap: 6px;
+}
+.log-channel-connection-content > strong {
+  color: var(--sidebar-ink);
+  font-size: 12px;
+}
+.log-channel-connection-content > code {
+  color: color-mix(in srgb, var(--sidebar-ink) 82%, transparent);
+  font-size: 11px;
+  overflow-wrap: anywhere;
 }
 .log-breakdown-trigger {
   width: 16px;
@@ -9300,11 +9334,13 @@ label.check input[type="checkbox"]:not(.switch) {
   white-space: nowrap;
 }
 .log-kind-badge.is-stream {
-  background: var(--info-soft);
+  border: 1px solid color-mix(in srgb, var(--info) 34%, var(--line));
+  background: color-mix(in srgb, var(--info) 15%, var(--surface));
   color: var(--info);
 }
 .log-kind-badge.is-compaction {
-  background: var(--success-soft);
+  border: 1px solid color-mix(in srgb, var(--success) 32%, var(--line));
+  background: color-mix(in srgb, var(--success) 14%, var(--surface));
   color: var(--success);
 }
 /* The client column: the family when the classifier knows it, otherwise the raw

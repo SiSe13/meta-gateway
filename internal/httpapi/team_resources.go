@@ -782,9 +782,9 @@ func (h *TeamHandler) myRequests(w http.ResponseWriter, r *http.Request) {
 			teamFail(w, 400, "invalid_request")
 			return
 		}
-		// 成员只能检索自己可见的模型、入口路径和请求 ID，不查询上游错误或内部地址。
-		where += ` AND (instr(` + modelExpression + `,?)>0 OR instr(q.path,?)>0 OR instr(q.request_id,?)>0)`
-		args = append(args, search, search, search)
+		// 模型走独立精确筛选；成员关键词只检索自己可见的入口路径和请求 ID。
+		where += ` AND (instr(q.path,?)>0 OR instr(q.request_id,?)>0)`
+		args = append(args, search, search)
 	}
 	rows, err := h.db.Query(`SELECT q.request_id,q.key_id,q.path,q.status,q.latency_ms,q.created_at,
 		`+modelExpression+`,

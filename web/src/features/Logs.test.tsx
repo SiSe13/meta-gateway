@@ -13,9 +13,7 @@ function LocationProbe() {
   return (
     <>
       <div data-testid="location">{location.search}</div>
-      <button
-        onClick={() => navigate("/logs?model=gpt-image-2&q=req-image&upstream_request_id=up-image")}
-      >
+      <button onClick={() => navigate("/logs?model=gpt-image-2&q=req-image")}>
         Follow log link
       </button>
       <button onClick={() => navigate(-1)}>Go back</button>
@@ -230,33 +228,47 @@ describe("proxy log filters", () => {
     expect(screen.getByRole("cell", { name: /007/ })).toBeInTheDocument();
   });
 
-  it("applies search, model and upstream request ID together", async () => {
+  it("keeps keyword search separate from exact model filtering", async () => {
     const { requests } = renderLogs();
     await screen.findByText("fast-model");
-    expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
-    fireEvent.change(
-      screen.getByRole("textbox", { name: "Search model, error, path, request ID" }),
-      { target: { value: " quota " } },
-    );
-    expect(screen.getByRole("button", { name: "More filters" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reset" })).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: "Search errors / paths / request ID" }), {
+      target: { value: " quota " },
+    });
     const filterBar = document.querySelector(".log-filter-main");
     expect(filterBar).toContainElement(screen.getByRole("textbox", { name: "Model" }));
-    expect(filterBar).toContainElement(screen.getByRole("button", { name: "Export CSV" }));
+    expect(screen.queryByRole("textbox", { name: "Upstream request ID" })).not.toBeInTheDocument();
+    const actionRow = document.querySelector(".log-filter-action-row");
+    const actionButtons = within(actionRow as HTMLElement)
+      .getAllByRole("button")
+      .map((button) => button.textContent?.trim());
+    expect(actionButtons).toEqual(["Reset", "Query", "Export CSV"]);
+    expect(screen.getByRole("button", { name: "Reset" }).querySelector("svg")).toBeNull();
+    expect(actionRow).toContainElement(screen.getByRole("button", { name: "Reset" }));
+    expect(actionRow).toContainElement(screen.getByRole("button", { name: "Query" }));
+    expect(actionRow).toContainElement(screen.getByRole("button", { name: "Export CSV" }));
+    expect(screen.getByRole("button", { name: "Status" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Type" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Request IP" })).toBeInTheDocument();
     fireEvent.change(screen.getByRole("textbox", { name: "Model" }), {
       target: { value: " gpt-image-2 " },
     });
-    fireEvent.change(screen.getByRole("textbox", { name: "Upstream request ID" }), {
-      target: { value: " up-123 " },
-    });
     expect(requests).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    fireEvent.click(screen.getByRole("button", { name: "Query" }));
     await waitFor(() =>
       expect(Object.fromEntries(requests.at(-1)!)).toMatchObject({
         q: "quota",
         model: "gpt-image-2",
-        upstream_request_id: "up-123",
       }),
     );
+    expect(requests.at(-1)!.has("upstream_request_id")).toBe(false);
+  });
+
+  it("drops the retired upstream request ID URL filter", async () => {
+    const { requests } = renderLogs("/logs?upstream_request_id=up-old");
+    await screen.findByText("fast-model");
+    await waitFor(() => expect(screen.getByTestId("location")).not.toHaveTextContent("upstream"));
+    expect(requests.at(-1)!.has("upstream_request_id")).toBe(false);
   });
 
   it("shows the token name, combined token usage and second-based durations", async () => {
@@ -285,38 +297,36 @@ describe("proxy log filters", () => {
     expect(screen.getByText("1.5s")).toBeInTheDocument();
     expect(screen.getByTitle("Input / output")).toHaveTextContent("100 / 20");
     expect(screen.getByText("0.300 s")).toBeInTheDocument();
-    expect(screen.getByText("high")).toBeInTheDocument();
+    expect(screen.getByText("High")).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Reasoning effort" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Latency" })).toBeInTheDocument();
   });
 
   it("submits the same filters from the form and clears slow-only too", async () => {
-    const { requests } = renderLogs(
-      "/logs?model=old&q=quota&upstream_request_id=up-old&status=failed",
-    );
+    const { requests } = renderLogs("/logs?model=old&q=quota&status=failed");
     await screen.findByText("fast-model");
     fireEvent.click(screen.getByRole("switch", { name: "Slow only (≥5s)" }));
     await waitFor(() => expect(screen.queryByText("fast-model")).not.toBeInTheDocument());
     expect(screen.getByText("slow-model")).toBeInTheDocument();
     await waitFor(() => expect(requests.at(-1)!.get("slow_only")).toBe("true"));
     expect(screen.getByTestId("location")).toHaveTextContent("slow_only=true");
-    const upstream = screen.getByRole("textbox", { name: "Upstream request ID" });
-    fireEvent.change(upstream, { target: { value: "up-new" } });
-    fireEvent.submit(upstream.closest("form")!);
-    await waitFor(() => expect(requests.at(-1)!.get("upstream_request_id")).toBe("up-new"));
-    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    const search = screen.getByRole("textbox", { name: "Search errors / paths / request ID" });
+    fireEvent.change(search, { target: { value: "new-error" } });
+    fireEvent.submit(search.closest("form")!);
+    await waitFor(() => expect(requests.at(-1)!.get("q")).toBe("new-error"));
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
     await waitFor(() => expect(requests.at(-1)!.get("slow_only")).toBeNull());
     expect(screen.getByRole("switch", { name: "Slow only (≥5s)" })).not.toBeChecked();
     expect(screen.getByRole("button", { name: "Status" })).toHaveTextContent("All statuses");
     expect(screen.getByTestId("location")).toBeEmptyDOMElement();
     expect(await screen.findByText("fast-model")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reset" })).toBeInTheDocument();
   });
 
   it("applies status, request type and client IP filters", async () => {
     const { requests } = renderLogs();
     await screen.findByText("fast-model");
-    fireEvent.click(screen.getByRole("button", { name: "More filters" }));
+    expect(screen.queryByRole("button", { name: "More filters" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Status" }));
     fireEvent.click(await screen.findByRole("option", { name: "Successful" }));
@@ -325,7 +335,7 @@ describe("proxy log filters", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Request IP" }), {
       target: { value: "203.0.113.7" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    fireEvent.click(screen.getByRole("button", { name: "Query" }));
 
     await waitFor(() => {
       expect(requests.at(-1)?.get("status")).toBe("success");
@@ -334,11 +344,11 @@ describe("proxy log filters", () => {
     });
   });
 
-  it("keeps Clear available when an applied filter is erased but not submitted", async () => {
+  it("keeps Reset available when an applied filter is erased but not submitted", async () => {
     renderLogs("/logs?model=old");
     await screen.findByText("fast-model");
     fireEvent.change(screen.getByRole("textbox", { name: "Model" }), { target: { value: "" } });
-    expect(screen.getByRole("button", { name: "Clear filters" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reset" })).toBeInTheDocument();
   });
 
   it("treats the time range as a filter and clears a custom range", async () => {
@@ -348,10 +358,10 @@ describe("proxy log filters", () => {
     );
     await screen.findByText("No log rows match this filter");
     const filterBar = within(container.querySelector(".log-filter-bar")!);
-    expect(filterBar.getByRole("button", { name: "Clear filters" })).toBeInTheDocument();
+    expect(filterBar.getByRole("button", { name: "Reset" })).toBeInTheDocument();
     expect(requests[0]?.get("since")).toBe("2026-10-01T00:00:00.000Z");
 
-    fireEvent.click(filterBar.getByRole("button", { name: "Clear filters" }));
+    fireEvent.click(filterBar.getByRole("button", { name: "Reset" }));
     await waitFor(() => expect(screen.getByTestId("location")).toBeEmptyDOMElement());
     await waitFor(() => expect(requests.at(-1)?.get("since")).toBeTruthy());
     expect(screen.queryByText("No log rows match this filter")).not.toBeInTheDocument();
@@ -366,7 +376,7 @@ describe("proxy log filters", () => {
     fireEvent.click(screen.getByRole("button", { name: "Token" }));
     fireEvent.click(screen.getByRole("option", { name: "cli-token" }));
     await waitFor(() => expect(requests.at(-1)!.get("downstream_key_id")).toBe("9"));
-    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
     await waitFor(() => expect(requests.at(-1)!.get("downstream_key_id")).toBeNull());
     expect(screen.getByRole("button", { name: "Token" })).toHaveTextContent("All tokens");
   });
@@ -382,10 +392,10 @@ describe("proxy log filters", () => {
     await screen.findByText("fast-model");
     fireEvent.click(screen.getByRole("button", { name: "Follow log link" }));
     expect(screen.getByRole("textbox", { name: "Model" })).toHaveValue("gpt-image-2");
-    expect(
-      screen.getByRole("textbox", { name: "Search model, error, path, request ID" }),
-    ).toHaveValue("req-image");
-    expect(screen.getByRole("textbox", { name: "Upstream request ID" })).toHaveValue("up-image");
+    expect(screen.getByRole("textbox", { name: "Search errors / paths / request ID" })).toHaveValue(
+      "req-image",
+    );
+    expect(screen.queryByRole("textbox", { name: "Upstream request ID" })).not.toBeInTheDocument();
   });
 });
 
@@ -550,14 +560,18 @@ describe("log row drill-down", () => {
         model: "gpt-5",
         status: 200,
         latency_ms: 400,
+        reasoning_effort: "xhigh",
+        mapped_reasoning_effort: "high",
         attempt: 1,
         channel_id: 3,
         created_at: "2026-09-30T10:00:00Z",
       },
     ]);
 
+    expect(await screen.findByText("极高", { selector: ".log-effort" })).toBeInTheDocument();
     fireEvent.click(await screen.findByText("gpt-5"));
     expect(await screen.findByText("路由决策")).toBeInTheDocument();
+    expect(screen.getByText("极高 → 高")).toBeInTheDocument();
     expect(screen.getByText("延迟优先")).toBeInTheDocument();
     expect(screen.getByText("粘性未中：冷却中")).toBeInTheDocument();
     expect(screen.getByText("跨渠道重试未获准")).toBeInTheDocument();
@@ -611,8 +625,12 @@ describe("log row drill-down", () => {
     ]);
     await screen.findByText("gpt-5");
     const channelLink = screen.getByRole("link", { name: "Unnamed channel" });
-    expect(channelLink).toHaveAttribute("title", "https://up.example.com/v1/chat/completions");
+    expect(channelLink).toHaveAttribute("title", "Open connection");
     expect(channelLink).not.toHaveTextContent("https://up.example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Upstream connection" }));
+    expect(await screen.findByRole("dialog", { name: "Upstream connection" })).toHaveTextContent(
+      "https://up.example.com/v1/chat/completions",
+    );
     fireEvent.click(screen.getByText("gpt-5"));
 
     expect(await screen.findByText("Request chain")).toBeInTheDocument();
@@ -660,7 +678,7 @@ describe("log row drill-down", () => {
     expect(within(details).queryByText(/^team:4:key:5:/)).not.toBeInTheDocument();
     expect(within(details).getByText("42.5 tok/s")).toBeInTheDocument();
     expect(within(details).getByText("9f2c41ab77de0088")).toBeInTheDocument();
-    expect(within(details).getByText("max → high")).toBeInTheDocument();
+    expect(within(details).getByText("Max → High")).toBeInTheDocument();
     expect(within(details).getByText("100 / 20")).toBeInTheDocument();
   });
 
@@ -1235,7 +1253,7 @@ describe("log empty-state entry points", () => {
     await screen.findByText("No log rows match this filter");
     // Both the filter bar and the empty hero offer the exit; what matters is
     // that it is the exit, not a connections door.
-    expect(screen.getAllByRole("button", { name: "Clear filters" }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: "Reset" }).length).toBeGreaterThan(0);
     expect(screen.queryByRole("link", { name: "Create a token" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Open workbench" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Go to connections" })).not.toBeInTheDocument();

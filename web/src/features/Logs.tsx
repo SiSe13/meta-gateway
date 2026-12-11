@@ -1,4 +1,4 @@
-import { Timer, Download, Info, RotateCcw, SlidersHorizontal, ChevronDown } from "lucide-react";
+import { Timer, Download, Info } from "lucide-react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Input as HeroInput, Switch as HeroSwitch } from "@heroui/react";
 import { Fragment, useMemo, useEffect, useState, type ReactNode } from "react";
@@ -55,6 +55,21 @@ const HISTOGRAM_LABELS = [
   "34s",
   "34s+",
 ];
+
+const REASONING_EFFORT_KEYS: Record<string, string> = {
+  none: "logsPage.reasoning.none",
+  minimal: "logsPage.reasoning.minimal",
+  low: "logsPage.reasoning.low",
+  medium: "logsPage.reasoning.medium",
+  high: "logsPage.reasoning.high",
+  xhigh: "logsPage.reasoning.xhigh",
+  max: "logsPage.reasoning.max",
+};
+
+function reasoningEffortLabel(value: string, t: (key: string) => string): string {
+  const key = REASONING_EFFORT_KEYS[value.trim().toLowerCase()];
+  return key ? t(key) : value;
+}
 
 /** Buckets from index 6 up are >= 5s (the slow threshold). */
 const HISTOGRAM_SLOW_FROM = 6;
@@ -835,8 +850,10 @@ function LogDetails({ log }: { log: ProxyLog }) {
       label: t("logsPage.reasoningEffort"),
       value: (
         <code>
-          {log.reasoning_effort}
-          {log.mapped_reasoning_effort ? ` → ${log.mapped_reasoning_effort}` : ""}
+          {reasoningEffortLabel(log.reasoning_effort, t)}
+          {log.mapped_reasoning_effort
+            ? ` → ${reasoningEffortLabel(log.mapped_reasoning_effort, t)}`
+            : ""}
         </code>
       ),
     });
@@ -913,10 +930,8 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
       : "";
   const clientIPParam = params.get("client_ip")?.trim() || "";
   const slowOnly = params.get("slow_only") === "true";
-  const upstreamIdParam = caps.upstream ? params.get("upstream_request_id")?.trim() || "" : "";
   const keyIdParam = positiveId(params.get("downstream_key_id"));
   const [modelDraft, setModelDraft] = useState(modelParam);
-  const [upstreamIdDraft, setUpstreamIdDraft] = useState(upstreamIdParam);
   const [clientIPDraft, setClientIPDraft] = useState(clientIPParam);
   const queryParam = params.get("q")?.trim() || "";
   const [queryDraft, setQueryDraft] = useState(queryParam);
@@ -927,28 +942,23 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
   const limitParam = Number(params.get("limit"));
   const limit = (LOG_LIMITS as readonly number[]).includes(limitParam) ? limitParam : LOG_LIMITS[0];
   const [expandedRequest, setExpandedRequest] = useState<string | null>(null);
-  const [moreFiltersOpen, setMoreFiltersOpen] = useState(() =>
-    Boolean(statusFilter || requestType || clientIPParam),
-  );
   useEffect(() => setModelDraft(modelParam), [modelParam]);
-  useEffect(() => setUpstreamIdDraft(upstreamIdParam), [upstreamIdParam]);
   useEffect(() => setClientIPDraft(clientIPParam), [clientIPParam]);
   useEffect(() => setQueryDraft(queryParam), [queryParam]);
   useEffect(() => {
-    if (statusFilter || requestType || clientIPParam) setMoreFiltersOpen(true);
-  }, [clientIPParam, requestType, statusFilter]);
+    if (!params.has("upstream_request_id")) return;
+    const next = new URLSearchParams(params);
+    next.delete("upstream_request_id");
+    setParams(next, { replace: true });
+  }, [params, setParams]);
   const range = useUrlTimeRange(params, setParams);
-  const advancedFilterCount =
-    Number(Boolean(statusFilter)) + Number(Boolean(requestType)) + Number(Boolean(clientIPParam));
   const hasFilters = Boolean(
     channelId ||
     keyIdParam ||
     modelParam ||
-    upstreamIdParam ||
     clientIPParam ||
     queryParam ||
     modelDraft ||
-    upstreamIdDraft ||
     clientIPDraft ||
     queryDraft ||
     statusFilter ||
@@ -967,7 +977,6 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
       request_type: requestType || undefined,
       client_ip: clientIPParam || undefined,
       slow_only: slowOnly || undefined,
-      upstream_request_id: upstreamIdParam || undefined,
       q: queryParam || undefined,
       since: range.since,
       until: range.until,
@@ -981,7 +990,6 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
       clientIPParam,
       slowOnly,
       modelParam,
-      upstreamIdParam,
       queryParam,
       range.since,
       range.until,
@@ -1079,11 +1087,10 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
     setParams(next, { replace: true });
   };
 
-  // One definition for both entry points (the Clear button and the
+  // One definition for both entry points (the Reset button and the
   // filtered-empty state), so the two can never drift apart.
   const clearFilters = () => {
     setModelDraft("");
-    setUpstreamIdDraft("");
     setClientIPDraft("");
     setQueryDraft("");
     range.setPreset("24h");
@@ -1095,7 +1102,6 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
       request_type: null,
       client_ip: null,
       slow_only: null,
-      upstream_request_id: null,
       q: null,
     });
   };
@@ -1304,7 +1310,6 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
               setFilter({
                 model: modelDraft.trim() || null,
                 q: queryDraft.trim() || null,
-                upstream_request_id: upstreamIdDraft.trim() || null,
                 client_ip: clientIPDraft.trim() || null,
               });
             }}
@@ -1348,15 +1353,6 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                   placeholder={t("common.model")}
                   onChange={(event) => setModelDraft(event.target.value)}
                 />
-                {caps.upstream ? (
-                  <HeroInput
-                    className="log-exact-input"
-                    value={upstreamIdDraft}
-                    aria-label={t("logsPage.upstreamRequestId")}
-                    placeholder={t("logsPage.upstreamRequestId")}
-                    onChange={(event) => setUpstreamIdDraft(event.target.value)}
-                  />
-                ) : null}
                 <div className="log-filter-select log-exact-token">
                   <SearchableSelect
                     ariaLabel={t("logsPage.token")}
@@ -1367,74 +1363,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                     }
                   />
                 </div>
-                <div className="log-filter-submit-actions">
-                  <Button className="log-apply-action" variant="primary" type="submit">
-                    {t("common.apply")}
-                  </Button>
-                  {hasFilters && (
-                    <Button
-                      className="log-clear-action"
-                      variant="secondary"
-                      icon={<RotateCcw size={14} />}
-                      onClick={clearFilters}
-                    >
-                      {t("common.clearFilters")}
-                    </Button>
-                  )}
-                </div>
-              </div>
-              <div className="log-filter-action-row">
-                <div className="log-quick-filters">
-                  <div className="log-filter-switches">
-                    <HeroSwitch
-                      className="log-filter-toggle is-slow-filter"
-                      isSelected={slowOnly}
-                      aria-label={t("logsPage.slowOnly")}
-                      onChange={(selected) => setFilter({ slow_only: selected ? "true" : null })}
-                    >
-                      <HeroSwitch.Content>{t("logsPage.slowOnly")}</HeroSwitch.Content>
-                    </HeroSwitch>
-                    <Button
-                      className="log-more-filters-action"
-                      variant="secondary"
-                      icon={<SlidersHorizontal size={14} />}
-                      aria-expanded={moreFiltersOpen}
-                      aria-controls="log-advanced-filters"
-                      onClick={() => setMoreFiltersOpen((open) => !open)}
-                    >
-                      {t("logsPage.moreFilters")}
-                      {advancedFilterCount > 0 ? (
-                        <span className="log-more-filters-count">{advancedFilterCount}</span>
-                      ) : null}
-                      <ChevronDown
-                        size={14}
-                        className={moreFiltersOpen ? "is-expanded" : undefined}
-                        aria-hidden="true"
-                      />
-                    </Button>
-                  </div>
-                </div>
-                <div className="log-filter-export-actions">
-                  {logs.isPlaceholderData ? (
-                    <span className="panel-muted" role="status">
-                      {t("common.working")}
-                    </span>
-                  ) : null}
-                  <Button
-                    className="log-export-action"
-                    variant="secondary"
-                    icon={<Download size={15} />}
-                    disabled={rows.length === 0 || logs.isPlaceholderData}
-                    onClick={exportCSV}
-                  >
-                    {t("logsPage.export")}
-                  </Button>
-                </div>
-              </div>
-            </div>
-            {moreFiltersOpen ? (
-              <div className="log-filter-more" id="log-advanced-filters">
-                <div className="log-filter-more-field">
+                <div className="log-filter-select log-filter-status">
                   <SearchableSelect
                     ariaLabel={t("common.status")}
                     options={[
@@ -1446,7 +1375,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                     onChange={(value) => setFilter({ status: value === "all" ? null : value })}
                   />
                 </div>
-                <div className="log-filter-more-field">
+                <div className="log-filter-select log-filter-type">
                   <SearchableSelect
                     ariaLabel={t("logsPage.requestType")}
                     options={[
@@ -1470,7 +1399,50 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                   onChange={(event) => setClientIPDraft(event.target.value)}
                 />
               </div>
-            ) : null}
+              <div className="log-filter-action-row">
+                <div className="log-filter-left-actions">
+                  <div className="log-quick-filters">
+                    <div className="log-filter-switches">
+                      <HeroSwitch
+                        className="log-filter-toggle is-slow-filter"
+                        isSelected={slowOnly}
+                        aria-label={t("logsPage.slowOnly")}
+                        onChange={(selected) => setFilter({ slow_only: selected ? "true" : null })}
+                      >
+                        <HeroSwitch.Content>{t("logsPage.slowOnly")}</HeroSwitch.Content>
+                      </HeroSwitch>
+                    </div>
+                  </div>
+                </div>
+                <div className="log-filter-submit-actions">
+                  <Button
+                    className="log-reset-action"
+                    variant="secondary"
+                    type="button"
+                    onClick={clearFilters}
+                  >
+                    {t("logsPage.reset")}
+                  </Button>
+                  <Button className="log-apply-action" variant="primary" type="submit">
+                    {t("logsPage.query")}
+                  </Button>
+                  <Button
+                    className="log-export-action"
+                    variant="secondary"
+                    icon={<Download size={15} />}
+                    disabled={rows.length === 0 || logs.isPlaceholderData}
+                    onClick={exportCSV}
+                  >
+                    {t("logsPage.export")}
+                  </Button>
+                  {logs.isPlaceholderData ? (
+                    <span className="panel-muted" role="status">
+                      {t("common.working")}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+            </div>
           </form>
 
           <EntityState
@@ -1488,7 +1460,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                   body={t("logsPage.emptyFiltered")}
                   actions={
                     <Button variant="secondary" onClick={clearFilters}>
-                      {t("common.clearFilters")}
+                      {t("logsPage.reset")}
                     </Button>
                   }
                 />
@@ -1581,7 +1553,9 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                         </td>
                         <td>
                           {log.reasoning_effort ? (
-                            <code className="log-effort">{log.reasoning_effort}</code>
+                            <code className="log-effort">
+                              {reasoningEffortLabel(log.reasoning_effort, t)}
+                            </code>
                           ) : (
                             "—"
                           )}
@@ -1602,12 +1576,29 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                         ) : null}
                         {caps.upstream ? (
                           <td>
-                            <Link
-                              to={`/channels?id=${log.channel_id}`}
-                              title={log.upstream_url || t("logsPage.openConnection")}
-                            >
-                              {channelName.get(log.channel_id) || t("common.unnamedChannel")}
-                            </Link>
+                            <div className="log-channel-cell">
+                              <Link
+                                to={`/channels?id=${log.channel_id}`}
+                                title={t("logsPage.openConnection")}
+                              >
+                                {channelName.get(log.channel_id) || t("common.unnamedChannel")}
+                              </Link>
+                              {log.upstream_url ? (
+                                <InfoTip
+                                  label={t("logsPage.connectionAddress")}
+                                  triggerLabel={t("logsPage.connectionAddress")}
+                                  className="log-channel-connection-trigger"
+                                  bubbleClassName="log-channel-connection-bubble"
+                                  interactive
+                                  content={
+                                    <div className="log-channel-connection-content">
+                                      <strong>{t("logsPage.connectionAddress")}</strong>
+                                      <code>{log.upstream_url}</code>
+                                    </div>
+                                  }
+                                />
+                              ) : null}
+                            </div>
                             {/* The whole walk, compactly: a failed-over request used to
 												    appear once per channel and the operator had to stitch the
 												    order together from request ids. One row, one trail. */}
@@ -1619,7 +1610,9 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                         <td>{log.client_ip ? <code>{log.client_ip}</code> : "—"}</td>
                         <td className="log-status-cell">
                           <div className="log-status-stack">
-                            <span className="log-status-line">
+                            <span
+                              className={`log-status-line${log.status >= 400 ? " is-bad" : log.status >= 300 ? " is-warn" : " is-ok"}`}
+                            >
                               <span
                                 className={`log-status-light${log.status >= 400 ? " is-bad" : log.status >= 300 ? " is-warn" : " is-ok"}`}
                                 aria-hidden="true"

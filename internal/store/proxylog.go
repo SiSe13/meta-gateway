@@ -416,18 +416,16 @@ func (s *ProxyLogStore) ListFilter(f ProxyLogFilter) ([]domain.ProxyLog, error) 
 			args = append(args, match)
 		} else {
 			// No FTS5 (or nothing tokenizable): substring scan over the same
-			// columns. Slower, but the feature still works — and still spans the
-			// chain, for the same reason as above.
+			// request-facing fields. Slower, but the feature still works — and
+			// still spans the chain, for the same reason as above.
 			like := "%" + strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(query) + "%"
 			where = append(where, `EXISTS (
 				SELECT 1 FROM proxy_logs matched
 				WHERE (matched.id = pl.id OR (pl.request_id <> '' AND matched.request_id = pl.request_id))
-				  AND (matched.model LIKE ? ESCAPE '\' OR matched.error_brief LIKE ? ESCAPE '\'
-				    OR matched.error_detail LIKE ? ESCAPE '\' OR matched.path LIKE ? ESCAPE '\'
-				    OR matched.request_id LIKE ? ESCAPE '\' OR matched.upstream_request_id LIKE ? ESCAPE '\'
-				    OR matched.upstream_url LIKE ? ESCAPE '\' OR matched.client_ua LIKE ? ESCAPE '\')
+				  AND (matched.error_brief LIKE ? ESCAPE '\' OR matched.error_detail LIKE ? ESCAPE '\'
+				    OR matched.path LIKE ? ESCAPE '\' OR matched.request_id LIKE ? ESCAPE '\')
 			)`)
-			args = append(args, like, like, like, like, like, like, like, like)
+			args = append(args, like, like, like, like)
 		}
 	}
 	args = append(args, limit)
