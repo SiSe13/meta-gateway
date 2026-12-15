@@ -115,6 +115,75 @@ func TestAdminModelChangesHTTP(t *testing.T) {
 	}
 }
 
+func TestAdminAdoptModelChanges(t *testing.T) {
+	db, err := store.OpenTest(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	id, err := db.Channel.Create(&domain.Channel{Name: "manual", Status: domain.StatusEnabled, Weight: 75, Priority: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, models := range [][]string{nil, {"popular", "rare", "stale"}} {
+		if _, err := db.DiscoveredModel.Reconcile(t.Context(), store.ReconcileInput{ChannelID: id, Models: models, CheckedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	changes, err := db.ModelChanges()
+	if err != nil || len(changes.Items) != 3 {
+		t.Fatalf("changes=%+v err=%v", changes, err)
+	}
+	ids := map[string]int64{}
+	for _, item := range changes.Items {
+		ids[item.ModelName] = item.ID
+	}
+	if err := db.RuntimeSettings.Save(&store.RuntimeSettingsRow{HasOverride: true, ModelAutoAdoptPatterns: "popular\nstale"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE discovered_models SET available=0 WHERE model_name='stale'`); err != nil {
+		t.Fatal(err)
+	}
+	changes, err = db.ModelChanges()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range changes.Items {
+		if item.MatchesRules != (item.ModelName == "popular") {
+			t.Fatalf("匹配预览应排除已失效的记录: %+v", item)
+		}
+	}
+	h := &AdminHandler{db: db}
+	router := chi.NewRouter()
+	router.Route("/admin", h.Register)
+	adopt := func(matchesOnly bool, selected ...int64) store.ModelAdoptionResult {
+		t.Helper()
+		raw, err := json.Marshal(map[string]any{"ids": selected, "matches_only": matchesOnly})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/admin/models/changes/adopt", bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		var result store.ModelAdoptionResult
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil {
+			t.Fatalf("adopt: %d %s", w.Code, w.Body)
+		}
+		return result
+	}
+	if got := adopt(true, ids["rare"], ids["popular"], ids["stale"]); got.Adopted != 1 || len(got.Skipped) != 2 || got.Skipped[0] != ids["rare"] || got.Skipped[1] != ids["stale"] {
+		t.Fatalf("未重新核对规则或可用性: %+v", got)
+	}
+	if got := adopt(false, ids["popular"], ids["rare"]); got.Adopted != 1 || len(got.Skipped) != 1 || got.Skipped[0] != ids["popular"] {
+		t.Fatalf("人工接入或重复提交: %+v", got)
+	}
+	var count int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM route_members WHERE channel_id=? AND weight=75 AND priority=4 AND enabled=1`, id).Scan(&count); err != nil || count != 2 {
+		t.Fatalf("未保留渠道配置: %v %v", count, err)
+	}
+}
+
 func TestAdminModelDiscardHTTP(t *testing.T) {
 	db, err := store.OpenTest(t.TempDir())
 	if err != nil {

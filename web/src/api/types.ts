@@ -1,6 +1,7 @@
 import type { PriceQuote, QuoteUnit } from "../features/models/pricingTypes";
 
 type Status = "enabled" | "disabled" | "auto_disabled";
+export type ModelSyncMode = "auto" | "rules" | "manual";
 
 type ChannelHealthState = "disabled" | "unhealthy" | "degraded" | "healthy" | "unknown";
 type ChannelConnectivityState = "unknown" | "reachable" | "unreachable";
@@ -72,7 +73,7 @@ export interface Channel {
   header_override?: string;
   system_prompt?: string;
   retry_config?: string;
-  model_sync_mode?: "auto" | "manual";
+  model_sync_mode?: ModelSyncMode;
   /** Replaces the endpoint path outright, e.g. "chat/completions" → "systemone". */
   upstream_path_override?: string;
   /** JSON object {"<openai path>":"<upstream path>"}; keys may end in "*", values may use {path} / {model}. */
@@ -1402,7 +1403,9 @@ export interface RuntimeEditableSettings {
   /** Gateway may query GitHub for newer releases to power the update badge. */
   update_check_enabled: boolean;
   /** Sync mode newly created channels inherit when the request omits it. */
-  default_model_sync_mode: "auto" | "manual";
+  default_model_sync_mode: ModelSyncMode;
+  model_auto_adopt_min_sites: number;
+  model_auto_adopt_patterns: string;
   /**
    * External site-probe collection cadence. Sites publish their own probe data
    * at very different rates, so how often the gateway reads those pages is a
@@ -1937,6 +1940,8 @@ export interface ModelChangeMember {
 }
 export interface ModelChange {
   id: number;
+  site_count?: number;
+  matches_rules?: boolean;
   channel_id: number;
   channel_name: string;
   model_name: string;

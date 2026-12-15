@@ -1845,10 +1845,16 @@ describe("Channels key-pool deep-link", () => {
     const dialog = await screen.findByRole("dialog", { name: "Manage models for WorkBuddy" });
     const search = within(dialog).getByRole("searchbox");
     fireEvent.change(search, { target: { value: "key-only" } });
-    expect(await within(dialog).findByText("gpt-key-only")).toBeInTheDocument();
-    expect(within(dialog).queryByText("gemini-key-only")).toBeNull();
+    const modelList = within(dialog.querySelector(".channel-model-list")!);
+    expect(await modelList.findByText("gpt-key-only")).toBeInTheDocument();
+    expect(modelList.queryByText("gemini-key-only")).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "Sync models" }));
-    expect(await within(dialog).findByText("gemini-key-only")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(dialog.querySelector(".channel-model-list")?.textContent).toContain("gemini-key-only"),
+    );
+    expect(
+      within(dialog.querySelector(".channel-model-list")!).getByText("gemini-key-only"),
+    ).toBeInTheDocument();
     expect(within(dialog).getByText("WorkBuddy: fetched 2 models.")).toBeVisible();
     expect(modelSyncCalls).toEqual(["/admin/discovery/channels/21/refresh"]);
 

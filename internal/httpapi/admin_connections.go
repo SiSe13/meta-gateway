@@ -87,8 +87,8 @@ func (h *AdminHandler) createConnection(w http.ResponseWriter, r *http.Request) 
 	// model_sync_mode is a strict enum when supplied; leaving it empty is how
 	// the UI asks for the Admin-configured default.
 	syncMode := strings.ToLower(strings.TrimSpace(req.ModelSyncMode))
-	if syncMode != "" && syncMode != domain.ModelSyncModeAuto && syncMode != domain.ModelSyncModeManual {
-		writeError(w, http.StatusBadRequest, "model_sync_mode must be auto or manual")
+	if syncMode != "" && syncMode != domain.NormalizeModelSyncMode(syncMode) {
+		writeError(w, http.StatusBadRequest, "model_sync_mode must be auto, rules or manual")
 		return
 	}
 	name := strings.TrimSpace(req.Name)

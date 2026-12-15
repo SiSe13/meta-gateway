@@ -29,6 +29,7 @@ import { mappingRealName as mappingReal } from "../lib/alias";
 
 const INVALIDATE = [
   ["channel-overviews"],
+  ["model-changes"],
   ["channels"],
   ["routes"],
   ["route-overviews"],
@@ -673,7 +674,12 @@ export function ChannelModelsPanel({
   // channel shows N models / 0 adopted by design, not because sync failed.
   const adoptedCount =
     models.filter((model) => memberFor(model.model_name) != null).length + customModels.length;
-  const syncMode: ModelSyncMode = channel?.model_sync_mode === "auto" ? "auto" : "manual";
+  const syncMode: ModelSyncMode = channel?.model_sync_mode ?? "manual";
+  const syncModes = [
+    { mode: "manual", label: t("channels.syncModeManual"), hint: t("channels.syncModeManualHint") },
+    { mode: "rules", label: t("channels.syncModeRules"), hint: t("channels.syncModeRulesHint") },
+    { mode: "auto", label: t("channels.syncModeAuto"), hint: t("channels.syncModeAutoHint") },
+  ] as const;
 
   // Group the filtered rows by vendor family for scannable bulk selection;
   // known groups keep their defined order, anything else lands in "Other".
@@ -717,7 +723,9 @@ export function ChannelModelsPanel({
             <span>
               {syncMode === "auto"
                 ? t("channels.modelsSyncBannerAuto")
-                : t("channels.modelsSyncBannerManual")}
+                : syncMode === "rules"
+                  ? t("channels.syncModeRulesHint")
+                  : t("channels.modelsSyncBannerManual")}
             </span>
           )}
         </div>
@@ -726,7 +734,7 @@ export function ChannelModelsPanel({
           role="radiogroup"
           aria-label={t("channels.syncMode")}
         >
-          {(["manual", "auto"] as const).map((mode) => (
+          {syncModes.map(({ mode, label, hint }) => (
             <HeroButton
               key={mode}
               type="button"
@@ -736,16 +744,11 @@ export function ChannelModelsPanel({
               isDisabled={setSyncMode.isPending || refresh.isPending || !channel}
               ref={(element) => {
                 if (!element) return;
-                element.setAttribute(
-                  "title",
-                  mode === "auto"
-                    ? t("channels.syncModeAutoHint")
-                    : t("channels.syncModeManualHint"),
-                );
+                element.setAttribute("title", hint);
               }}
               onPress={() => setSyncMode.mutate(mode)}
             >
-              {mode === "auto" ? t("channels.syncModeAuto") : t("channels.syncModeManual")}
+              {label}
             </HeroButton>
           ))}
         </div>
@@ -806,6 +809,14 @@ export function ChannelModelsPanel({
               { label: t("channels.aliasStat"), value: aliasedCount },
             ]}
           />
+          {discovered.isSuccess && models.length > 0 ? (
+            <div className="channel-models-upstream-summary" role="status">
+              <strong>{t("channels.modelsUpstreamNames", { count: models.length })}</strong>
+              <span className="channel-models-upstream-names">
+                {models.map((model) => model.model_name).join(" · ")}
+              </span>
+            </div>
+          ) : null}
           {discovered.isSuccess && routeOverviews.isSuccess && customModels.length > 0 ? (
             <p className="detail-section-empty is-quiet channel-models-tip" role="status">
               {t("channels.modelsOutsideCatalogHint", {

@@ -171,6 +171,12 @@ export const en: Dict = {
   "keys.userOwnerLoading": "Loading user…",
   "keys.userOwnerUnknown": "User unavailable",
   "modelChanges.title": "Upstream model changes",
+  "modelChanges.configureRules": "Adoption rules",
+  "modelChanges.matches": "Matches rules",
+  "modelChanges.adoptMatches": "Adopt visible matches ({count})",
+  "modelChanges.rulesHint":
+    "Matches reflect current site coverage and name rules. Only channels using rule-based sync adopt matches automatically. You can adopt the rest in bulk here.",
+  "modelChanges.siteCount": "Offered by {count} sites",
   "modelChanges.summaryLabel": "Model change overview",
   "modelChanges.summaryAdded": "{count} additions to adopt",
   "modelChanges.summaryAddedLabel": "Additions to adopt",
@@ -218,13 +224,19 @@ export const en: Dict = {
   "modelChanges.ignoreConfirm":
     "Ignore {count} selected changes? This only dismisses the reminder; it does not repair or modify routes.",
   "modelChanges.select": "Select change {model} / {channel}",
-  "modelChanges.selectAll": "Select all pending changes in view ({count})",
+  "modelChanges.selectAll": "Select all filtered changes ({count})",
   "modelChanges.bulk": "Replace selected changes ({count})",
+  "modelChanges.bulkAdopt": "Adopt additions ({count})",
+  "modelChanges.bulkAdoptTitle": "Adopt newly discovered models",
+  "modelChanges.bulkAdoptConfirmAction": "Adopt {count} models",
+  "modelChanges.bulkAdoptConfirm":
+    "Reuse or create routes for the {count} selected models, then attach each to its channel. New routes are enabled and will be available downstream immediately.",
+  "modelChanges.bulkAdoptDone": "Adopted {done} entries, skipped {skipped}.",
   "modelChanges.bulkDiscard": "Delete selected bindings ({count})",
   "modelChanges.bulkDiscardHint":
     "Bulk deletion needs every selected change to be a pending removal with a deletable binding.",
   "modelChanges.bulkReplaceRemovalsOnly":
-    "Replacement and deletion only apply to pending removals. For added models, use “Adopt”.",
+    "Replacement and deletion only apply to pending removals. Added models can be adopted in bulk or one at a time.",
   "modelChanges.bulkNoMembers":
     "These changes have no affected route members, so nothing needs replacing or deleting. You can ignore the reminders.",
   "modelChanges.bulkWildcard":
@@ -672,7 +684,7 @@ export const en: Dict = {
   "loginSupport.noQr": "No QR code configured",
   "loginSupport.noWechat": "No WeChat ID entered",
   "loginSupport.previewHint":
-    "Visitors can view this information from the bottom-right of the sign-in page.",
+    "Visitors can view this information using the support button on the sign-in page.",
   "loginSupport.removeQr": "Remove QR code",
   "loginSupport.save": "Save settings",
   "loginSupport.saveError": "Could not save. Please try again.",
@@ -1192,6 +1204,10 @@ export const en: Dict = {
   "channels.bulkSelectPage": "Select page",
   "channels.bulkSelectOne": "Select {name}",
   "channels.bulkSyncModels": "Sync models",
+  "channels.bulkRules": "Enable rule-based sync",
+  "channels.bulkRulesConfirm":
+    "Switch {count} selected channels to rule-based sync? The next sync adopts matching models and enables new routes. Existing bindings keep their current state.",
+  "channels.bulkRulesDone": "Switched {ok}/{total} channels. Rules apply on the next sync.",
   "channels.bulkSyncDone": "Model sync: {ok}/{total} succeeded",
   "channels.bulkStatusDone": "Updated {ok}/{total} connections",
   "channels.bulkClear": "Clear selection",
@@ -1252,6 +1268,11 @@ export const en: Dict = {
   "channels.customModelRemove": "Remove",
   "channels.syncMode": "Model sync",
   "channels.syncModeAuto": "Auto sync",
+  "channels.syncModeRules": "Rule-based",
+  "channels.syncModeRulesPro": "Adopts widely offered and specified models on sync",
+  "channels.syncModeRulesCon": "Other models need manual review",
+  "channels.syncModeRulesHint":
+    "Adopt models by site count or name when syncing. Other models stay available for review. Edit the rules in runtime settings.",
   "channels.syncModeAutoHint":
     "Newly discovered, unbound models are adopted and enabled; manually disabled models stay disabled.",
   "channels.syncModeManual": "Pick on demand",
@@ -1265,11 +1286,12 @@ export const en: Dict = {
   "channels.syncModeCounts": "{adopted}/{total} adopted",
   "channels.syncModeGuide": "What is the difference?",
   "channels.syncModeGuideSwitch":
-    "Switching never touches already adopted models. Auto → on demand keeps what is adopted and stops adopting new ones; on demand → auto adopts whatever the list is missing on the next sync.",
+    "Mode changes take effect on the next sync. Existing bindings keep their current state.",
   "channels.modelsTotalStat": "Models",
   "channels.modelsTotalHint": "Union of models discovered upstream and every attached real model",
   "channels.modelsUpstreamStat": "Upstream list",
   "channels.modelsUpstreamHint": "Models found in the most recent successful upstream sync",
+  "channels.modelsUpstreamNames": "Latest successful upstream list ({count}):",
   "channels.modelsOutsideCatalogHint":
     "The current upstream list has {current} models; {count} attached real models are not listed and may be historical bindings or manual additions. After a previously discovered model first goes missing, 3 further consecutive complete syncs must confirm its absence before automatic cleanup; manual additions and wildcard bindings that cannot be safely isolated need manual review.",
   "channels.modelsAdoptedStat": "Adopted",
@@ -3526,7 +3548,52 @@ export const en: Dict = {
     "Five-field cron (e.g. 0 3 * * * = daily 03:00) to re-scan channel model lists automatically; empty = disabled.",
   "ops.runtime.defaultModelSyncMode": "Default sync mode for new channels",
   "ops.runtime.defaultModelSyncModeHint":
-    "Applied when a newly created channel does not pick a sync mode; existing channels are unaffected. Auto sync = discovered models are routed automatically; pick on demand = candidates only, adopted from the models page.",
+    "Applies to new channels only. Switch existing channels to rule-based sync in bulk from the connections page.",
+  "ops.runtime.autoAdoptSites": "Automatic adoption threshold (sites)",
+  "ops.runtime.autoAdoptSitesHint":
+    "Auto-adopt an exact model name when it appears on this many sites in recent successful snapshots. Each site counts once. The recommended default is 3. Set to 0 for name rules only.",
+  "ops.runtime.autoAdoptAdvanced": "Special model name rules (optional)",
+  "ops.runtime.autoAdoptPatterns": "Include and exclude rules",
+  "ops.runtime.autoAdoptPatternsHint":
+    "One case-sensitive rule per line. * matches any length of text and ? matches one character. Start a line with ! for manual review or # for a comment.",
+  "ops.runtime.autoAdoptGuide":
+    "Rule-based channels adopt a model if at least {count} sites offer the same name or it matches an auto-adopt rule. Manual review always takes priority.",
+  "ops.runtime.autoAdoptNamesOnly":
+    "The site threshold is off. Rule-based channels only adopt names that match an auto-adopt rule. Manual review always takes priority.",
+  "ops.runtime.rule.examples": "Try an example",
+  "ops.runtime.rule.count": "{count} rules",
+  "ops.runtime.rule.previewExample": "Review previews",
+  "ops.runtime.rule.visual": "Back to builder",
+  "ops.runtime.rule.raw": "Edit text",
+  "ops.runtime.rule.action": "Action",
+  "ops.runtime.rule.auto": "Auto-adopt",
+  "ops.runtime.rule.manual": "Manual review",
+  "ops.runtime.rule.condition": "Name matching",
+  "ops.runtime.rule.prefix": "Starts with",
+  "ops.runtime.rule.contains": "Contains",
+  "ops.runtime.rule.suffix": "Ends with",
+  "ops.runtime.rule.exact": "Equals",
+  "ops.runtime.rule.text": "Model name or keyword",
+  "ops.runtime.rule.placeholder.prefix": "e.g. gpt-",
+  "ops.runtime.rule.placeholder.contains": "e.g. -preview",
+  "ops.runtime.rule.placeholder.suffix": "e.g. -mini",
+  "ops.runtime.rule.placeholder.exact": "e.g. gpt-5-mini",
+  "ops.runtime.rule.add": "Add rule",
+  "ops.runtime.rule.remove": "Remove rule {rule}",
+  "ops.runtime.rule.inputHint": "Enter a case-sensitive name or keyword. Select Add rule to save.",
+  "ops.runtime.rule.describe.prefix": "Name starts with “{text}”",
+  "ops.runtime.rule.describe.contains": "Name contains “{text}”",
+  "ops.runtime.rule.describe.suffix": "Name ends with “{text}”",
+  "ops.runtime.rule.describe.exact": "Name equals “{text}”",
+  "ops.runtime.rule.all": "All models",
+  "ops.runtime.rule.any": "[any text]",
+  "ops.runtime.rule.one": "[one character]",
+  "ops.runtime.rule.incomplete": "Enter a pattern after !",
+  "ops.runtime.rule.literalOnly":
+    "Enter just the name or keyword, e.g. gpt-. Use Edit text for * or ? or to start a line with ! or #.",
+  "ops.runtime.rule.tooLong":
+    "Shorten the rule. Each pattern can use up to 200 bytes and the whole list up to 8192 bytes.",
+  "ops.runtime.rule.duplicate": "This rule is already in the list.",
   "ops.maintenance.title": "Database maintenance",
   "ops.maintenance.run": "Run now",
   "ops.maintenance.lede": "Cleans orphaned rows and compacts the database.",

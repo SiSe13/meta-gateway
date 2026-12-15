@@ -205,7 +205,7 @@ export function AddChannelDialog({
       })
     : t("channels.callPolicyInheritUnknown");
   const defaultSyncMode: ModelSyncMode =
-    runtimeSettings.data?.editable.default_model_sync_mode === "auto" ? "auto" : "manual";
+    runtimeSettings.data?.editable.default_model_sync_mode ?? "manual";
   const [syncMode, setSyncMode] = useState<ModelSyncMode | null>(null);
   const effectiveSyncMode = syncMode ?? defaultSyncMode;
 
@@ -256,7 +256,9 @@ export function AddChannelDialog({
         model_sync_mode: effectiveSyncMode,
         // Omitted when nothing was fetched: "never fetched" is not the same
         // statement as "fetched and picked none".
-        ...(upstreamModels ? { models_csv: picked.join(",") } : {}),
+        ...(upstreamModels && effectiveSyncMode === "manual"
+          ? { models_csv: picked.join(",") }
+          : {}),
         ...(Object.keys(advanced).length > 0 ? { advanced } : {}),
       },
       options,

@@ -190,6 +190,17 @@ async function expandAllGroups() {
   }
 }
 
+function modelList(root: ParentNode = document) {
+  const list = root.querySelector(".channel-model-list");
+  if (!list) throw new Error("Model list is not rendered");
+  return within(list as HTMLElement);
+}
+
+function queryModelName(name: string, root: ParentNode = document) {
+  const list = root.querySelector(".channel-model-list");
+  return list ? within(list as HTMLElement).queryByText(name) : null;
+}
+
 describe("ChannelModelsPanel", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -244,21 +255,22 @@ describe("ChannelModelsPanel", () => {
       });
       renderPanel(5, true);
       await expandAllGroups();
-      const dialog = within(await screen.findByRole("dialog", { name: "管理模型" }));
-      expect(dialog.getByText("deepseek-chat")).toBeVisible();
+      const dialogElement = await screen.findByRole("dialog", { name: "管理模型" });
+      const dialog = within(dialogElement);
+      expect(modelList(dialogElement).getByText("deepseek-chat")).toBeVisible();
       fireEvent.click(dialog.getByRole("button", { name: "同步模型" }));
       expect(await dialog.findByText("加载中")).toBeVisible();
-      expect(dialog.queryByText("deepseek-chat")).not.toBeInTheDocument();
+      expect(queryModelName("deepseek-chat", dialogElement)).not.toBeInTheDocument();
       expect(dialog.getByRole("button", { name: "同步模型" })).toBeDisabled();
       finishSync();
       expect(await dialog.findByText(`WONG：拉取了 ${syncedModels.length} 个模型。`)).toBeVisible();
       expect(dialog.getByTitle("关闭")).toHaveClass("result-strip-dismiss");
       await expandAllGroups();
-      expect(dialog.queryByText("deepseek-chat")).not.toBeInTheDocument();
-      expect(dialog.queryByText("grok-2")).not.toBeInTheDocument();
-      if (syncedModels.length) expect(dialog.getByText("gpt-4o")).toBeVisible();
-      else expect(dialog.queryByText("gpt-4o")).not.toBeInTheDocument();
-      expect(dialog.getByText("shared-model")).toBeVisible();
+      expect(queryModelName("deepseek-chat", dialogElement)).not.toBeInTheDocument();
+      expect(queryModelName("grok-2", dialogElement)).not.toBeInTheDocument();
+      if (syncedModels.length) expect(modelList(dialogElement).getByText("gpt-4o")).toBeVisible();
+      else expect(queryModelName("gpt-4o", dialogElement)).not.toBeInTheDocument();
+      expect(modelList(dialogElement).getByText("shared-model")).toBeVisible();
       expect(
         within(dialog.getByRole("radiogroup", { name: "按启用状态筛选" })).getAllByRole(
           "button",
@@ -278,12 +290,13 @@ describe("ChannelModelsPanel", () => {
     );
     renderPanel(5, true);
     await expandAllGroups();
-    const dialog = within(await screen.findByRole("dialog", { name: "管理模型" }));
+    const dialogElement = await screen.findByRole("dialog", { name: "管理模型" });
+    const dialog = within(dialogElement);
     fireEvent.click(dialog.getByRole("button", { name: "同步模型" }));
     expect(await dialog.findByText(/已禁用.*同步/)).toBeVisible();
     await expandAllGroups();
-    expect(dialog.getByText("gpt-4o")).toBeVisible();
-    expect(dialog.getByText("deepseek-chat")).toBeVisible();
+    expect(modelList(dialogElement).getByText("gpt-4o")).toBeVisible();
+    expect(modelList(dialogElement).getByText("deepseek-chat")).toBeVisible();
     expect(dialog.getByRole("button", { name: "同步模型" })).toBeEnabled();
   });
 
@@ -291,8 +304,8 @@ describe("ChannelModelsPanel", () => {
     stubPanelEndpoints();
     renderPanel();
     await expandAllGroups();
-    expect(screen.getByText("gpt-4o")).toBeInTheDocument();
-    expect(screen.getByText("deepseek-chat")).toBeInTheDocument();
+    expect(modelList().getByText("gpt-4o")).toBeInTheDocument();
+    expect(modelList().getByText("deepseek-chat")).toBeInTheDocument();
 
     const filter = screen.getByRole("radiogroup", { name: "按启用状态筛选" });
     const [allButton, enabledButton, disabledButton] = within(filter).getAllByRole("button");
@@ -305,22 +318,22 @@ describe("ChannelModelsPanel", () => {
 
     fireEvent.click(enabledButton!);
     expect(enabledButton).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText("gpt-4o")).toBeInTheDocument();
-    expect(screen.getByText("shared-model")).toBeInTheDocument();
-    expect(screen.queryByText("deepseek-chat")).not.toBeInTheDocument();
-    expect(screen.queryByText("grok-2")).not.toBeInTheDocument();
+    expect(modelList().getByText("gpt-4o")).toBeInTheDocument();
+    expect(modelList().getByText("shared-model")).toBeInTheDocument();
+    expect(queryModelName("deepseek-chat")).not.toBeInTheDocument();
+    expect(queryModelName("grok-2")).not.toBeInTheDocument();
 
     fireEvent.click(disabledButton!);
-    expect(screen.queryByText("gpt-4o")).not.toBeInTheDocument();
-    expect(screen.queryByText("shared-model")).not.toBeInTheDocument();
-    expect(screen.getByText("deepseek-chat")).toBeInTheDocument();
-    expect(screen.getByText("grok-2")).toBeInTheDocument();
+    expect(queryModelName("gpt-4o")).not.toBeInTheDocument();
+    expect(queryModelName("shared-model")).not.toBeInTheDocument();
+    expect(modelList().getByText("deepseek-chat")).toBeInTheDocument();
+    expect(modelList().getByText("grok-2")).toBeInTheDocument();
 
     fireEvent.click(allButton!);
-    expect(screen.getByText("gpt-4o")).toBeInTheDocument();
-    expect(screen.getByText("deepseek-chat")).toBeInTheDocument();
-    expect(screen.getByText("grok-2")).toBeInTheDocument();
-    expect(screen.getByText("shared-model")).toBeInTheDocument();
+    expect(modelList().getByText("gpt-4o")).toBeInTheDocument();
+    expect(modelList().getByText("deepseek-chat")).toBeInTheDocument();
+    expect(modelList().getByText("grok-2")).toBeInTheDocument();
+    expect(modelList().getByText("shared-model")).toBeInTheDocument();
   });
 
   it("cleans up parked bindings and drops emptied routes", async () => {
@@ -354,7 +367,7 @@ describe("ChannelModelsPanel", () => {
 
     // gpt-4o is the route's only member: unchecking removes the binding
     // AND the emptied route.
-    const gptRow = screen.getByText("gpt-4o").closest("li")!;
+    const gptRow = modelList().getByText("gpt-4o").closest("li")!;
     fireEvent.click(within(gptRow).getByRole("checkbox"));
     await waitFor(() => {
       expect(deletions.some((d) => /\/admin\/route-members\/21\/empty-route$/.test(d))).toBe(true);
@@ -415,7 +428,7 @@ describe("ChannelModelsPanel", () => {
     renderPanel();
     await expandAllGroups();
 
-    const row = screen.getByText("gpt-4o").closest("li")!;
+    const row = modelList().getByText("gpt-4o").closest("li")!;
     const toggle = within(row).getByRole("checkbox");
     expect(toggle).toBeChecked();
     fireEvent.click(toggle);
@@ -496,7 +509,7 @@ describe("ChannelModelsPanel", () => {
     renderPanel();
     await expandAllGroups();
 
-    const row = screen.getByText("grok-2").closest("li")!;
+    const row = modelList().getByText("grok-2").closest("li")!;
     const toggle = within(row).getByRole("checkbox");
     expect(toggle).not.toBeChecked();
     fireEvent.click(toggle);
@@ -556,6 +569,24 @@ describe("ChannelModelsPanel", () => {
     expect(within(filter).getAllByRole("button")[0]).toHaveTextContent("5");
   });
 
+  it("lists the exact models returned by the latest upstream sync", async () => {
+    const upstreamModels = MODELS.slice(0, 2);
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path.includes("/admin/channels")) return jsonResponse([CHANNEL, AUTO_CHANNEL]);
+      if (path.includes("/admin/discovery/models")) return jsonResponse(upstreamModels);
+      if (path.includes("/admin/routes/overview")) return jsonResponse(ROUTE_OVERVIEWS);
+      return jsonResponse({ error: "unexpected" }, 500);
+    });
+    renderPanel(5, true);
+
+    const label = await screen.findByText("最近成功同步的上游清单（2）：");
+    const summary = label.closest(".channel-models-upstream-summary")!;
+    expect(summary).toHaveTextContent("gpt-4o");
+    expect(summary).toHaveTextContent("deepseek-chat");
+    expect(summary).not.toHaveTextContent("grok-2");
+  });
+
   it("allows setting an alias on an attached model that is missing from discovery", async () => {
     const customRoute = {
       route: { id: 15, model_pattern: "legacy-real", enabled: true },
@@ -613,7 +644,7 @@ describe("ChannelModelsPanel", () => {
       target: { value: "no-such-model" },
     });
     expect(screen.getByText("没有符合筛选条件的模型。")).toBeInTheDocument();
-    expect(screen.queryByText("gpt-4o")).not.toBeInTheDocument();
+    expect(queryModelName("gpt-4o")).not.toBeInTheDocument();
   });
 
   it("renames through one transactional request without deleting bindings in the browser", async () => {
@@ -630,7 +661,7 @@ describe("ChannelModelsPanel", () => {
     );
     renderPanel();
     await expandAllGroups();
-    const row = screen.getByText("gpt-4o").closest("li")!;
+    const row = modelList().getByText("gpt-4o").closest("li")!;
     fireEvent.change(within(row).getByRole("textbox"), { target: { value: "shared-alias" } });
     fireEvent.click(within(row).getByRole("button", { name: "保存别名" }));
     await waitFor(() => expect(requests.some((r) => r.path.endsWith("/model-alias"))).toBe(true));
@@ -647,7 +678,7 @@ describe("ChannelModelsPanel", () => {
     renderPanel();
     await expandAllGroups();
     fireEvent.click(screen.getByRole("button", { name: "批量选择" }));
-    const row = screen.getByText("deepseek-chat").closest("li")!;
+    const row = modelList().getByText("deepseek-chat").closest("li")!;
     fireEvent.click(within(row).getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "启用选中" }));
     await waitFor(() => expect(puts).toHaveLength(1));
@@ -676,7 +707,7 @@ describe("ChannelModelsPanel", () => {
     renderPanel();
     await expandAllGroups();
     fireEvent.click(screen.getByRole("button", { name: "批量选择" }));
-    const row = screen.getByText("deepseek-chat").closest("li")!;
+    const row = modelList().getByText("deepseek-chat").closest("li")!;
     fireEvent.click(within(row).getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "启用选中" }));
 

@@ -1,4 +1,4 @@
-import type { ChannelOverview } from "../../api/types";
+import type { ChannelOverview, ModelSyncMode } from "../../api/types";
 import { type SelectOption } from "../../components/SearchableSelect";
 import { CONNECTION_TYPE_OPTIONS } from "../../connectionTypes";
 import { channelReadiness } from "../channelHealth";
@@ -102,7 +102,7 @@ export type CreateConnectionInput = {
   type_hint: string;
   group_name?: string;
   /** Empty/undefined = inherit the Admin-configured default. */
-  model_sync_mode?: "auto" | "manual";
+  model_sync_mode?: ModelSyncMode;
   /** The models this channel serves. Omitted when the dialog never fetched a
    *  list, which is different from "fetched and picked none". */
   models_csv?: string;

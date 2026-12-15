@@ -92,10 +92,14 @@ func (s *DiscoveredModelStore) Reconcile(ctx context.Context, input ReconcileInp
 	}()
 
 	var priority, weight int
+	var enabled bool
 	var syncMode string
-	if err = tx.QueryRowContext(ctx, `SELECT priority, weight, model_sync_mode FROM channels WHERE id = ?`, input.ChannelID).Scan(&priority, &weight, &syncMode); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT priority, weight, model_sync_mode,
+		status='enabled' AND (site_id IS NULL OR EXISTS(SELECT 1 FROM sites WHERE id=channels.site_id AND status='enabled'))
+		FROM channels WHERE id = ?`, input.ChannelID).Scan(&priority, &weight, &syncMode, &enabled); err != nil {
 		return result, fmt.Errorf("discovery reconcile channel: %w", err)
 	}
+	syncMode = domain.NormalizeModelSyncMode(syncMode)
 
 	oldModels := make([]string, 0)
 	rows, queryErr := tx.QueryContext(ctx, `SELECT model_name FROM discovered_models WHERE channel_id = ? ORDER BY model_name`, input.ChannelID)
@@ -123,7 +127,7 @@ func (s *DiscoveredModelStore) Reconcile(ctx context.Context, input ReconcileInp
 			return result, fmt.Errorf("discovery credential merge: %w", err)
 		}
 	}
-	if err = recordModelChanges(tx, input, oldModels); err != nil {
+	if err = recordModelChanges(tx, input, oldModels, syncMode == domain.ModelSyncModeRules); err != nil {
 		return result, err
 	}
 	freshModels := map[string]bool{}
@@ -209,61 +213,25 @@ func (s *DiscoveredModelStore) Reconcile(ctx context.Context, input ReconcileInp
 		}
 	}
 
+	// 写完快照再按站点去重统计，本次成功同步的清单也参与判断。
+	var rules modelAdoptionRules
+	if syncMode == domain.ModelSyncModeRules && enabled {
+		rules, err = loadModelAdoptionRules(tx, input.ChannelID)
+		if err != nil {
+			return result, fmt.Errorf("discovery reconcile model adoption rules: %w", err)
+		}
+	}
 	for _, model := range input.Models {
-		// Manual-sync channels keep the snapshot as the adoption candidate
-		// list only: routes/members are created on demand from the channel
-		// models panel. Auto-sync channels adopt every probed model.
-		if domain.NormalizeModelSyncMode(syncMode) != domain.ModelSyncModeAuto {
+		if syncMode == domain.ModelSyncModeManual || aliases[model] {
 			continue
 		}
-		if aliases[model] {
+		if syncMode == domain.ModelSyncModeRules && (!enabled || !rules.matches(model) ||
+			(input.RefreshCredentialID > 0 && !freshModels[model])) {
 			continue
 		}
-		var routeID int64
-		err = tx.QueryRowContext(ctx, `SELECT id FROM routes WHERE model_pattern = ?`, model).Scan(&routeID)
-		if err == sql.ErrNoRows {
-			var created sql.Result
-			created, err = tx.ExecContext(ctx, `INSERT INTO routes (model_pattern, enabled) VALUES (?, 1)`, model)
-			if err != nil {
-				return result, fmt.Errorf("discovery reconcile create route: %w", err)
-			}
-			routeID, err = created.LastInsertId()
-			if err != nil {
-				return result, fmt.Errorf("discovery reconcile route id: %w", err)
-			}
-			result.CreatedRoutes++
-		} else if err != nil {
-			return result, fmt.Errorf("discovery reconcile route: %w", err)
-		}
-
-		var replaced int
-		if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM model_change_remaps x JOIN route_members m ON m.id=x.member_id WHERE m.route_id=? AND x.source_channel_id=?`, routeID, input.ChannelID).Scan(&replaced); err != nil {
+		if err = adoptDiscoveredModel(ctx, tx, model, input.ChannelID, priority, weight, &result); err != nil {
 			return result, err
 		}
-		if replaced > 0 {
-			continue
-		}
-		var memberID int64
-		err = tx.QueryRowContext(ctx, `SELECT id FROM route_members WHERE route_id = ? AND channel_id = ?`, routeID, input.ChannelID).Scan(&memberID)
-		if err == sql.ErrNoRows {
-			_, err = createRouteMember(tx, &domain.RouteMember{
-				RouteID:   routeID,
-				ChannelID: input.ChannelID,
-				Priority:  priority,
-				Weight:    weight,
-				Enabled:   true,
-				Auto:      true,
-			})
-			if err != nil {
-				return result, fmt.Errorf("discovery reconcile create member: %w", err)
-			}
-			result.CreatedMembers++
-		} else if err != nil {
-			return result, fmt.Errorf("discovery reconcile member: %w", err)
-		}
-		// An existing member's enabled flag is left alone: whether a member is
-		// off belongs to the operator (or the probe that disabled it), not to a
-		// snapshot refresh.
 	}
 
 	// 只有完整成功的刷新才能证明模型已下架，部分 Key 失败时不得清理绑定。
@@ -282,6 +250,40 @@ func (s *DiscoveredModelStore) Reconcile(ctx context.Context, input ReconcileInp
 		s.credential.InvalidateModelSetFor(credentialID)
 	}
 	return result, nil
+}
+
+// 自动同步与手动批量接入共用同一条写入路径，保留已有成员的停用状态和跨渠道替换。
+func adoptDiscoveredModel(ctx context.Context, tx *sql.Tx, model string, channelID int64, priority, weight int, result *ReconcileResult) error {
+	var routeID int64
+	err := tx.QueryRowContext(ctx, `SELECT id FROM routes WHERE model_pattern = ?`, model).Scan(&routeID)
+	if err == sql.ErrNoRows {
+		created, err := tx.ExecContext(ctx, `INSERT INTO routes (model_pattern, enabled) VALUES (?, 1)`, model)
+		if err != nil {
+			return fmt.Errorf("discovery reconcile create route: %w", err)
+		}
+		routeID, err = created.LastInsertId()
+		if err != nil {
+			return fmt.Errorf("discovery reconcile route id: %w", err)
+		}
+		result.CreatedRoutes++
+	} else if err != nil {
+		return fmt.Errorf("discovery reconcile route: %w", err)
+	} else {
+		var bound bool
+		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM route_members m WHERE m.route_id=? AND
+			(m.channel_id=? OR EXISTS(SELECT 1 FROM model_change_remaps x WHERE x.member_id=m.id AND x.source_channel_id=?)))`, routeID, channelID, channelID).Scan(&bound)
+		if err != nil || bound {
+			return err
+		}
+	}
+	_, err = createRouteMember(tx, &domain.RouteMember{
+		RouteID: routeID, ChannelID: channelID, Priority: priority, Weight: weight, Enabled: true, Auto: true,
+	})
+	if err != nil {
+		return fmt.Errorf("discovery reconcile create member: %w", err)
+	}
+	result.CreatedMembers++
+	return nil
 }
 
 func mergeCredentialRefreshModels(

@@ -44,16 +44,20 @@
 /* The multiplier is a small side control of the price it scales, so it sits on
    the price line's right edge instead of above the panel as a loose label. */
 .billing-ratio-button { margin-left: auto; align-self: center; }
-.billing-editor > fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
-.billing-rate-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px 20px; }
+.billing-change > fieldset { display: grid; gap: 12px; min-width: 0; border: 0; padding: 0; margin: 0; }
+.billing-rate-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px 20px; }
 .billing-rate-grid .field { margin: 0; }
+@media (min-width: 641px) {
+  .billing-rate-grid .field-label { min-height: 24px; align-items: flex-start; }
+  .billing-rate-grid .field-label-wrap { gap: 6px; }
+}
 .billing-rate-grid input { font-variant-numeric: tabular-nums; }
-.billing-editor > fieldset > .field-hint { margin: 0 0 4px; }
-.billing-advanced { margin: 20px 0; border-top: 1px solid var(--line); padding-top: 16px; }
-.billing-advanced > summary { cursor: pointer; color: var(--ink-soft); font-size: 13px; font-weight: 550; padding: 8px 0; }
+.billing-change > fieldset > .field-hint { margin: 0; }
+.billing-advanced { margin: 0; border-top: 1px solid var(--line); padding-top: 8px; }
+.billing-advanced > summary { cursor: pointer; color: var(--ink-soft); font-size: 13px; font-weight: 550; padding: 4px 0; }
 .billing-advanced .pricing-row-tier { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: end; }
 .billing-advanced .pricing-row-tier label:first-child { grid-column: 1/-1; }
-.billing-workspace .editor-footer { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; background: var(--surface); padding: 16px 0 8px; border-top: 1px solid var(--line); z-index: 2; }
+.billing-workspace .editor-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 12px; background: var(--surface); padding: 16px 0 8px; border-top: 1px solid var(--line); }
 .billing-quotes { border-top: 1px solid var(--line); padding-top: 24px; }
 .billing-quotes .panel-header { gap: 12px; margin: 0 0 12px; }
 /* The evidence area: one line while closed, the full list when asked for. */

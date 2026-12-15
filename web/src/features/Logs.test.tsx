@@ -297,7 +297,7 @@ describe("proxy log filters", () => {
     expect(screen.getByText("1.5s")).toBeInTheDocument();
     expect(screen.getByTitle("Input / output")).toHaveTextContent("100 / 20");
     expect(screen.getByText("0.300 s")).toBeInTheDocument();
-    expect(screen.getByText("High")).toBeInTheDocument();
+    expect(screen.getByText("High (high)")).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Reasoning effort" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Latency" })).toBeInTheDocument();
   });
@@ -568,10 +568,12 @@ describe("log row drill-down", () => {
       },
     ]);
 
-    expect(await screen.findByText("极高", { selector: ".log-effort" })).toBeInTheDocument();
+    expect(
+      await screen.findByText("极高 (xhigh)", { selector: ".log-effort" }),
+    ).toBeInTheDocument();
     fireEvent.click(await screen.findByText("gpt-5"));
     expect(await screen.findByText("路由决策")).toBeInTheDocument();
-    expect(screen.getByText("极高 → 高")).toBeInTheDocument();
+    expect(screen.getByText("极高 (xhigh) → 高 (high)")).toBeInTheDocument();
     expect(screen.getByText("延迟优先")).toBeInTheDocument();
     expect(screen.getByText("粘性未中：冷却中")).toBeInTheDocument();
     expect(screen.getByText("跨渠道重试未获准")).toBeInTheDocument();
@@ -678,7 +680,7 @@ describe("log row drill-down", () => {
     expect(within(details).queryByText(/^team:4:key:5:/)).not.toBeInTheDocument();
     expect(within(details).getByText("42.5 tok/s")).toBeInTheDocument();
     expect(within(details).getByText("9f2c41ab77de0088")).toBeInTheDocument();
-    expect(within(details).getByText("Max → High")).toBeInTheDocument();
+    expect(within(details).getByText("Max (max) → High (high)")).toBeInTheDocument();
     expect(within(details).getByText("100 / 20")).toBeInTheDocument();
   });
 
@@ -925,19 +927,30 @@ describe("log page reading order", () => {
     );
   });
 
-  // The distribution used to be a collapsed strip under the table, which made
-  // "what is slow right now" the last thing anyone saw.
-  it("renders the distribution above the log list", async () => {
+  it("keeps the distribution collapsed by default and lets the reader open it", async () => {
     const { container } = renderLogs();
     await screen.findByText("fast-model");
     const panel = container.querySelector(".latency-panel");
     const list = container.querySelector(".logs-split");
+    const toggle = screen.getByRole("button", { name: "Expand" });
     expect(panel).not.toBeNull();
     expect(list).not.toBeNull();
     expect(panel!.compareDocumentPosition(list!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Expanded by default, with the readouts visible rather than hidden.
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByText("95% of requests finish within")).not.toBeVisible();
+    fireEvent.click(toggle);
+    expect(screen.getByRole("button", { name: "Collapse" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
     expect(screen.getByText("95% of requests finish within")).toBeInTheDocument();
     expect(screen.getByText("99% of requests finish within")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Collapse" }));
+    expect(screen.getByRole("button", { name: "Expand" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    expect(screen.getByText("95% of requests finish within")).not.toBeVisible();
   });
 
   it("scopes both the list and the distribution to the selected range", async () => {

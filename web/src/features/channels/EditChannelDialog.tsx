@@ -199,9 +199,7 @@ export function EditChannelDialog({
       (value.upstream_response_map ?? "").trim(),
     ),
   );
-  const [syncMode, setSyncMode] = useState<ModelSyncMode>(
-    value.model_sync_mode === "auto" ? "auto" : "manual",
-  );
+  const [syncMode, setSyncMode] = useState<ModelSyncMode>(value.model_sync_mode ?? "manual");
   // What the folded panel reports, so folding it never hides which parts of the
   // mapping are in play.
   const endpointMapParts = [

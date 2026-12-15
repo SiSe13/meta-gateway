@@ -184,6 +184,7 @@ func (h *AdminHandler) Register(r chi.Router) {
 	registerAggregateRoutes(r, h)
 	registerPinRoutes(r, h)
 	r.Get("/models/changes", h.listModelChanges)
+	r.Post("/models/changes/adopt", h.adoptModelChanges)
 	r.Post("/models/changes/ignore", h.ignoreModelChanges)
 	r.Post("/models/changes/preview", h.previewModelChanges)
 	r.Post("/models/changes/apply", h.applyModelChanges)

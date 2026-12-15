@@ -47,6 +47,94 @@ func routePatterns(t *testing.T, db *store.DB) map[string]bool {
 	return out
 }
 
+func TestRuleSyncCoverageAndReview(t *testing.T) {
+	db := openTestDB(t)
+	newSite := func(name string) int64 {
+		t.Helper()
+		id, err := db.Site.Create(&domain.Site{Name: name, BaseURL: "https://" + name + ".example", Platform: "openai", Status: domain.StatusEnabled})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	newChannel := func(name string, siteID int64, mode string) int64 {
+		t.Helper()
+		id, err := db.Channel.Create(&domain.Channel{Name: name, SiteID: &siteID, Weight: 30, Priority: 7, Status: domain.StatusEnabled, ModelSyncMode: mode})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	first := newSite("first")
+	for _, name := range []string{"a", "b"} {
+		reconcile(t, db, newChannel(name, first, "manual"), "common", "family-preview")
+	}
+	second := newChannel("second", newSite("second"), "rules")
+	third := newChannel("third", newSite("third"), "manual")
+	reconcile(t, db, third, "common", "family-preview")
+	if _, err := db.Exec(`UPDATE channels SET status='disabled' WHERE id=?`, third); err != nil {
+		t.Fatal(err)
+	}
+	models := []string{"common", "rare", "family-preview", "family-stable", "family-*"}
+	if got := reconcile(t, db, second, models...); got.CreatedMembers != 0 {
+		t.Fatalf("同站重复或停用渠道被计入: %+v", got)
+	}
+	changes, err := db.ModelChanges()
+	if err != nil || changes.Summary.Added != len(models) {
+		t.Fatalf("首次未命中应保留待审: %+v %v", changes, err)
+	}
+	if missing, err := db.MissingModels(); err != nil || len(missing) != 0 {
+		t.Fatalf("候选不应触发缺失告警: %+v %v", missing, err)
+	}
+	if _, err := db.Exec(`UPDATE channels SET status='enabled' WHERE id=?`, third); err != nil {
+		t.Fatal(err)
+	}
+	settings := &store.RuntimeSettingsRow{HasOverride: true, DefaultModelSyncMode: "rules", ModelAutoAdoptMinSites: 3, ModelAutoAdoptPatterns: "# 常用\r\n !*-preview* \r\nfamily-*"}
+	if err := db.RuntimeSettings.Save(settings); err != nil {
+		t.Fatal(err)
+	}
+	changes, err = db.ModelChanges()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range changes.Items {
+		if item.MatchesRules != (item.ModelName == "common" || item.ModelName == "family-stable") || (item.ModelName == "common" && item.SiteCount != 3) {
+			t.Fatalf("待审预览与规则不符: %+v", item)
+		}
+	}
+	input := store.ReconcileInput{ChannelID: second, Models: models, CheckedAt: time.Now(), PruneMissingModels: true}
+	got, err := db.DiscoveredModel.Reconcile(t.Context(), input)
+	if err != nil || got.CreatedRoutes != 2 || got.CreatedMembers != 2 {
+		t.Fatalf("按规则接入: %+v %v", got, err)
+	}
+	if routes := routePatterns(t, db); !routes["common"] || !routes["family-stable"] || len(routes) != 2 {
+		t.Fatalf("规则优先级错误: %v", routes)
+	}
+	changes, err = db.ModelChanges()
+	if err != nil || changes.Summary.Added != 3 {
+		t.Fatalf("已接入项仍在待审: %+v %v", changes, err)
+	}
+	if _, err := db.Exec(`UPDATE route_members SET enabled=0 WHERE channel_id=?`, second); err != nil {
+		t.Fatal(err)
+	}
+	if got := reconcile(t, db, second, models...); got.CreatedMembers != 0 {
+		t.Fatalf("重复同步不应重复挂载: %+v", got)
+	}
+	var disabled int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM route_members WHERE enabled=0 AND channel_id=? AND priority=7 AND weight=30`, second).Scan(&disabled); err != nil || disabled != 2 {
+		t.Fatalf("手动停用或渠道权重丢失: %d %v", disabled, err)
+	}
+	settings.ModelAutoAdoptMinSites = 0
+	settings.ModelAutoAdoptPatterns = "ra?e"
+	if err := db.RuntimeSettings.Save(settings); err != nil {
+		t.Fatal(err)
+	}
+	inherited := syncModeFixture(t, db, "inherited", "")
+	if got := reconcile(t, db, inherited, "common", "rare"); got.CreatedRoutes != 1 || got.CreatedMembers != 1 || !routePatterns(t, db)["rare"] {
+		t.Fatalf("站点数为 0 时只接入指定名称: %+v", got)
+	}
+}
+
 func TestChannelSyncModeNormalize(t *testing.T) {
 	db := openTestDB(t)
 

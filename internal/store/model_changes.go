@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -26,7 +27,7 @@ const (
 	modelChangeFlapWindow = 30 * 24 * time.Hour
 )
 
-func recordModelChanges(tx sqlExecutor, input ReconcileInput, old []string) error {
+func recordModelChanges(tx sqlExecutor, input ReconcileInput, old []string, reviewInitial bool) error {
 	var baseline int
 	if err := tx.QueryRow(`SELECT COUNT(*) FROM discovery_snapshots WHERE channel_id=?`, input.ChannelID).Scan(&baseline); err != nil {
 		return err
@@ -64,7 +65,7 @@ func recordModelChanges(tx sqlExecutor, input ReconcileInput, old []string) erro
 	}
 	sort.Strings(additions)
 	candidates, _ := json.Marshal(additions)
-	if baseline > 0 || len(old) > 0 {
+	if baseline > 0 || len(old) > 0 || reviewInitial {
 		names := []string{}
 		for m := range before {
 			if !after[m] {
@@ -95,7 +96,8 @@ func recordModelChanges(tx sqlExecutor, input ReconcileInput, old []string) erro
 				}
 				continue
 			}
-			if _, err := tx.Exec(`INSERT INTO model_changes(channel_id,model_name,kind,detected_at,candidates_json) VALUES(?,?,?,?,?)`, input.ChannelID, m, kind, input.CheckedAt.UTC().Format(time.RFC3339Nano), string(candidates)); err != nil {
+			// 只有移除记录需要同批替换候选，避免首次同步为每个新增模型复制整份清单。
+			if _, err := tx.Exec(`INSERT INTO model_changes(channel_id,model_name,kind,detected_at) VALUES(?,?,?,?)`, input.ChannelID, m, kind, input.CheckedAt.UTC().Format(time.RFC3339Nano)); err != nil {
 				return err
 			}
 		}
@@ -176,7 +178,12 @@ type ModelChange struct {
 	// Adopted marks a pending addition whose model is already wired into this
 	// channel's routing — the operator acted on the change, the reminder is
 	// stale until the next reconcile resolves it.
-	Adopted bool `json:"adopted,omitempty"`
+	Adopted      bool `json:"adopted,omitempty"`
+	SiteCount    int  `json:"site_count,omitempty"`
+	MatchesRules bool `json:"matches_rules,omitempty"`
+	available    bool
+	priority     int
+	weight       int
 }
 type ModelChanges struct {
 	Items   []ModelChange `json:"items"`
@@ -228,7 +235,13 @@ func changeMembers(q sqlExecutor, channelID int64) ([]ModelChangeMember, error) 
 }
 func listModelChanges(q sqlExecutor) (ModelChanges, error) {
 	out := ModelChanges{Items: []ModelChange{}}
-	rows, err := q.Query(`SELECT x.id,x.channel_id,c.name,x.model_name,x.kind,x.status,x.detected_at,x.candidates_json,x.miss_count,x.flap_count,x.partial_keys FROM model_changes x JOIN channels c ON c.id=x.channel_id ORDER BY x.id DESC`)
+	rows, err := q.Query(`SELECT x.id,x.channel_id,c.name,x.model_name,x.kind,x.status,x.detected_at,
+		x.candidates_json,x.miss_count,x.flap_count,x.partial_keys,c.priority,c.weight,
+		CASE WHEN x.kind='added' AND x.status='pending' AND c.status='enabled'
+			AND (c.site_id IS NULL OR s.status='enabled') THEN EXISTS(
+				SELECT 1 FROM discovered_models d WHERE d.channel_id=c.id AND d.model_name=x.model_name AND d.available=1
+			) ELSE 0 END
+		FROM model_changes x JOIN channels c ON c.id=x.channel_id LEFT JOIN sites s ON s.id=c.site_id ORDER BY x.id DESC`)
 	if err != nil {
 		return out, err
 	}
@@ -236,7 +249,8 @@ func listModelChanges(q sqlExecutor) (ModelChanges, error) {
 		var x ModelChange
 		var candidates string
 		var miss, flap, partial int
-		if err := rows.Scan(&x.ID, &x.ChannelID, &x.ChannelName, &x.ModelName, &x.Kind, &x.Status, &x.DetectedAt, &candidates, &miss, &flap, &partial); err != nil {
+		if err := rows.Scan(&x.ID, &x.ChannelID, &x.ChannelName, &x.ModelName, &x.Kind, &x.Status, &x.DetectedAt,
+			&candidates, &miss, &flap, &partial, &x.priority, &x.weight, &x.available); err != nil {
 			rows.Close()
 			return out, err
 		}
@@ -506,8 +520,84 @@ func (s *DB) ModelChanges() (ModelChanges, error) {
 		return ModelChanges{}, err
 	}
 	defer tx.Rollback()
-	return listModelChanges(tx)
+	return modelChangesWithRules(tx)
 }
+
+func modelChangesWithRules(tx *sql.Tx) (ModelChanges, error) {
+	out, err := listModelChanges(tx)
+	if err != nil || out.Summary.Added == 0 {
+		return out, err
+	}
+	rules, err := loadModelAdoptionRules(tx, 0)
+	if err != nil {
+		return ModelChanges{}, err
+	}
+	for i := range out.Items {
+		x := &out.Items[i]
+		if x.Status == "pending" && x.Kind == "added" && !x.Adopted {
+			x.SiteCount = rules.sites[x.ModelName]
+			x.MatchesRules = x.available && rules.matches(x.ModelName)
+		}
+	}
+	return out, nil
+}
+
+type ModelAdoptionResult struct {
+	Adopted   int      `json:"adopted"`
+	Skipped   []int64  `json:"skipped"`
+	NewModels []string `json:"-"`
+}
+
+// AdoptModelChanges 在同一事务内重新核对待审记录、最新清单与绑定。
+// 一键接入匹配项还需重新匹配规则，手动勾选则允许接入未命中的模型。
+func (s *DB) AdoptModelChanges(ctx context.Context, ids []int64, matchesOnly bool) (ModelAdoptionResult, error) {
+	result := ModelAdoptionResult{Skipped: []int64{}}
+	if !validChangeIDs(ids) {
+		return result, ErrModelChangeInvalid
+	}
+	tx, err := s.BeginTx(ctx, nil)
+	if err != nil {
+		return result, err
+	}
+	defer tx.Rollback()
+	changes, err := modelChangesWithRules(tx)
+	if err != nil {
+		return result, err
+	}
+	eligible := make(map[int64]ModelChange)
+	for _, item := range changes.Items {
+		if item.available && !item.Adopted && (!matchesOnly || item.MatchesRules) {
+			eligible[item.ID] = item
+		}
+	}
+	for _, id := range ids {
+		item, ok := eligible[id]
+		if !ok || strings.ContainsAny(item.ModelName, "*?") || strings.TrimSpace(item.ModelName) == "" {
+			result.Skipped = append(result.Skipped, id)
+			continue
+		}
+		var added ReconcileResult
+		if err := adoptDiscoveredModel(ctx, tx, item.ModelName, item.ChannelID, item.priority, item.weight, &added); err != nil {
+			return ModelAdoptionResult{}, err
+		}
+		if added.CreatedMembers == 0 {
+			result.Skipped = append(result.Skipped, id)
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE model_changes SET status='applied' WHERE id=?`, id); err != nil {
+			return ModelAdoptionResult{}, err
+		}
+		result.Adopted++
+		if added.CreatedRoutes > 0 {
+			result.NewModels = append(result.NewModels, item.ModelName)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return ModelAdoptionResult{}, err
+	}
+	return result, nil
+}
+
 func validChangeIDs(ids []int64) bool {
 	if len(ids) == 0 {
 		return false

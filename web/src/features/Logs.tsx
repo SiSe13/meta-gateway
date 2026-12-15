@@ -1,4 +1,4 @@
-import { Timer, Download, Info } from "lucide-react";
+import { Timer, Download, Info, ChevronRight } from "lucide-react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Input as HeroInput, Switch as HeroSwitch } from "@heroui/react";
 import { Fragment, useMemo, useEffect, useState, type ReactNode } from "react";
@@ -67,8 +67,9 @@ const REASONING_EFFORT_KEYS: Record<string, string> = {
 };
 
 function reasoningEffortLabel(value: string, t: (key: string) => string): string {
-  const key = REASONING_EFFORT_KEYS[value.trim().toLowerCase()];
-  return key ? t(key) : value;
+  const normalized = value.trim().toLowerCase();
+  const key = REASONING_EFFORT_KEYS[normalized];
+  return key ? `${t(key)} (${normalized})` : value;
 }
 
 /** Buckets from index 6 up are >= 5s (the slow threshold). */
@@ -952,6 +953,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
     setParams(next, { replace: true });
   }, [params, setParams]);
   const range = useUrlTimeRange(params, setParams);
+  const [histogramExpanded, setHistogramExpanded] = useState(false);
   const hasFilters = Boolean(
     channelId ||
     keyIdParam ||
@@ -1191,11 +1193,23 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
       {/* 延迟分布与时间区间控件放在一起。 */}
       <Panel className="latency-panel">
         <div className="panel-header latency-panel-header">
-          <div className="cockpit-panel-title">
+          <div className="cockpit-panel-title latency-panel-title">
             <Timer size={14} />
             <strong>
               {t(source.latencyHistogram ? "logsPage.histogram" : "logsPage.timeWindow")}
             </strong>
+            {source.latencyHistogram ? (
+              <Button
+                variant="quiet"
+                className={`latency-histogram-toggle${histogramExpanded ? " is-expanded" : ""}`}
+                aria-expanded={histogramExpanded}
+                aria-controls="logs-latency-distribution"
+                onClick={() => setHistogramExpanded((expanded) => !expanded)}
+              >
+                <ChevronRight size={14} aria-hidden="true" />
+                <span>{t(histogramExpanded ? "common.collapse" : "common.expand")}</span>
+              </Button>
+            ) : null}
           </div>
           <span className="panel-muted latency-panel-scope">
             {/* A bounded window is already spelled out by the picker's own
@@ -1219,86 +1233,90 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
             }}
           />
         </div>
-        {!source.latencyHistogram ? null : histogram.isPending ? (
-          <p className="dashboard-empty">{t("common.working")}</p>
-        ) : histogram.isError ? (
-          <ErrorState error={histogram.error} retry={() => void histogram.refetch()} />
-        ) : !histogramData || histogramData.total === 0 ? (
-          <p className="dashboard-empty logs-histogram-empty">{t("logsPage.histogramEmpty")}</p>
-        ) : (
-          <>
-            <div
-              className="latency-histogram-bars"
-              role="img"
-              aria-label={t("logsPage.histogramStats", {
-                total: histogramData.total,
-                slow: histogramData.slow_count,
-                p50: (p50 / 1000).toFixed(1),
-                p95: (p95 / 1000).toFixed(1),
-                p99: (p99 / 1000).toFixed(1),
-              })}
-            >
-              {histogramData.buckets.map((count, index) => (
+        {source.latencyHistogram ? (
+          <div id="logs-latency-distribution" hidden={!histogramExpanded}>
+            {histogram.isPending ? (
+              <p className="dashboard-empty">{t("common.working")}</p>
+            ) : histogram.isError ? (
+              <ErrorState error={histogram.error} retry={() => void histogram.refetch()} />
+            ) : !histogramData || histogramData.total === 0 ? (
+              <p className="dashboard-empty logs-histogram-empty">{t("logsPage.histogramEmpty")}</p>
+            ) : (
+              <>
                 <div
-                  key={index}
-                  className={`latency-histogram-bar${
-                    index >= HISTOGRAM_SLOW_FROM ? " is-slow" : ""
-                  }`}
-                  style={{ height: `${Math.max(4, (count / maxBucket) * 100)}%` }}
-                  title={t("logsPage.histogramBucket", {
-                    n: count,
-                    share: `${((count / Math.max(1, histogramData.total)) * 100).toFixed(1)}%`,
+                  className="latency-histogram-bars"
+                  role="img"
+                  aria-label={t("logsPage.histogramStats", {
+                    total: histogramData.total,
+                    slow: histogramData.slow_count,
+                    p50: (p50 / 1000).toFixed(1),
+                    p95: (p95 / 1000).toFixed(1),
+                    p99: (p99 / 1000).toFixed(1),
                   })}
-                />
-              ))}
-            </div>
-            <div className="latency-histogram-labels">
-              {HISTOGRAM_LABELS.map((label, index) => (
-                <span key={index}>{label}</span>
-              ))}
-            </div>
-            <div className="latency-readouts">
-              <div className="latency-readout">
-                <span>{t("logsPage.stat.total")}</span>
-                <strong>{histogramData.total.toLocaleString()}</strong>
-              </div>
-              <div className="latency-readout">
-                <span>{t("logsPage.stat.slow")}</span>
-                <strong>{histogramData.slow_count.toLocaleString()}</strong>
-              </div>
-              <div className={`latency-readout${slowShare >= 0.05 ? " is-warn" : ""}`}>
-                <span>{t("logsPage.histogramSlowShare")}</span>
-                <strong>{(slowShare * 100).toFixed(1)}%</strong>
-              </div>
-              <div className="latency-readout">
-                <span>{t("logsPage.stat.p50")}</span>
-                <strong>{t("logsPage.seconds", { n: (p50 / 1000).toFixed(1) })}</strong>
-              </div>
-              <div className="latency-readout">
-                <span>{t("logsPage.stat.p95")}</span>
-                <strong>{t("logsPage.seconds", { n: (p95 / 1000).toFixed(1) })}</strong>
-              </div>
-              <div className="latency-readout">
-                <span>{t("logsPage.stat.p99")}</span>
-                <strong>{t("logsPage.seconds", { n: (p99 / 1000).toFixed(1) })}</strong>
-              </div>
-              <div className="latency-readout is-coverage">
-                <span>{t("logsPage.coverage")}</span>
-                <strong>
-                  {matched <= sampled
-                    ? t("logsPage.histogramCovered", {
-                        matched: matched.toLocaleString(),
-                      })
-                    : t("logsPage.histogramCoverage", {
-                        matched: matched.toLocaleString(),
-                        sample: sampled.toLocaleString(),
+                >
+                  {histogramData.buckets.map((count, index) => (
+                    <div
+                      key={index}
+                      className={`latency-histogram-bar${
+                        index >= HISTOGRAM_SLOW_FROM ? " is-slow" : ""
+                      }`}
+                      style={{ height: `${Math.max(4, (count / maxBucket) * 100)}%` }}
+                      title={t("logsPage.histogramBucket", {
+                        n: count,
+                        share: `${((count / Math.max(1, histogramData.total)) * 100).toFixed(1)}%`,
                       })}
-                </strong>
-              </div>
-            </div>
-            <p className="latency-panel-hint">{t("logsPage.rangeScope")}</p>
-          </>
-        )}
+                    />
+                  ))}
+                </div>
+                <div className="latency-histogram-labels">
+                  {HISTOGRAM_LABELS.map((label, index) => (
+                    <span key={index}>{label}</span>
+                  ))}
+                </div>
+                <div className="latency-readouts">
+                  <div className="latency-readout">
+                    <span>{t("logsPage.stat.total")}</span>
+                    <strong>{histogramData.total.toLocaleString()}</strong>
+                  </div>
+                  <div className="latency-readout">
+                    <span>{t("logsPage.stat.slow")}</span>
+                    <strong>{histogramData.slow_count.toLocaleString()}</strong>
+                  </div>
+                  <div className={`latency-readout${slowShare >= 0.05 ? " is-warn" : ""}`}>
+                    <span>{t("logsPage.histogramSlowShare")}</span>
+                    <strong>{(slowShare * 100).toFixed(1)}%</strong>
+                  </div>
+                  <div className="latency-readout">
+                    <span>{t("logsPage.stat.p50")}</span>
+                    <strong>{t("logsPage.seconds", { n: (p50 / 1000).toFixed(1) })}</strong>
+                  </div>
+                  <div className="latency-readout">
+                    <span>{t("logsPage.stat.p95")}</span>
+                    <strong>{t("logsPage.seconds", { n: (p95 / 1000).toFixed(1) })}</strong>
+                  </div>
+                  <div className="latency-readout">
+                    <span>{t("logsPage.stat.p99")}</span>
+                    <strong>{t("logsPage.seconds", { n: (p99 / 1000).toFixed(1) })}</strong>
+                  </div>
+                  <div className="latency-readout is-coverage">
+                    <span>{t("logsPage.coverage")}</span>
+                    <strong>
+                      {matched <= sampled
+                        ? t("logsPage.histogramCovered", {
+                            matched: matched.toLocaleString(),
+                          })
+                        : t("logsPage.histogramCoverage", {
+                            matched: matched.toLocaleString(),
+                            sample: sampled.toLocaleString(),
+                          })}
+                    </strong>
+                  </div>
+                </div>
+                <p className="latency-panel-hint">{t("logsPage.rangeScope")}</p>
+              </>
+            )}
+          </div>
+        ) : null}
       </Panel>
 
       <div className="logs-split">

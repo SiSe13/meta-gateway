@@ -3,6 +3,7 @@ import {
   CircleCheck,
   HeartPulse,
   KeyRound,
+  ListChecks,
   Plus,
   RefreshCw,
   TriangleAlert,
@@ -57,6 +58,7 @@ export { channelReadiness } from "./channelHealth";
 
 const INVALIDATE = [
   ["channel-overviews"],
+  ["model-changes"],
   ["channels"],
   ["sites"],
   ["models"],
@@ -242,8 +244,7 @@ export function Channels() {
   const setBulkMode = selection.setMode;
   const exitBulkMode = selection.exit;
   const toggleBulkSelected = selection.toggle;
-  // Bulk operations: owned by channels/useChannelBulk (both share one rule — after
-  // a run the selection is exactly the failures). Local names kept.
+  // 批量操作结束后只选中失败的渠道，便于重试。
   const bulk = useChannelBulk({
     service,
     overviews: overviews.data ?? [],
@@ -346,7 +347,7 @@ export function Channels() {
       header_override?: string;
       system_prompt?: string;
       retry_config?: string;
-      model_sync_mode?: "auto" | "manual";
+      model_sync_mode?: Channel["model_sync_mode"];
       upstream_path_override?: string;
       upstream_path_map?: string;
       upstream_request_map?: string;
@@ -1051,9 +1052,9 @@ export function Channels() {
               bulkSelected={bulkSelected}
               toggleBulkSelected={toggleBulkSelected}
               setBulkSelected={setBulkSelected}
-              exitBulkMode={exitBulkMode}
               bulkBusy={bulkBusy}
               bulkSync={bulkSync}
+              bulkRules={bulk.rules}
               bulkStatus={bulkStatus}
               bulkHeader={bulkHeader}
               addAction={
@@ -1067,6 +1068,14 @@ export function Channels() {
               }
               maintenanceActions={
                 <>
+                  <Button
+                    variant="secondary"
+                    icon={<ListChecks size={16} />}
+                    disabled={bulkBusy || (!bulkMode && !rows.length)}
+                    onClick={() => (bulkMode ? exitBulkMode() : setBulkMode(true))}
+                  >
+                    {t(bulkMode ? "channels.bulkDone" : "channels.bulkMode")}
+                  </Button>
                   <Button
                     variant="secondary"
                     icon={<RefreshCw size={16} className={refreshAll.isPending ? "spin" : ""} />}

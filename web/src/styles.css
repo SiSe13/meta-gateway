@@ -1065,6 +1065,22 @@ label.directory-search input:focus {
 }
 .logs-page > .page-header { display: none; }
 .latency-panel .latency-panel-header .cockpit-panel-title { min-width: 0; }
+.latency-panel .latency-panel-title > .latency-histogram-toggle {
+  flex: 0 0 auto;
+  min-height: 28px;
+  gap: 4px;
+  margin-left: 2px;
+  padding: 4px 7px;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 550;
+}
+.latency-histogram-toggle > svg {
+  flex: 0 0 auto;
+  transition: transform var(--dur-base) var(--ease-out);
+}
+.latency-histogram-toggle.is-expanded > svg { transform: rotate(90deg); }
 .latency-panel .latency-panel-header .time-range {
   grid-column: 1 / -1;
   display: flex;
@@ -1104,6 +1120,9 @@ label.directory-search input:focus {
     flex-direction: column;
   }
   .latency-panel .time-range-meta { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .latency-histogram-toggle > svg { transition: none; }
 }
 .latency-readouts {
   display: flex;
@@ -5969,6 +5988,29 @@ td.actions {
 }
 .channel-models-tip {
   margin: -2px 0 10px;
+}
+.channel-models-upstream-summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px 10px;
+  margin: -2px 0 10px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.channel-models-upstream-summary strong {
+  flex: 0 0 auto;
+  color: var(--ink);
+  font-weight: 600;
+}
+.channel-models-upstream-names {
+  display: block;
+  max-height: 58px;
+  min-width: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: var(--primary);
+  font-size: 11px;
 }
 .detail-section-actions {
   display: flex;

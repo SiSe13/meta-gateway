@@ -36,7 +36,12 @@ func (h *RuntimeSettingsHandler) putRuntimeSettings(w http.ResponseWriter, r *ht
 		writeError(w, http.StatusInternalServerError, "runtime settings unavailable")
 		return
 	}
-	var body runtimeconfig.Editable
+	// 旧控制台保存其他配置时不要清掉已有的接入规则，显式传 0 或空串仍可关闭。
+	current := h.controller.Snapshot().Editable
+	body := runtimeconfig.Editable{
+		ModelAutoAdoptMinSites: current.ModelAutoAdoptMinSites,
+		ModelAutoAdoptPatterns: current.ModelAutoAdoptPatterns,
+	}
 	defer r.Body.Close()
 	if err := decodeJSON(w, r, &body, 0, false); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON")

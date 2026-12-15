@@ -476,7 +476,7 @@ export const api = (client: ApiClient) => ({
       models_csv?: string;
       group_name?: string;
       /** Omit to inherit runtime_settings.default_model_sync_mode. */
-      model_sync_mode?: "auto" | "manual";
+      model_sync_mode?: Channel["model_sync_mode"];
     },
   ) => client.post<ConnectionCreateResponse>("/admin/connections", body),
   channelOverviews: (signal?: AbortSignal) =>
@@ -693,6 +693,11 @@ export const api = (client: ApiClient) => ({
     ),
   modelChanges: (signal?: AbortSignal) =>
     client.get<ModelChangesResponse>("/admin/models/changes", signal),
+  adoptModelChanges: (ids: number[], matchesOnly: boolean) =>
+    client.post<{ adopted: number; skipped: number[] }>("/admin/models/changes/adopt", {
+      ids,
+      matches_only: matchesOnly,
+    }),
   ignoreModelChanges: (ids: number[]) =>
     client.post<{ updated: number }>("/admin/models/changes/ignore", { ids }),
   previewModelReplacement: (input: ModelReplacementRequest) =>

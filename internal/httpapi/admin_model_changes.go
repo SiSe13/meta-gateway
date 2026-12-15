@@ -25,6 +25,29 @@ func (h *AdminHandler) listModelChanges(w http.ResponseWriter, r *http.Request) 
 	}
 	writeJSON(w, http.StatusOK, result)
 }
+func (h *AdminHandler) adoptModelChanges(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		IDs         []int64 `json:"ids"`
+		MatchesOnly bool    `json:"matches_only"`
+	}
+	if err := decodeJSON(w, r, &req, 0, false); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	result, err := h.db.AdoptModelChanges(r.Context(), req.IDs, req.MatchesOnly)
+	if err != nil {
+		writeModelChangeError(w, err)
+		return
+	}
+	if result.Adopted > 0 {
+		h.modelsCache.Invalidate()
+		for _, model := range result.NewModels {
+			h.bootstrapNewModel(model)
+		}
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (h *AdminHandler) ignoreModelChanges(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		IDs []int64 `json:"ids"`

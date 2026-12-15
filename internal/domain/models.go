@@ -233,10 +233,7 @@ type Channel struct {
 	// RetryConfig is a JSON-encoded RetryConfig (per-channel retryable status
 	// codes and error-text patterns). Empty string = global defaults only.
 	RetryConfig string `json:"retry_config,omitempty"`
-	// ModelSyncMode controls what discovery does with probed models: "auto"
-	// adopts every model as route+member (legacy behaviour), "manual" only
-	// refreshes the discovery snapshot and models_csv — adoption happens per
-	// model from the channel models panel.
+	// auto 接入全部，rules 只接入规则命中的模型，manual 仅刷新候选清单。
 	ModelSyncMode string `json:"model_sync_mode,omitempty"`
 	// UpstreamPathOverride replaces the OpenAI path outright ("chat/completions"
 	// → "systemone") for upstreams that do not speak the OpenAI endpoint set.
@@ -303,6 +300,7 @@ type Channel struct {
 // default; only explicitly configured channels auto-adopt).
 const (
 	ModelSyncModeAuto   = "auto"
+	ModelSyncModeRules  = "rules"
 	ModelSyncModeManual = "manual"
 )
 
@@ -330,8 +328,8 @@ func NormalizeStreamPolicy(policy string) string {
 // NormalizeModelSyncMode maps an empty or unknown mode to ModelSyncModeManual.
 func NormalizeModelSyncMode(mode string) string {
 	switch mode {
-	case ModelSyncModeAuto:
-		return ModelSyncModeAuto
+	case ModelSyncModeAuto, ModelSyncModeRules:
+		return mode
 	default:
 		return ModelSyncModeManual
 	}

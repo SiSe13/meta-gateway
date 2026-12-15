@@ -234,12 +234,10 @@ func (s *Service) availableModels() []string {
 		}
 	}
 	if len(models) == 0 && s.db.Channel != nil {
-		// Cold fallback (no enabled routes at all): manual-sync channels adopt
-		// models on demand, so their unadopted entries are not part of the
-		// catalogue.
+		// 与下游模型目录保持一致，候选清单不能直接作为可调用模型兜底。
 		if channels, err := s.db.Channel.ListEnabled(); err == nil {
 			for _, channel := range channels {
-				if channel.ModelSyncMode == domain.ModelSyncModeManual {
+				if channel.ModelSyncMode != domain.ModelSyncModeAuto {
 					continue
 				}
 				for _, model := range strings.Split(channel.ModelsCSV, ",") {

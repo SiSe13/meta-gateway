@@ -954,21 +954,18 @@ function AuthenticatedShell({ onUnauthorized }: { onUnauthorized: () => void }) 
   const modeAvailableNav = sidebarNav.filter((item) => !modeHidesNav(item.to));
   const activeTopNavigation = chromeNavGroupForLocation(location.pathname, location.search);
   const activeGroup = CHROME_NAV_GROUPS.find((item) => item.id === activeTopNavigation)!;
-  const topNavigation =
-    operatingMode.data?.mode === "team"
-      ? CHROME_NAV_GROUPS.flatMap((group) => {
-          const firstVisible = availableNav.find((item) => item.group === group.id);
-          const firstAvailable = modeAvailableNav.find((item) => item.group === group.id);
-          if (!firstAvailable) return [];
-          return [
-            {
-              id: group.id,
-              label: t(group.labelKey),
-              to: firstVisible?.to ?? firstAvailable.to,
-            },
-          ];
-        })
-      : [];
+  const workspaces = CHROME_NAV_GROUPS.flatMap((group) => {
+    const firstVisible = availableNav.find((item) => item.group === group.id);
+    const firstAvailable = modeAvailableNav.find((item) => item.group === group.id);
+    if (!firstAvailable) return [];
+    return [
+      {
+        id: group.id,
+        label: t(group.labelKey),
+        to: firstVisible?.to ?? firstAvailable.to,
+      },
+    ];
+  });
   const navSections =
     activeTopNavigation === "settings"
       ? [
@@ -1031,7 +1028,8 @@ function AuthenticatedShell({ onUnauthorized }: { onUnauthorized: () => void }) 
         appearance={appearance}
         announcements={<OwnAnnouncements client={client} />}
         sections={navSections}
-        topNavigation={topNavigation}
+        topNavigation={operatingMode.data?.mode === "team" ? workspaces : []}
+        mobileWorkspaces={workspaces.length > 1 ? workspaces : []}
         activeTopNavigation={activeTopNavigation}
         onSelectTopNavigation={(to) => navigate(to)}
         showAdminAccount={role === null || role === "owner"}

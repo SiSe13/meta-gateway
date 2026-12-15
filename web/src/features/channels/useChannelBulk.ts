@@ -11,13 +11,13 @@ type Text = (key: string, vars?: Record<string, string | number>) => string;
 type Toast = { push: (message: { tone: "success" | "error"; message: string }) => void };
 
 /**
- * The two bulk operations on the connections board, and what is left of the
+ * The bulk operations on the connections board, and what is left of the
  * selection afterwards.
  *
- * Both share one rule, which is why they belong together: after a bulk run the
+ * After a bulk run the
  * selection becomes **exactly the rows that failed**. A fully successful run
  * therefore clears it, and a partly successful one leaves the operator standing on
- * the failures — the list they have to act on next. Both also refresh the same
+ * the failures — the list they have to act on next. Operations refresh the same
  * keys, so `invalidateKeys` is stated once here rather than in each page's copy.
  */
 export function useChannelBulk({
@@ -53,6 +53,17 @@ export function useChannelBulk({
     },
   });
 
+  const rules = useAdminMutation({
+    mutationFn: (ids: number[]) =>
+      runBatch(ids, (id) => service.updateChannel(id, { model_sync_mode: "rules" })),
+    invalidateKeys: [...invalidateKeys],
+    onSuccess: ({ ok, total, failures: failed }) => {
+      report("channels.bulkRulesDone", ok, total);
+      setSelected(new Set(failed.map((failure) => failure.item)));
+      setFailures(failed);
+    },
+  });
+
   const status = useAdminMutation({
     mutationFn: async (input: { ids: number[]; status: "enabled" | "disabled" }) =>
       runBatch(input.ids, (id) => {
@@ -76,7 +87,8 @@ export function useChannelBulk({
   return {
     failures,
     sync,
+    rules,
     status,
-    busy: sync.isPending || status.isPending,
+    busy: sync.isPending || rules.isPending || status.isPending,
   };
 }

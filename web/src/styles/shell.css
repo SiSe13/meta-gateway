@@ -69,8 +69,7 @@
 .console-topbar .console-mobile-trigger, .console-topbar .console-mobile-search { display: none; }
 .console-shell.is-collapsed { --nav-width: 96px; }
 .console-shell.is-observation-view { --nav-width: 0px; }
-.console-shell.is-observation-view .console-sidebar,
-.console-shell.is-observation-view .console-topbar .console-mobile-trigger { display: none; }
+.console-shell.is-observation-view .console-sidebar { display: none; }
 .console-shell.is-collapsed .console-brand-copy, .console-shell.is-collapsed .console-search span, .console-shell.is-collapsed .console-search kbd, .console-shell.is-collapsed .console-nav-caption, .console-shell.is-collapsed .console-nav-link > span, .console-shell.is-collapsed .console-health > div, .console-shell.is-collapsed .console-sidebar-meta > span { display: none; }
 .console-shell.is-collapsed .console-sidebar { padding-left: 10px; padding-right: 10px; }
 .console-shell.is-collapsed .console-brand { padding-left: 4px; }

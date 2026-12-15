@@ -36,6 +36,7 @@ import { FactoryResetPanel } from "./FactoryResetPanel";
 import { TOTPPanel } from "./TOTPPanel";
 import { ModePanel } from "../../team/ModePanel";
 import { CronSchedulePicker } from "./CronSchedulePicker";
+import { ModelAdoptionRules } from "./ModelAdoptionRules";
 import { RuntimeRow, SettingState, ValidatedNumberInput } from "./runtimeControls";
 import { UpdateDialog } from "../UpdateDialog";
 import {
@@ -206,7 +207,7 @@ export function RuntimeSettingsPanel({
 
   const save = useAdminMutation({
     mutationFn: (body: RuntimeEditableSettings) => s.updateRuntimeSettings(body),
-    invalidateKeys: [["runtime-settings"]],
+    invalidateKeys: [["runtime-settings"], ["model-changes"]],
     // The status line beside the source pill is where a failed instant save is
     // reported; a toast on top of it would be a second voice saying the same
     // thing, and there is no dialog to dismiss this time.
@@ -237,7 +238,7 @@ export function RuntimeSettingsPanel({
 
   const reset = useAdminMutation({
     mutationFn: () => s.resetRuntimeSettings(),
-    invalidateKeys: [["runtime-settings"]],
+    invalidateKeys: [["runtime-settings"], ["model-changes"]],
     onSuccess: (snapshot) => {
       const incoming = JSON.stringify(snapshot.editable);
       baselineRef.current = incoming;
@@ -1208,14 +1209,45 @@ export function RuntimeSettingsPanel({
                   disabled={busy}
                   value={draft.default_model_sync_mode ?? "manual"}
                   onChange={(e) => {
-                    patch("default_model_sync_mode", e.target.value === "auto" ? "auto" : "manual");
+                    const mode = e.target.value;
+                    patch(
+                      "default_model_sync_mode",
+                      mode === "auto" || mode === "rules" ? mode : "manual",
+                    );
                     flush();
                   }}
                 >
                   <option value="manual">{t("channels.syncModeManual")}</option>
+                  <option value="rules">{t("channels.syncModeRules")}</option>
                   <option value="auto">{t("channels.syncModeAuto")}</option>
                 </SelectControl>
               </RuntimeRow>
+              <RuntimeRow
+                label={t("ops.runtime.autoAdoptSites")}
+                hint={t("ops.runtime.autoAdoptSitesHint")}
+                changed={isChanged("model_auto_adopt_min_sites")}
+              >
+                <ValidatedNumberInput
+                  min={0}
+                  max={100}
+                  disabled={busy}
+                  value={draft.model_auto_adopt_min_sites ?? 3}
+                  onChange={(e) =>
+                    patch(
+                      "model_auto_adopt_min_sites",
+                      numberOr(e.target.value, draft.model_auto_adopt_min_sites),
+                    )
+                  }
+                />
+              </RuntimeRow>
+              <ModelAdoptionRules
+                value={draft.model_auto_adopt_patterns ?? ""}
+                minSites={draft.model_auto_adopt_min_sites ?? 3}
+                disabled={busy}
+                changed={isChanged("model_auto_adopt_patterns")}
+                onChange={(value) => patch("model_auto_adopt_patterns", value)}
+                onCommit={flush}
+              />
             </SectionCard>
           ) : null}
 

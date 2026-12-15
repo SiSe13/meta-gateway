@@ -7,7 +7,7 @@ import { SearchableSelect } from "../components/SearchableSelect";
 import { TYPE_GROUPS, TYPE_OPTIONS } from "./channels/helpers";
 import { ModePanel } from "../team/ModePanel";
 import { ApiError, api } from "../api/client";
-import type { CreatedDownstreamKey, ImportResult } from "../api/types";
+import type { CreatedDownstreamKey, ImportResult, ModelSyncMode as Mode } from "../api/types";
 import { useI18n } from "../i18n";
 import { useSession } from "../session";
 import { Button, Dialog, Field, TextInput } from "../components/ui";
@@ -15,8 +15,6 @@ import { isEncryptedBackup, skipReasonKey } from "../lib/aahBackup";
 import { formatErrorMessage } from "../formatError";
 
 const DONE_KEY = "mg.setup-wizard.done";
-
-type Mode = "auto" | "manual";
 
 const STEPS = [
   "wizard.stepWelcome",
@@ -309,6 +307,11 @@ export function SetupWizard({ onClose }: { onClose?: () => void } = {}) {
                   value: "auto" as Mode,
                   label: t("channels.syncModeAuto"),
                   desc: t("wizard.modeAuto"),
+                },
+                {
+                  value: "rules" as Mode,
+                  label: t("channels.syncModeRules"),
+                  desc: t("channels.syncModeRulesHint"),
                 },
                 {
                   value: "manual" as Mode,

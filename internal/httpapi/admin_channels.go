@@ -386,12 +386,11 @@ func (h *AdminHandler) updateChannel(w http.ResponseWriter, r *http.Request) {
 	if patch.RetryConfig != nil {
 		ch.RetryConfig = strings.TrimSpace(*patch.RetryConfig)
 	}
-	// Model sync mode: only auto/manual are accepted; a missing field
-	// preserves the stored mode.
+	// 省略同步模式时保留原值，明确提供时拒绝未知模式。
 	if patch.ModelSyncMode != nil {
 		mode := strings.ToLower(strings.TrimSpace(*patch.ModelSyncMode))
-		if mode != domain.ModelSyncModeAuto && mode != domain.ModelSyncModeManual {
-			writeError(w, http.StatusBadRequest, "model_sync_mode must be auto or manual")
+		if mode != domain.NormalizeModelSyncMode(mode) {
+			writeError(w, http.StatusBadRequest, "model_sync_mode must be auto, rules or manual")
 			return
 		}
 		ch.ModelSyncMode = mode
@@ -632,7 +631,7 @@ func (h *AdminHandler) validateChannel(ch *domain.Channel) error {
 		// exactly when the operator needs to edit it.
 		return errors.New("invalid channel status")
 	}
-	if ch.ModelSyncMode != "" && ch.ModelSyncMode != domain.ModelSyncModeAuto && ch.ModelSyncMode != domain.ModelSyncModeManual {
+	if ch.ModelSyncMode != "" && ch.ModelSyncMode != domain.NormalizeModelSyncMode(ch.ModelSyncMode) {
 		return errors.New("invalid model_sync_mode")
 	}
 	if ch.PayloadRules == "[]" {

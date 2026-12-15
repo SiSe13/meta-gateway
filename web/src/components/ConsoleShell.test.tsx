@@ -91,7 +91,8 @@ it("hides the icon on nested sidebar entries when requested", () => {
   expect(container.querySelector(".runtime-nav-dot")).toBeNull();
 });
 
-it("shows only the selected top workspace and omits the sidebar section caption", () => {
+it("keeps mobile workspace navigation available on the sidebar-free observation page", () => {
+  const selectWorkspace = vi.fn();
   const { container } = render(
     <I18nProvider>
       <MemoryRouter initialEntries={["/channels?view=observations"]}>
@@ -108,6 +109,7 @@ it("shows only the selected top workspace and omits the sidebar section caption"
             { id: "observations", label: "Site observations", to: "/channels?view=observations" },
           ]}
           activeTopNavigation="observations"
+          onSelectTopNavigation={selectWorkspace}
           version="dev"
           theme="light"
           onThemeChange={vi.fn()}
@@ -123,13 +125,17 @@ it("shows only the selected top workspace and omits the sidebar section caption"
   const topNavigation = container.querySelector(".metapi-top-navigation");
   expect(container.querySelector(".console-shell")).toHaveClass("is-observation-view");
   expect(container.querySelector(".console-sidebar")).not.toBeInTheDocument();
-  expect(container.querySelector(".console-mobile-trigger")).not.toBeInTheDocument();
   expect(topNavigation?.querySelectorAll("a.active")).toHaveLength(1);
   expect(topNavigation?.querySelector('a[href="/channels"]')).not.toHaveClass("active");
   expect(topNavigation?.querySelector('a[href="/channels?view=observations"]')).toHaveClass(
     "active",
   );
   expect(container.querySelector(".console-nav-caption")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+  const drawer = screen.getByRole("dialog", { name: "Balbo AI" });
+  fireEvent.click(within(drawer).getByRole("button", { name: "Console" }));
+  expect(selectWorkspace).toHaveBeenCalledWith("/channels");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
 it("marks only the exact team board as active", () => {

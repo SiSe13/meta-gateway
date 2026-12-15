@@ -404,7 +404,8 @@
     h1 { font-size: clamp(40px, 11vw, 52px); }
     .lead { font-size: 14px; }
     .visual { min-height: 362px; margin-inline: -5px; }
-    .visual::before { width: 310px; height: 310px; }
+    .visual::before { width: min(310px, 100%); height: auto; aspect-ratio: 1; }
+    .orbit { max-width: 84%; }
     .console-card { width: min(355px, 88%); }
     .console-content { padding: 14px; }
     .float-chip.key { top: 8%; left: 0; }

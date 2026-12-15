@@ -24,6 +24,7 @@ export function ConsoleShell({
   announcements,
   sections,
   topNavigation = [],
+  mobileWorkspaces = topNavigation,
   activeTopNavigation = "",
   onSelectTopNavigation = () => {},
   showAdminAccount = false,
@@ -44,6 +45,7 @@ export function ConsoleShell({
   appearance?: UIThemeId;
   sections: NavSection[];
   topNavigation?: ConsoleTopNavItem[];
+  mobileWorkspaces?: ConsoleTopNavItem[];
   activeTopNavigation?: string;
   onSelectTopNavigation?: (to: string) => void;
   showAdminAccount?: boolean;
@@ -80,17 +82,20 @@ export function ConsoleShell({
     location.pathname === "/channels" &&
     new URLSearchParams(location.search).get("view") === "observations";
 
-  // 桌面端在顶栏切换工作区，移动端在抽屉顶部提供同一组入口。
-  const mobileTopNavigation = topNavigation.length ? (
+  // 个人模式没有桌面顶栏导航，手机仍需通过抽屉切换工作区。
+  const mobileTopNavigation = mobileWorkspaces.length ? (
     <nav className="console-mobile-top-nav" aria-label={t("app.topNav.ariaLabel")}>
-      {topNavigation.map((item) => (
+      {mobileWorkspaces.map((item) => (
         <HeroButton
           key={item.id}
           type="button"
           variant="ghost"
           className={item.id === activeTopNavigation ? "active" : ""}
           aria-current={item.id === activeTopNavigation ? "page" : undefined}
-          onPress={() => onSelectTopNavigation(item.to)}
+          onPress={() => {
+            setMobileOpen(false);
+            onSelectTopNavigation(item.to);
+          }}
         >
           {item.label}
         </HeroButton>

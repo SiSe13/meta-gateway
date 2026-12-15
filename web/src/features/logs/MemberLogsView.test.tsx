@@ -71,6 +71,9 @@ it("retains the same histogram when an account-scoped source provides it", async
       </I18nProvider>
     </QueryClientProvider>,
   );
+  const expandHistogram = screen.getByRole("button", { name: "Expand" });
+  expect(expandHistogram).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(expandHistogram);
   expect(await screen.findByRole("img")).toBeInTheDocument();
   expect(screen.getByText("Duration distribution")).toBeInTheDocument();
   expect(histogram).toHaveBeenCalledTimes(1);
@@ -227,7 +230,7 @@ it("shows member effort, token names, split usage and first-byte seconds", async
   await screen.findByText("member-model");
   expect(await screen.findByText("My token")).toBeInTheDocument();
   expect(screen.queryByText(row.request_id)).not.toBeInTheDocument();
-  expect(screen.getByText("High")).toBeInTheDocument();
+  expect(screen.getByText("High (high)")).toBeInTheDocument();
   expect(screen.getByText("0.250 s")).toBeInTheDocument();
   expect(screen.getByText("15.2 tok/s")).toBeInTheDocument();
   expect(screen.getByText("203.0.113.7")).toBeInTheDocument();

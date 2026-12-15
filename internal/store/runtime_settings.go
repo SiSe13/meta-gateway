@@ -78,8 +78,10 @@ type RuntimeSettingsRow struct {
 	// UpdateCheckEnabled gates the GitHub release update check. -1 = env.
 	UpdateCheckEnabled int
 	// DefaultModelSyncMode is the sync mode new channels get when the create
-	// request omits model_sync_mode ("auto"|"manual"; "" = cleared override).
-	DefaultModelSyncMode string
+	// request omits model_sync_mode ("" = cleared override).
+	DefaultModelSyncMode   string
+	ModelAutoAdoptMinSites int
+	ModelAutoAdoptPatterns string
 
 	// Scheduled model-probe configuration. ProbeChannels and ProbeModels are
 	// stored as JSON arrays; an empty slice (which is also what a malformed
@@ -160,7 +162,7 @@ func (s *RuntimeSettingsStore) Get() (*RuntimeSettingsRow, error) {
 		       images_failover_include_uncertain,
 		       key_pool_rotation,
 		       update_check_enabled,
-		       default_model_sync_mode,
+		       default_model_sync_mode, model_auto_adopt_min_sites, model_auto_adopt_patterns,
 		       probe_cron, probe_prompt, probe_max_tokens, probe_concurrency,
 		       probe_auto_disable, probe_channels, probe_models,
 		       site_probe_interval_seconds, site_probe_jitter_seconds,
@@ -204,6 +206,7 @@ func (s *RuntimeSettingsStore) Get() (*RuntimeSettingsRow, error) {
 		relayBodyMB, relayImageMB                                                          sql.NullInt64
 		cron, updated                                                                      sql.NullString
 	)
+	out := &RuntimeSettingsRow{}
 	if err := row.Scan(
 		&hasOverride, &retry, &crossChannelFailover, &cooldown, &checkinEnabled, &cron,
 		&relayRate, &relayBurst, &adminRate, &adminBurst,
@@ -217,7 +220,7 @@ func (s *RuntimeSettingsStore) Get() (*RuntimeSettingsRow, error) {
 		&alertConfigJSON, &alertSweep, &alertDaily,
 		&hsEnabled, &hsInterval, &hsJitter, &hsDegraded, &hsConcurrency, &hsTimeout,
 		&channelRetry, &imagesFailover, &imagesFailoverAmbiguous, &imagesFailoverUncertain, &keyPoolRotation, &updateCheck,
-		&defaultSyncMode,
+		&defaultSyncMode, &out.ModelAutoAdoptMinSites, &out.ModelAutoAdoptPatterns,
 		&probeCron, &probePrompt, &probeMaxTokens, &probeConcurrency, &probeAutoDisable,
 		&probeChannels, &probeModels,
 		&siteProbeInterval, &siteProbeJitter, &siteNewsInterval,
@@ -232,7 +235,7 @@ func (s *RuntimeSettingsStore) Get() (*RuntimeSettingsRow, error) {
 		}
 		return nil, fmt.Errorf("runtime settings get: %w", err)
 	}
-	out := &RuntimeSettingsRow{HasOverride: hasOverride != 0}
+	out.HasOverride = hasOverride != 0
 	if retry.Valid {
 		out.RetryTimes = int(retry.Int64)
 	}
@@ -554,7 +557,7 @@ func (s *RuntimeSettingsStore) Save(settings *RuntimeSettingsRow) error {
 			images_failover_include_uncertain,
 			key_pool_rotation,
 			update_check_enabled,
-			default_model_sync_mode,
+			default_model_sync_mode, model_auto_adopt_min_sites, model_auto_adopt_patterns,
 			probe_cron, probe_prompt, probe_max_tokens, probe_concurrency,
 			probe_auto_disable, probe_channels, probe_models,
 			site_probe_interval_seconds, site_probe_jitter_seconds,
@@ -587,7 +590,7 @@ func (s *RuntimeSettingsStore) Save(settings *RuntimeSettingsRow) error {
 			?,
 			?,
 			?,
-			?,
+			?, ?, ?,
 			?, ?, ?, ?,
 			?, ?, ?,
 			?, ?, ?,
@@ -643,6 +646,8 @@ func (s *RuntimeSettingsStore) Save(settings *RuntimeSettingsRow) error {
 			key_pool_rotation = excluded.key_pool_rotation,
 			update_check_enabled = excluded.update_check_enabled,
 			default_model_sync_mode = excluded.default_model_sync_mode,
+			model_auto_adopt_min_sites = excluded.model_auto_adopt_min_sites,
+			model_auto_adopt_patterns = excluded.model_auto_adopt_patterns,
 			probe_cron = excluded.probe_cron,
 			probe_prompt = excluded.probe_prompt,
 			probe_max_tokens = excluded.probe_max_tokens,
@@ -711,6 +716,8 @@ func (s *RuntimeSettingsStore) Save(settings *RuntimeSettingsRow) error {
 		settings.KeyPoolRotation,
 		settings.UpdateCheckEnabled,
 		settings.DefaultModelSyncMode,
+		settings.ModelAutoAdoptMinSites,
+		settings.ModelAutoAdoptPatterns,
 		settings.ProbeCron,
 		settings.ProbePrompt,
 		settings.ProbeMaxTokens,

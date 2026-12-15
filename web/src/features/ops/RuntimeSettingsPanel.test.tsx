@@ -278,6 +278,62 @@ it("keeps a custom alert metric and its display name together", async () => {
   expect(saved).toMatchObject({ metric: "gpt-5.1" });
 });
 
+it("saves model adoption rules on blur and accepts zero for names only", async () => {
+  const { fetcher, puts } = runtimeServer(() =>
+    payload({
+      default_model_sync_mode: "rules",
+      model_auto_adopt_min_sites: 3,
+      model_auto_adopt_patterns: "",
+    }),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  mount(<RuntimeSettingsPanel />, undefined, ["/settings?tab=runtime&section=sync"], "zh-CN");
+  const threshold = await screen.findByRole("spinbutton", { name: /自动接入门槛/ });
+  fireEvent.change(threshold, { target: { value: "0" } });
+  fireEvent.blur(threshold);
+  await waitFor(() => expect(puts[0]?.model_auto_adopt_min_sites).toBe(0));
+  const advanced = screen.getByText("特殊模型名称规则（可选）");
+  expect(advanced.closest("details")).not.toHaveAttribute("open");
+  fireEvent.click(advanced);
+  expect(screen.getByText(/站点门槛已关闭/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "编辑文本" }));
+  const patterns = screen.getByRole("textbox", { name: /接入和排除规则/ });
+  fireEvent.change(patterns, { target: { value: "gpt-*\n!*-preview*" } });
+  expect(screen.getByText(/行首加 ! 表示手动确认/)).toBeVisible();
+  expect(screen.getByText("名称包含「-preview」")).toBeVisible();
+  fireEvent.blur(patterns);
+  await waitFor(() =>
+    expect(puts.at(-1)).toMatchObject({
+      default_model_sync_mode: "rules",
+      model_auto_adopt_patterns: "gpt-*\n!*-preview*",
+      model_auto_adopt_min_sites: 0,
+    }),
+  );
+});
+
+it("explains existing rules and only saves a preset when added, preserving custom lines", async () => {
+  const original = "# 保留注释\n  gpt-*  \n\ncustom-?-*";
+  const { fetcher, puts } = runtimeServer(() => payload({ model_auto_adopt_patterns: original }));
+  vi.stubGlobal("fetch", fetcher);
+  mount(<RuntimeSettingsPanel />, undefined, ["/settings?tab=runtime&section=sync"], "zh-CN");
+  fireEvent.click(await screen.findByText("特殊模型名称规则（可选）"));
+  expect(screen.getByText("名称以「gpt-」开头")).toBeVisible();
+  expect(screen.getByText("custom-〔一个字符〕-〔任意长度文字〕")).toBeVisible();
+  const add = screen.getByRole("button", { name: "添加规则" });
+  fireEvent.click(screen.getByRole("button", { name: "gpt-*" }));
+  expect(add).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "预览版手动确认" }));
+  expect(screen.getByRole("textbox", { name: "模型名称或关键词" })).toHaveValue("-preview");
+  expect(puts).toHaveLength(0);
+  fireEvent.click(add);
+  await waitFor(() =>
+    expect(puts.at(-1)?.model_auto_adopt_patterns).toBe(`${original}\n!*-preview*`),
+  );
+  expect(screen.getByText("名称包含「-preview」")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "删除规则 !*-preview*" }));
+  await waitFor(() => expect(puts.at(-1)?.model_auto_adopt_patterns).toBe(original));
+});
+
 // The shell sidebar owns settings navigation; a section query restores the
 // selected group without rendering a second menu inside the page.
 it("opens the requested settings group from its section URL", async () => {

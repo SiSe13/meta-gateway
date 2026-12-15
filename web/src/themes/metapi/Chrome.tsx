@@ -1,4 +1,5 @@
 import {
+  ArrowUpCircle,
   ChevronDown,
   LogOut,
   Menu,
@@ -130,15 +131,13 @@ export function MetapiChrome({
             {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
           </IconButton>
         ) : null}
-        {observationView ? null : (
-          <IconButton
-            className="console-mobile-trigger"
-            label={t("app.nav.open")}
-            onClick={onOpenNav}
-          >
-            <Menu size={19} />
-          </IconButton>
-        )}
+        <IconButton
+          className="console-mobile-trigger"
+          label={t("app.nav.open")}
+          onClick={onOpenNav}
+        >
+          <Menu size={19} />
+        </IconButton>
         {topNavigation.length ? (
           <nav className="metapi-top-navigation" aria-label={t("app.topNav.ariaLabel")}>
             {topNavigation.map((item) => (
@@ -164,9 +163,11 @@ export function MetapiChrome({
               type="button"
               variant="ghost"
               className="console-update"
+              aria-label={t("app.updateAvailable", { version: update.latest })}
               onPress={() => setUpdateOpen(true)}
             >
-              {t("app.updateAvailable", { version: update.latest })}
+              <ArrowUpCircle size={18} aria-hidden="true" />
+              <span>{t("app.updateAvailable", { version: update.latest })}</span>
             </HeroButton>
           ) : null}
           {topBar.theme ? (

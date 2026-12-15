@@ -11,6 +11,7 @@ import (
 
 	"github.com/lan/balbo/internal/checkin"
 	"github.com/lan/balbo/internal/config"
+	"github.com/lan/balbo/internal/domain"
 	"github.com/lan/balbo/internal/healthsweep"
 	"github.com/lan/balbo/internal/probe"
 	"github.com/lan/balbo/internal/proxy"
@@ -145,10 +146,12 @@ type Editable struct {
 	// UpdateCheckEnabled lets the gateway query GitHub for a newer release to
 	// power the console update badge. Off means no outbound calls at all.
 	UpdateCheckEnabled bool `json:"update_check_enabled"`
-	// DefaultModelSyncMode is the sync mode ("auto"|"manual") new channels
+	// DefaultModelSyncMode is the sync mode new channels
 	// get when the create request omits model_sync_mode. Existing channels
 	// keep their own mode.
-	DefaultModelSyncMode string `json:"default_model_sync_mode"`
+	DefaultModelSyncMode   string `json:"default_model_sync_mode"`
+	ModelAutoAdoptMinSites int    `json:"model_auto_adopt_min_sites"`
+	ModelAutoAdoptPatterns string `json:"model_auto_adopt_patterns"`
 	// SiteProbeIntervalSeconds / SiteProbeJitterSeconds drive the external
 	// site-probe collection loop. The cadence has to be configurable because
 	// sites publish their own probe data at wildly different rates: a status
@@ -351,9 +354,10 @@ func New(cfg *config.Config, settingsStore *store.RuntimeSettingsStore, appliers
 		// No env knob: the bootstrap default for new channels is manual
 		// (discovery only fills the candidate snapshot until models are
 		// explicitly adopted); Admin can override it here.
-		DefaultModelSyncMode: "manual",
-		ProbeMaxTokens:       probe.DefaultMaxTokens,
-		ProbeConcurrency:     probe.DefaultConcurrency,
+		DefaultModelSyncMode:   domain.ModelSyncModeManual,
+		ModelAutoAdoptMinSites: store.DefaultModelAutoAdoptMinSites,
+		ProbeMaxTokens:         probe.DefaultMaxTokens,
+		ProbeConcurrency:       probe.DefaultConcurrency,
 		// External site-probe cadence: env bootstrap for a hot-reloadable
 		// setting, so an operator can speed the round up without a restart.
 		SiteProbeIntervalSeconds: cfg.SiteProbeIntervalSeconds,
@@ -542,6 +546,8 @@ func (c *Controller) Update(next Editable) (Snapshot, error) {
 		ImagesFailoverIncludeUncertain:   boolInt(next.ImagesFailoverIncludeUncertain),
 		UpdateCheckEnabled:               boolInt(next.UpdateCheckEnabled),
 		DefaultModelSyncMode:             next.DefaultModelSyncMode,
+		ModelAutoAdoptMinSites:           next.ModelAutoAdoptMinSites,
+		ModelAutoAdoptPatterns:           next.ModelAutoAdoptPatterns,
 		SiteProbeIntervalSeconds:         unsetIfZero(next.SiteProbeIntervalSeconds),
 		SiteProbeJitterSeconds:           next.SiteProbeJitterSeconds,
 		// No unsetIfZero here: 0 is the operator's "off", not "unset". The store
@@ -942,6 +948,8 @@ func rowToEditable(row *store.RuntimeSettingsRow) Editable {
 		ImagesFailoverIncludeUncertain:    row.ImagesFailoverIncludeUncertain == 1,
 		UpdateCheckEnabled:                row.UpdateCheckEnabled == 1,
 		DefaultModelSyncMode:              row.DefaultModelSyncMode,
+		ModelAutoAdoptMinSites:            row.ModelAutoAdoptMinSites,
+		ModelAutoAdoptPatterns:            row.ModelAutoAdoptPatterns,
 		SiteProbeIntervalSeconds:          row.SiteProbeIntervalSeconds,
 		SiteProbeJitterSeconds:            row.SiteProbeJitterSeconds,
 		SiteNewsIntervalSeconds:           row.SiteNewsIntervalSeconds,
@@ -1204,8 +1212,11 @@ func Validate(values Editable) error {
 	if values.ProbeConcurrency < 0 || values.ProbeConcurrency > probe.ConcurrencyCeiling {
 		return fmt.Errorf("probe_concurrency must be between 0 and %d", probe.ConcurrencyCeiling)
 	}
-	if values.DefaultModelSyncMode != "auto" && values.DefaultModelSyncMode != "manual" {
-		return fmt.Errorf("default_model_sync_mode must be auto or manual")
+	if values.DefaultModelSyncMode != domain.NormalizeModelSyncMode(values.DefaultModelSyncMode) {
+		return fmt.Errorf("default_model_sync_mode must be auto, rules or manual")
+	}
+	if err := store.ValidateModelAdoptionRules(values.ModelAutoAdoptMinSites, values.ModelAutoAdoptPatterns); err != nil {
+		return err
 	}
 	// Site-probe cadence: the floor is a minute (faster would hammer a public
 	// page for no new data) and the jitter may not exceed the interval. Zero is

@@ -2,8 +2,9 @@ import { ArrowRight, ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Checkbox as HeroCheckbox, Input as HeroInput } from "@heroui/react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api } from "../../api/client";
+import { PaginationBar } from "../../components/PaginationBar";
 import { SearchableSelect, type SelectOption } from "../../components/SearchableSelect";
 import type {
   ModelChange,
@@ -21,6 +22,7 @@ import {
   SelectControl,
 } from "../../components/ui";
 import { useAdminMutation } from "../../hooks/useAdminMutation";
+import { useClientPagination } from "../../hooks/useClientPagination";
 import { useI18n } from "../../i18n";
 import { formatGroupName } from "../../lib/format";
 import { useSession } from "../../session";
@@ -36,7 +38,7 @@ const INVALIDATE = [
   ["missing-models"],
   ["channel-overviews"],
 ];
-type ChangePreset = "" | "additions" | "removals" | "confirmed" | "partial" | "impact";
+type ChangePreset = "" | "additions" | "matches" | "removals" | "confirmed" | "partial" | "impact";
 type Filters = {
   open: boolean;
   channel: string;
@@ -61,7 +63,7 @@ function readFilters(): Filters {
   }
 }
 
-// 只有没有路由成员受影响的移除可以批量忽略；新增模型仍需要操作员决定是否接入。
+// 仅将没有路由成员受影响的移除视为无影响变更。
 function harmless(item: ModelChange): boolean {
   return item.status === "pending" && item.kind === "removed" && item.members.length === 0;
 }
@@ -70,6 +72,7 @@ function matchesPreset(item: ModelChange, preset: ChangePreset): boolean {
   if (!preset) return true;
   if (item.status !== "pending") return false;
   if (preset === "additions") return item.kind === "added" && !item.adopted;
+  if (preset === "matches") return item.kind === "added" && !item.adopted && !!item.matches_rules;
   if (item.kind !== "removed") return false;
   if (preset === "removals") return true;
   if (preset === "confirmed") return item.confirmed === true;
@@ -108,6 +111,7 @@ export function ModelChangesPanel({
   const [selected, setSelected] = useState<number[]>([]);
   const [replacement, setReplacement] = useState<ModelChange[] | null>(null);
   const [discard, setDiscard] = useState<ModelChange[] | null>(null);
+  const [adoption, setAdoption] = useState<number[] | null>(null);
   const [ignoreIds, setIgnoreIds] = useState<number[] | null>(null);
   const [message, setMessage] = useState("");
   const discardDone = (result: { removed: number; routes: number }) => {
@@ -123,6 +127,16 @@ export function ModelChangesPanel({
     },
     invalidateKeys: INVALIDATE,
     onSuccess: discardDone,
+  });
+  const bulkAdopt = useAdminMutation({
+    mutationFn: (ids: number[]) => service.adoptModelChanges(ids, filters.preset === "matches"),
+    invalidateKeys: INVALIDATE,
+    toastOnError: false,
+    onSuccess: ({ adopted, skipped }) => {
+      setAdoption(null);
+      setSelected(skipped);
+      setMessage(t("modelChanges.bulkAdoptDone", { done: adopted, skipped: skipped.length }));
+    },
   });
   const startDiscard = (rows: ModelChange[]) => {
     setMessage("");
@@ -163,6 +177,7 @@ export function ModelChangesPanel({
     (item) => item.kind === "added" && !item.adopted,
   ).length;
   const pendingRemovals = pendingItems.filter((item) => item.kind === "removed").length;
+  const matching = pendingItems.filter((item) => matchesPreset(item, "matches"));
   const confirmedRemovals = pendingItems.filter(
     (item) => item.kind === "removed" && item.confirmed,
   ).length;
@@ -174,13 +189,17 @@ export function ModelChangesPanel({
       (!filters.channel || String(item.channel_id) === filters.channel) &&
       (!filters.kind || item.kind === filters.kind) &&
       (!filters.status || item.status === filters.status) &&
+      !(filters.status === "pending" && item.kind === "added" && item.adopted) &&
       matchesPreset(item, filters.preset) &&
       `${item.model_name} ${item.channel_name}`
         .toLowerCase()
         .includes(filters.query.trim().toLowerCase()),
   );
+  const pagination = useClientPagination(visible, 20, "model-change-history");
   const pending = visible.filter((item) => item.status === "pending");
   const chosen = pending.filter((item) => selected.includes(item.id));
+  const hasRemovals = chosen.some((item) => item.kind === "removed");
+  const selectedAdditions = chosen.filter((item) => item.kind === "added" && !item.adopted);
   const replaceable =
     chosen.length > 0 &&
     chosen.every(
@@ -214,12 +233,14 @@ export function ModelChangesPanel({
         : t("modelChanges.bulkDiscardHint");
   const selectionHints = [
     ...new Set(
-      [!replaceable ? replaceDisabledHint : "", !discardable ? discardDisabledHint : ""].filter(
-        Boolean,
-      ),
+      [
+        hasRemovals && !replaceable ? replaceDisabledHint : "",
+        hasRemovals && !discardable ? discardDisabledHint : "",
+      ].filter(Boolean),
     ),
   ];
   const harmlessVisible = visible.filter(harmless);
+  const busy = directDiscard.isPending || bulkAdopt.isPending || ignore.isPending;
   const channels = [
     ...new Map(items.map((item) => [item.channel_id, item.channel_name])).entries(),
   ];
@@ -251,10 +272,12 @@ export function ModelChangesPanel({
       };
     });
     setSelected([]);
+    pagination.setPage(1);
   };
   const togglePreset = (preset: Exclude<ChangePreset, "">) => {
     setFilter({
       channel: "",
+      open: true,
       kind: "",
       status: "pending",
       query: "",
@@ -277,6 +300,9 @@ export function ModelChangesPanel({
         <div className="model-changes-title-row">
           <RefreshCw size={15} aria-hidden="true" />
           <strong>{t("modelChanges.title")}</strong>
+          <Link className="model-change-rules-link" to="/settings?tab=runtime&section=sync">
+            {t("modelChanges.configureRules")}
+          </Link>
           <Button
             variant="secondary"
             aria-expanded={filters.open}
@@ -307,6 +333,17 @@ export function ModelChangesPanel({
               >
                 <span>{t("modelChanges.summaryAddedLabel")}</span>
                 <strong>{pendingAdditions}</strong>
+              </button>
+            ) : null}
+            {matching.length > 0 || filters.preset === "matches" ? (
+              <button
+                type="button"
+                className={`model-change-summary-chip${filters.preset === "matches" ? " is-active" : ""}`}
+                aria-pressed={filters.preset === "matches"}
+                onClick={() => togglePreset("matches")}
+              >
+                <span>{t("modelChanges.matches")}</span>
+                <strong>{matching.length}</strong>
               </button>
             ) : null}
             {pendingRemovals > 0 ? (
@@ -382,7 +419,15 @@ export function ModelChangesPanel({
       ) : null}
       {filters.open ? (
         <div id="model-change-history" className="model-change-history">
-          <p className="muted">{t("modelChanges.hint")}</p>
+          <p className="muted">
+            {t(
+              filters.preset === "matches" ||
+                filters.preset === "additions" ||
+                filters.kind === "added"
+                ? "modelChanges.rulesHint"
+                : "modelChanges.hint",
+            )}
+          </p>
           <div className="model-change-filters">
             <HeroInput
               className="model-change-filter-search"
@@ -421,7 +466,7 @@ export function ModelChangesPanel({
               <HeroCheckbox
                 isSelected={chosen.length === pending.length}
                 isIndeterminate={chosen.length > 0 && chosen.length < pending.length}
-                isDisabled={directDiscard.isPending}
+                isDisabled={busy}
                 onChange={(checked) => setSelected(checked ? pending.map((item) => item.id) : [])}
               >
                 <HeroCheckbox.Content>
@@ -433,23 +478,38 @@ export function ModelChangesPanel({
               </HeroCheckbox>
               {chosen.length ? (
                 <>
-                  <Button
-                    disabled={!replaceable || directDiscard.isPending}
-                    onClick={() => setReplacement(chosen)}
-                  >
-                    {t("modelChanges.bulk", { count: chosen.length })}
-                  </Button>
+                  {selectedAdditions.length ? (
+                    <Button
+                      disabled={busy}
+                      onClick={() => {
+                        bulkAdopt.reset();
+                        setAdoption(selectedAdditions.map((item) => item.id));
+                      }}
+                    >
+                      {t("modelChanges.bulkAdopt", { count: selectedAdditions.length })}
+                    </Button>
+                  ) : null}
+                  {hasRemovals ? (
+                    <>
+                      <Button
+                        disabled={!replaceable || busy}
+                        onClick={() => setReplacement(chosen)}
+                      >
+                        {t("modelChanges.bulk", { count: chosen.length })}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        disabled={!discardable || busy}
+                        title={discardable ? undefined : discardDisabledHint}
+                        onClick={() => startDiscard(chosen)}
+                      >
+                        {t("modelChanges.bulkDiscard", { count: chosen.length })}
+                      </Button>
+                    </>
+                  ) : null}
                   <Button
                     variant="secondary"
-                    disabled={!discardable || directDiscard.isPending}
-                    title={discardable ? undefined : discardDisabledHint}
-                    onClick={() => startDiscard(chosen)}
-                  >
-                    {t("modelChanges.bulkDiscard", { count: chosen.length })}
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    disabled={directDiscard.isPending}
+                    disabled={busy}
                     onClick={() => {
                       ignore.reset();
                       setIgnoreIds(chosen.map((item) => item.id));
@@ -463,10 +523,20 @@ export function ModelChangesPanel({
                     </span>
                   ))}
                 </>
+              ) : filters.preset === "matches" ? (
+                <Button
+                  disabled={busy}
+                  onClick={() => {
+                    bulkAdopt.reset();
+                    setAdoption(pending.map((item) => item.id));
+                  }}
+                >
+                  {t("modelChanges.adoptMatches", { count: pending.length })}
+                </Button>
               ) : harmlessVisible.length ? (
                 <Button
                   variant="secondary"
-                  disabled={directDiscard.isPending}
+                  disabled={busy}
                   title={t("modelChanges.ignoreHarmlessHint")}
                   onClick={() => {
                     ignore.reset();
@@ -478,14 +548,24 @@ export function ModelChangesPanel({
               ) : null}
             </div>
           ) : null}
+          {visible.length > 20 ? (
+            <PaginationBar
+              {...pagination}
+              onPageChange={pagination.setPage}
+              onPageSizeChange={pagination.setPageSize}
+            />
+          ) : null}
           {changes.isPending ? (
             <Empty>{t("common.loading")}</Empty>
           ) : !visible.length ? (
             <Empty>{t("modelChanges.empty")}</Empty>
           ) : (
             <div className="model-change-list">
-              {visible.map((item) => (
-                <article key={item.id} className="model-change-row">
+              {pagination.pageItems.map((item) => (
+                <article
+                  key={item.id}
+                  className={`model-change-row${item.kind === "added" ? " is-addition" : ""}`}
+                >
                   <div className="model-change-heading">
                     {item.status === "pending" ? (
                       <CheckboxControl
@@ -494,7 +574,7 @@ export function ModelChangesPanel({
                           channel: item.channel_name,
                         })}
                         checked={selected.includes(item.id)}
-                        disabled={directDiscard.isPending}
+                        disabled={busy}
                         onChange={(e) =>
                           setSelected((current) =>
                             e.target.checked
@@ -509,6 +589,9 @@ export function ModelChangesPanel({
                       {t(`modelChanges.${item.kind}`)}
                     </span>
                     <span className="muted">{t(`modelChanges.${item.status}`)}</span>
+                    {item.status === "pending" && item.kind === "added" && item.matches_rules ? (
+                      <span className="model-change-match">{t("modelChanges.matches")}</span>
+                    ) : null}
                     {item.status === "pending" && item.kind === "added" && item.adopted ? (
                       <span
                         className="live-trace-chain-hop is-ok"
@@ -520,6 +603,9 @@ export function ModelChangesPanel({
                   </div>
                   <div className="model-change-meta">
                     <span>{item.channel_name}</span>
+                    {item.kind === "added" && item.site_count != null ? (
+                      <span>{t("modelChanges.siteCount", { count: item.site_count })}</span>
+                    ) : null}
                     <time dateTime={item.detected_at}>
                       {new Date(item.detected_at).toLocaleString()}
                     </time>
@@ -647,6 +733,7 @@ export function ModelChangesPanel({
                       ) : null}
                       {item.kind === "added" && !item.adopted ? (
                         <Button
+                          className="model-change-adopt"
                           variant="secondary"
                           onClick={() =>
                             navigate(
@@ -688,6 +775,20 @@ export function ModelChangesPanel({
       ) : null}
       {discard ? (
         <DiscardDialog changes={discard} onClose={() => setDiscard(null)} onDone={discardDone} />
+      ) : null}
+      {adoption ? (
+        <ConfirmDialog
+          title={t("modelChanges.bulkAdoptTitle")}
+          confirmLabel={t("modelChanges.bulkAdoptConfirmAction", { count: adoption.length })}
+          message={t("modelChanges.bulkAdoptConfirm", { count: adoption.length })}
+          danger={false}
+          onClose={() => {
+            if (!bulkAdopt.isPending) setAdoption(null);
+          }}
+          onConfirm={() => bulkAdopt.mutate(adoption)}
+          pending={bulkAdopt.isPending}
+          error={bulkAdopt.error}
+        />
       ) : null}
       {ignoreIds ? (
         <ConfirmDialog

@@ -41,7 +41,9 @@ const removed = {
 };
 const response = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-function setup(options: { applyError?: boolean; empty?: boolean; confirmedIds?: number[] } = {}) {
+function setup(
+  options: { applyError?: boolean; empty?: boolean; confirmedIds?: number[]; many?: number } = {},
+) {
   const calls: { path: string; body: Record<string, unknown> }[] = [];
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
@@ -90,26 +92,34 @@ function setup(options: { applyError?: boolean; empty?: boolean; confirmedIds?: 
       return response({
         items: options.empty
           ? []
-          : [
-              {
+          : options.many
+            ? Array.from({ length: options.many }, (_, index) => ({
                 ...removed,
-                confirmed: options.confirmedIds?.includes(1),
-                members: options.confirmedIds?.includes(1)
-                  ? [...removed.members, { ...member, member_id: 13, deletable: false }]
-                  : removed.members,
-              },
-              {
-                ...removed,
-                id: 2,
-                channel_id: 2,
-                channel_name: "Channel B",
-                confirmed: options.confirmedIds?.includes(2),
-                members: [{ ...member, member_id: 21, channel_id: 2 }],
-              },
-            ],
+                id: index + 1,
+                model_name: `old-model-${index + 1}`,
+              }))
+            : [
+                {
+                  ...removed,
+                  confirmed: options.confirmedIds?.includes(1),
+                  members: options.confirmedIds?.includes(1)
+                    ? [...removed.members, { ...member, member_id: 13, deletable: false }]
+                    : removed.members,
+                },
+                {
+                  ...removed,
+                  id: 2,
+                  channel_id: 2,
+                  channel_name: "Channel B",
+                  confirmed: options.confirmedIds?.includes(2),
+                  members: [{ ...member, member_id: 21, channel_id: 2 }],
+                },
+              ],
         summary: options.empty
           ? { added: 0, removed: 0, affected_routes: 0 }
-          : { added: 0, removed: 2, affected_routes: 1 },
+          : options.many
+            ? { added: 0, removed: options.many, affected_routes: 1 }
+            : { added: 0, removed: 2, affected_routes: 1 },
       });
     if (path.endsWith("/admin/channels"))
       return response([
@@ -167,6 +177,18 @@ describe("upstream model maintenance", () => {
     first.unmount();
     setup({ empty: true });
     expect(screen.getByLabelText("Search model or channel")).toHaveValue("deepseek");
+  });
+  it("paginates long change histories so they do not need a nested scroll", async () => {
+    setup({ many: 25 });
+    fireEvent.click(await screen.findByRole("button", { name: "View changes" }));
+    expect(await screen.findByText("old-model-20")).toBeInTheDocument();
+    expect(screen.queryByText("old-model-21")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("checkbox", { name: "Select all filtered changes (25)" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(await screen.findByText("old-model-21")).toBeInTheDocument();
+    expect(screen.queryByText("old-model-1")).not.toBeInTheDocument();
   });
   it("requires preview before apply and sends only selected members with its server token", async () => {
     const { calls } = setup();
@@ -260,9 +282,7 @@ describe("upstream model maintenance", () => {
     const { calls } = setup({ confirmedIds: [1, 2] });
     fireEvent.click(await screen.findByRole("button", { name: "View changes" }));
     if (mode === "bulk") {
-      fireEvent.click(
-        screen.getByRole("checkbox", { name: "Select all pending changes in view (2)" }),
-      );
+      fireEvent.click(screen.getByRole("checkbox", { name: "Select all filtered changes (2)" }));
       fireEvent.click(screen.getByRole("button", { name: "Delete selected bindings (2)" }));
     } else {
       fireEvent.click(screen.getAllByRole("button", { name: "Remove confirmed binding" })[0]!);
@@ -287,14 +307,14 @@ describe("upstream model maintenance", () => {
     const search = screen.getByLabelText("Search model or channel");
     fireEvent.change(search, { target: { value: "Channel B" } });
     const filtered = screen.getByRole("checkbox", {
-      name: "Select all pending changes in view (1)",
+      name: "Select all filtered changes (1)",
     });
     fireEvent.click(filtered);
     expect(screen.getByLabelText("Select change old-model / Channel B")).toBeChecked();
     fireEvent.click(filtered);
     expect(screen.getByLabelText("Select change old-model / Channel B")).not.toBeChecked();
     fireEvent.change(search, { target: { value: "" } });
-    const all = screen.getByRole("checkbox", { name: "Select all pending changes in view (2)" });
+    const all = screen.getByRole("checkbox", { name: "Select all filtered changes (2)" });
     fireEvent.click(screen.getByLabelText("Select change old-model / Channel A"));
     expect(all).toBePartiallyChecked();
     fireEvent.click(all);
@@ -395,6 +415,8 @@ describe("upstream model maintenance signals", () => {
       channel_id: 7,
       channel_name: "WONG",
       model_name: "brand-new",
+      matches_rules: true,
+      site_count: 4,
       kind: "added",
       status: "pending",
       detected_at: new Date().toISOString(),
@@ -417,8 +439,14 @@ describe("upstream model maintenance signals", () => {
 
   function setupWithRouter() {
     const ignoreCalls: number[][] = [];
+    const postCalls: { path: string; body: Record<string, unknown> }[] = [];
     const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input);
+      if (init?.method === "POST") {
+        const body = JSON.parse(String(init.body ?? "{}"));
+        postCalls.push({ path, body });
+        if (path === "/admin/models/changes/adopt") return response({ adopted: 1, skipped: [] });
+      }
       if (path.endsWith("/models/changes/ignore")) {
         const body = JSON.parse(String(init?.body ?? "{}")) as { ids?: number[] };
         ignoreCalls.push(body.ids ?? []);
@@ -456,7 +484,7 @@ describe("upstream model maintenance signals", () => {
         </I18nProvider>
       </QueryClientProvider>,
     );
-    return { ignoreCalls };
+    return { ignoreCalls, postCalls };
   }
 
   it("surfaces the confirmed count, badges, and missing duration", async () => {
@@ -537,6 +565,43 @@ describe("upstream model maintenance signals", () => {
     await waitFor(() => {
       expect(screen.getByTestId("location")).toHaveTextContent("/models/channel/7?model=brand-new");
     });
+  });
+
+  it("batch adopts selected additions after confirming the downstream impact", async () => {
+    const { postCalls } = setupWithRouter();
+    fireEvent.click(await screen.findByRole("button", { name: "查看变更" }));
+    fireEvent.click(screen.getByRole("button", { name: "新增待接入 1" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "全选筛选结果（1）" }));
+    fireEvent.click(screen.getByRole("button", { name: "批量接入新增（1）" }));
+
+    expect(
+      screen.getByText(/新建路由默认启用，完成后会立即向下游提供这些模型。/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "接入 1 个模型" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("已接入 1 条，跳过 0 条。");
+    expect(postCalls).toEqual([
+      { path: "/admin/models/changes/adopt", body: { ids: [22], matches_only: false } },
+    ]);
+  });
+
+  it("opens matching additions directly and rechecks the rules on submission", async () => {
+    const { postCalls } = setupWithRouter();
+    fireEvent.click(await screen.findByRole("button", { name: "符合规则 1" }));
+    expect(screen.getByRole("link", { name: "自动接入规则" })).toHaveAttribute(
+      "href",
+      "/settings?tab=runtime&section=sync",
+    );
+    expect(screen.getByText("4 个站点提供")).toBeInTheDocument();
+    expect(screen.queryByText("gone-model")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "接入当前匹配项（1）" }));
+    expect(postCalls).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "接入 1 个模型" }));
+    await waitFor(() =>
+      expect(postCalls).toEqual([
+        { path: "/admin/models/changes/adopt", body: { ids: [22], matches_only: true } },
+      ]),
+    );
   });
 
   it("bulk-ignores pending removals without route impact", async () => {

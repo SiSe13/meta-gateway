@@ -1,9 +1,9 @@
 import { HelpCircle } from "lucide-react";
 import { Button as HeroButton } from "@heroui/react";
 import { useI18n } from "../../i18n";
+import type { ModelSyncMode } from "../../api/types";
 
-/** Per-channel model sync mode. Mirrors domain.ModelSyncMode on the backend. */
-export type ModelSyncMode = "auto" | "manual";
+export type { ModelSyncMode } from "../../api/types";
 
 /**
  * Compact control for the per-channel model sync mode.
@@ -43,6 +43,12 @@ export function SyncModePicker({
       label: t("channels.syncModeAuto"),
       pro: t("channels.syncModeAutoPro"),
       con: t("channels.syncModeAutoCon"),
+    },
+    {
+      mode: "rules",
+      label: t("channels.syncModeRules"),
+      pro: t("channels.syncModeRulesPro"),
+      con: t("channels.syncModeRulesCon"),
     },
     {
       mode: "manual",
@@ -100,10 +106,12 @@ export function SyncModePicker({
         <p className="sync-mode-default">
           {t("channels.syncModeInheritDefault", {
             mode:
-              defaultMode === "auto" ? t("channels.syncModeAuto") : t("channels.syncModeManual"),
+              options.find((option) => option.mode === defaultMode)?.label ??
+              t("channels.syncModeManual"),
           })}
         </p>
       ) : null}
+      {value === "rules" ? <p className="muted">{t("channels.syncModeRulesHint")}</p> : null}
     </div>
   );
 }

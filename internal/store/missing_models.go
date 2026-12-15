@@ -58,9 +58,8 @@ func (s *DB) MissingModels() ([]MissingModel, error) {
 		out = append(out, MissingModel{Model: model, ChannelID: channelID, ChannelName: name, Source: source})
 	}
 	for _, channel := range channels {
-		// Manual-sync channels adopt models on demand: an unadopted snapshot
-		// model is intent, not a gap, so it is not reported as missing.
-		if channel.ModelSyncMode == domain.ModelSyncModeManual {
+		// 只有全量自动同步承诺为每个候选建立路由。
+		if channel.ModelSyncMode != domain.ModelSyncModeAuto {
 			continue
 		}
 		for _, model := range splitCSV(channel.ModelsCSV) {
@@ -68,7 +67,7 @@ func (s *DB) MissingModels() ([]MissingModel, error) {
 		}
 	}
 	for _, model := range discovered {
-		if channelManual(channels, model.ChannelID) {
+		if channelSelective(channels, model.ChannelID) {
 			continue
 		}
 		add(model.ChannelID, "", model.ModelName, "discovered")
@@ -76,10 +75,10 @@ func (s *DB) MissingModels() ([]MissingModel, error) {
 	return out, nil
 }
 
-func channelManual(channels []domain.Channel, id int64) bool {
+func channelSelective(channels []domain.Channel, id int64) bool {
 	for _, channel := range channels {
 		if channel.ID == id {
-			return channel.ModelSyncMode == domain.ModelSyncModeManual
+			return channel.ModelSyncMode != domain.ModelSyncModeAuto
 		}
 	}
 	return false

@@ -341,6 +341,21 @@ describe("channel-first shell", () => {
     );
   });
 
+  it("opens login support on the first touch after focus and closes on the next tap", async () => {
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) =>
+      String(input) === "/auth/login-support"
+        ? jsonResponse({ wechat_id: "example", qr_image: "" })
+        : jsonResponse({ required: false, oauth: [] }),
+    );
+    renderApp();
+    const support = await screen.findByRole("button", { name: "Contact support" });
+    fireEvent.focus(support);
+    fireEvent.click(support, { detail: 1 });
+    expect(support).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(support, { detail: 1 });
+    expect(support).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("asks for a one-time setup code and creates the administrator on first launch", async () => {
     vi.stubGlobal("fetch", stubAdminFetch({ setupRequired: true }));
     renderApp(["/"]);
@@ -626,6 +641,10 @@ describe("channel-first shell", () => {
     expect(await screen.findByRole("searchbox", { name: "Search models" })).toBeInTheDocument();
     await waitFor(() => expect(topNavLabels()).not.toContain("User management"));
     expect(topNavLabels()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+    const mobileNav = document.querySelector(".console-mobile-top-nav");
+    expect(mobileNav).toHaveTextContent("Settings");
+    expect(mobileNav).not.toHaveTextContent("User management");
   });
 
   it("has no check-in shortcut in the chrome", async () => {
