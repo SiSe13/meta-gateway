@@ -52,6 +52,27 @@ func (s *DiscoveredModelStore) List(channelID *int64) ([]domain.DiscoveredModel,
 	return listDiscoveredModels(s.db, channelID)
 }
 
+// ListWithRules 让管理页在取消勾选时识别下次同步会重新接入的模型。
+func (s *DiscoveredModelStore) ListWithRules(channelID int64) ([]domain.DiscoveredModel, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	models, err := listDiscoveredModels(tx, &channelID)
+	if err != nil || len(models) == 0 {
+		return models, err
+	}
+	rules, err := loadModelAdoptionRules(tx, channelID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range models {
+		models[i].MatchesRules = models[i].Available && rules.matches(models[i].ModelName)
+	}
+	return models, nil
+}
+
 // listDiscoveredModels 通过数据库或事务读取模型发现快照。
 func listDiscoveredModels(queryer sqlExecutor, channelID *int64) ([]domain.DiscoveredModel, error) {
 	query := `SELECT id, channel_id, model_name, available, source, latency_ms, checked_at FROM discovered_models`
@@ -127,7 +148,7 @@ func (s *DiscoveredModelStore) Reconcile(ctx context.Context, input ReconcileInp
 			return result, fmt.Errorf("discovery credential merge: %w", err)
 		}
 	}
-	if err = recordModelChanges(tx, input, oldModels, syncMode == domain.ModelSyncModeRules); err != nil {
+	if err = recordModelChanges(tx, input, oldModels); err != nil {
 		return result, err
 	}
 	freshModels := map[string]bool{}
@@ -215,18 +236,18 @@ func (s *DiscoveredModelStore) Reconcile(ctx context.Context, input ReconcileInp
 
 	// 写完快照再按站点去重统计，本次成功同步的清单也参与判断。
 	var rules modelAdoptionRules
-	if syncMode == domain.ModelSyncModeRules && enabled {
-		rules, err = loadModelAdoptionRules(tx, input.ChannelID)
+	if enabled {
+		if syncMode == domain.ModelSyncModeAuto {
+			rules, err = readModelAdoptionRules(tx)
+		} else {
+			rules, err = loadModelAdoptionRules(tx, input.ChannelID)
+		}
 		if err != nil {
 			return result, fmt.Errorf("discovery reconcile model adoption rules: %w", err)
 		}
 	}
 	for _, model := range input.Models {
-		if syncMode == domain.ModelSyncModeManual || aliases[model] {
-			continue
-		}
-		if syncMode == domain.ModelSyncModeRules && (!enabled || !rules.matches(model) ||
-			(input.RefreshCredentialID > 0 && !freshModels[model])) {
+		if !enabled || aliases[model] || (input.RefreshCredentialID > 0 && !freshModels[model]) || !rules.shouldAdopt(model, syncMode) {
 			continue
 		}
 		if err = adoptDiscoveredModel(ctx, tx, model, input.ChannelID, priority, weight, &result); err != nil {

@@ -347,9 +347,9 @@ Undo 逆序回放并跳过已 undone 的 op。四条不变量：
 
 ### 3.7 模型同步模式
 
-`domain.ModelSyncMode`：`auto`（discovery 自动把探测到的模型采纳为路由 + 成员）vs
-`manual`（只刷新候选快照，逐个人工采纳）。`NormalizeModelSyncMode` 把空值/未知值归一为
-**manual**（安全默认）。`runtime_settings.default_model_sync_mode` 是新 channel 的继承来源。
+所有启用的渠道在同步时先应用全局规则。手动确认优先，名称命中或达到站点门槛即自动接入。
+未命中规则时，`auto` 自动接入，`manual` 留待勾选。`NormalizeModelSyncMode` 把空值和未知值归一为
+**manual**。`runtime_settings.default_model_sync_mode` 是新渠道的继承来源。
 
 ### 3.7.1 建路由后的两件自动化（2026-09-23）
 

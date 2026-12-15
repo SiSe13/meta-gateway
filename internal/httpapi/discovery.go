@@ -209,16 +209,18 @@ func (h *DiscoveryHandler) refreshAll(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *DiscoveryHandler) listModels(w http.ResponseWriter, r *http.Request) {
-	var channelID *int64
+	var models []domain.DiscoveredModel
+	var err error
 	if raw := r.URL.Query().Get("channel_id"); raw != "" {
-		id, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil || id <= 0 {
+		id, parseErr := strconv.ParseInt(raw, 10, 64)
+		if parseErr != nil || id <= 0 {
 			writeError(w, http.StatusBadRequest, "invalid channel_id")
 			return
 		}
-		channelID = &id
+		models, err = h.db.DiscoveredModel.ListWithRules(id)
+	} else {
+		models, err = h.db.DiscoveredModel.List(nil)
 	}
-	models, err := h.db.DiscoveredModel.List(channelID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list discovered models")
 		return

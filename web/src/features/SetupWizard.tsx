@@ -309,11 +309,6 @@ export function SetupWizard({ onClose }: { onClose?: () => void } = {}) {
                   desc: t("wizard.modeAuto"),
                 },
                 {
-                  value: "rules" as Mode,
-                  label: t("channels.syncModeRules"),
-                  desc: t("channels.syncModeRulesHint"),
-                },
-                {
                   value: "manual" as Mode,
                   label: t("channels.syncModeManual"),
                   desc: t("wizard.modeManual"),

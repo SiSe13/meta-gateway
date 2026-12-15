@@ -505,8 +505,7 @@ export function AddChannelDialog({
                 : t("channels.modelsFetchedCount", { n: upstreamModels.length })}
               {effectiveSyncMode === "auto" ? ` · ${t("channels.modelsAutoNote")}` : ""}
             </p>
-            {/* Under auto sync the picker would be a lie: discovery adopts every
-                model the upstream serves, so there is nothing to tick. */}
+            {/* 自动同步先应用全局规则，需手动确认的模型可在同步后勾选。 */}
             {effectiveSyncMode === "manual" && upstreamModels.length > 0 ? (
               <ModelPicker
                 options={upstreamModels.map((name) => ({ name }))}

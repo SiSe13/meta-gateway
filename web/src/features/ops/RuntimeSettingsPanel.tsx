@@ -207,7 +207,7 @@ export function RuntimeSettingsPanel({
 
   const save = useAdminMutation({
     mutationFn: (body: RuntimeEditableSettings) => s.updateRuntimeSettings(body),
-    invalidateKeys: [["runtime-settings"], ["model-changes"]],
+    invalidateKeys: [["runtime-settings"], ["model-changes"], ["discovered-models"]],
     // The status line beside the source pill is where a failed instant save is
     // reported; a toast on top of it would be a second voice saying the same
     // thing, and there is no dialog to dismiss this time.
@@ -238,7 +238,7 @@ export function RuntimeSettingsPanel({
 
   const reset = useAdminMutation({
     mutationFn: () => s.resetRuntimeSettings(),
-    invalidateKeys: [["runtime-settings"], ["model-changes"]],
+    invalidateKeys: [["runtime-settings"], ["model-changes"], ["discovered-models"]],
     onSuccess: (snapshot) => {
       const incoming = JSON.stringify(snapshot.editable);
       baselineRef.current = incoming;
@@ -1210,15 +1210,11 @@ export function RuntimeSettingsPanel({
                   value={draft.default_model_sync_mode ?? "manual"}
                   onChange={(e) => {
                     const mode = e.target.value;
-                    patch(
-                      "default_model_sync_mode",
-                      mode === "auto" || mode === "rules" ? mode : "manual",
-                    );
+                    patch("default_model_sync_mode", mode === "auto" ? "auto" : "manual");
                     flush();
                   }}
                 >
                   <option value="manual">{t("channels.syncModeManual")}</option>
-                  <option value="rules">{t("channels.syncModeRules")}</option>
                   <option value="auto">{t("channels.syncModeAuto")}</option>
                 </SelectControl>
               </RuntimeRow>

@@ -1054,7 +1054,6 @@ export function Channels() {
               setBulkSelected={setBulkSelected}
               bulkBusy={bulkBusy}
               bulkSync={bulkSync}
-              bulkRules={bulk.rules}
               bulkStatus={bulkStatus}
               bulkHeader={bulkHeader}
               addAction={

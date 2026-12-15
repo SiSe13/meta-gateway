@@ -278,15 +278,35 @@
   overflow-wrap: anywhere;
 }
 
+:is(.channel-models-syncbar-switch, .channel-model-status-filter) > button.button {
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  border-radius: 0;
+  box-shadow: none;
+  transform: none;
+}
+
+:is(.channel-models-syncbar-switch, .channel-model-status-filter) > button.button.is-active {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+:is(.channel-models-syncbar-switch, .channel-model-status-filter) > button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -4px;
+}
+
+:is(.channel-models-syncbar-switch, .channel-model-status-filter) > button.is-active:focus-visible {
+  outline-color: var(--on-primary);
+}
+
 :root[data-appearance="metapi"] .dialog.channel-models-dialog .channel-model-status-filter {
   min-height: 32px;
-  gap: 3px;
-  padding: 2px;
 }
 
 :root[data-appearance="metapi"] .dialog.channel-models-dialog .channel-model-status-filter button {
-  min-height: 27px;
-  height: 27px;
+  min-height: 32px;
   padding-inline: 9px;
   font-size: 11px;
 }

@@ -597,7 +597,7 @@ func TestUpdateAndClearOverride(t *testing.T) {
 		HealthSweepConcurrency:      2,
 		HealthSweepTimeoutSeconds:   10,
 		ChannelRetryTimes:           3,
-		DefaultModelSyncMode:        "rules",
+		DefaultModelSyncMode:        "auto",
 		ModelAutoAdoptMinSites:      4,
 		ModelAutoAdoptPatterns:      "gpt-*\n!*-preview*",
 		// A site-probe cadence change is the point of this setting: the loop must
@@ -627,7 +627,7 @@ func TestUpdateAndClearOverride(t *testing.T) {
 		persisted.HealthSweepJitterSeconds != 5 || persisted.HealthSweepDegradedMs != 1000 ||
 		persisted.HealthSweepConcurrency != 2 || persisted.HealthSweepTimeoutSeconds != 10 ||
 		persisted.ChannelRetryTimes != 3 || persisted.KeyPoolRotation != 0 ||
-		persisted.DefaultModelSyncMode != "rules" || persisted.ModelAutoAdoptMinSites != 4 ||
+		persisted.DefaultModelSyncMode != "auto" || persisted.ModelAutoAdoptMinSites != 4 ||
 		persisted.ModelAutoAdoptPatterns != next.ModelAutoAdoptPatterns ||
 		persisted.SiteProbeIntervalSeconds != 300 || persisted.SiteProbeJitterSeconds != 15 {
 		t.Fatalf("runtime policy persistence mismatch: %+v", persisted)

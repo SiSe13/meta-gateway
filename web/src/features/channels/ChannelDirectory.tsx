@@ -9,7 +9,7 @@ import { EmptyHero } from "../../components/EmptyHero";
 import { EntityState } from "../../components/EntityState";
 import { ListShell } from "../../components/ListShell";
 import { PaginationBar } from "../../components/PaginationBar";
-import { Button, DataTable, Panel, CheckboxControl, ConfirmDialog } from "../../components/ui";
+import { Button, DataTable, Panel, CheckboxControl } from "../../components/ui";
 import { ChannelBalanceCell } from "./ChannelBalanceCell";
 import { ChannelStatusBadges } from "./badges";
 import { Pin } from "lucide-react";
@@ -131,7 +131,6 @@ export type ChannelDirectoryProps = {
   setBulkSelected: (next: Set<number> | ((prev: Set<number>) => Set<number>)) => void;
   bulkBusy: boolean;
   bulkSync: Runner;
-  bulkRules: Runner;
   bulkStatus: Runner;
   bulkHeader: React.ReactNode;
   addAction: React.ReactNode;
@@ -164,7 +163,6 @@ export type ChannelDirectoryProps = {
 };
 
 export function ChannelDirectory(props: ChannelDirectoryProps) {
-  const [rulesTarget, setRulesTarget] = useState<number[]>([]);
   const [checkingCheckinFor, setCheckingCheckinFor] = useState<number | null>(null);
   const [checkinSettings, setCheckinSettings] = useState<{
     overview: ChannelOverview;
@@ -226,7 +224,6 @@ export function ChannelDirectory(props: ChannelDirectoryProps) {
     setBulkSelected,
     bulkBusy,
     bulkSync,
-    bulkRules,
     bulkStatus,
     bulkHeader,
     addAction,
@@ -352,26 +349,6 @@ export function ChannelDirectory(props: ChannelDirectoryProps) {
             >
               {t("channels.bulkSyncModels")}
             </Button>
-            <Button
-              variant="secondary"
-              disabled={bulkBusy}
-              onClick={() => setRulesTarget([...bulkSelected])}
-            >
-              {t("channels.bulkRules")}
-            </Button>
-            {rulesTarget.length > 0 ? (
-              <ConfirmDialog
-                title={t("channels.bulkRules")}
-                message={t("channels.bulkRulesConfirm", { count: rulesTarget.length })}
-                danger={false}
-                confirmLabel={t("channels.syncModeRules")}
-                onClose={() => setRulesTarget([])}
-                onConfirm={() => {
-                  bulkRules.mutate(rulesTarget);
-                  setRulesTarget([]);
-                }}
-              />
-            ) : null}
             <Button
               variant="secondary"
               disabled={bulkBusy}

@@ -233,7 +233,7 @@ type Channel struct {
 	// RetryConfig is a JSON-encoded RetryConfig (per-channel retryable status
 	// codes and error-text patterns). Empty string = global defaults only.
 	RetryConfig string `json:"retry_config,omitempty"`
-	// auto 接入全部，rules 只接入规则命中的模型，manual 仅刷新候选清单。
+	// 全局规则优先。未命中时 auto 自动接入，manual 留待勾选。
 	ModelSyncMode string `json:"model_sync_mode,omitempty"`
 	// UpstreamPathOverride replaces the OpenAI path outright ("chat/completions"
 	// → "systemone") for upstreams that do not speak the OpenAI endpoint set.
@@ -295,12 +295,9 @@ type Channel struct {
 	UpdatedAt           time.Time `json:"updated_at"`
 }
 
-// Model sync modes for Channel.ModelSyncMode. The empty string and unknown
-// values are treated as ModelSyncModeManual (opt-in adoption is the safe
-// default; only explicitly configured channels auto-adopt).
+// 模式决定没有匹配全局规则的模型如何处理。
 const (
 	ModelSyncModeAuto   = "auto"
-	ModelSyncModeRules  = "rules"
 	ModelSyncModeManual = "manual"
 )
 
@@ -325,14 +322,12 @@ func NormalizeStreamPolicy(policy string) string {
 	return StreamPolicyDefault
 }
 
-// NormalizeModelSyncMode maps an empty or unknown mode to ModelSyncModeManual.
+// 旧版 rules 与空值均回落到按需勾选，只自动接入命中全局规则的模型。
 func NormalizeModelSyncMode(mode string) string {
-	switch mode {
-	case ModelSyncModeAuto, ModelSyncModeRules:
+	if mode == ModelSyncModeAuto {
 		return mode
-	default:
-		return ModelSyncModeManual
 	}
+	return ModelSyncModeManual
 }
 
 // RetryableErrorPattern matches an upstream error message (substring or regex).
@@ -447,13 +442,14 @@ type ChannelOverview struct {
 
 // DiscoveredModel is one model observed during a successful channel refresh.
 type DiscoveredModel struct {
-	ID        int64     `json:"id"`
-	ChannelID int64     `json:"channel_id"`
-	ModelName string    `json:"model_name"`
-	Available bool      `json:"available"`
-	Source    string    `json:"source"`
-	LatencyMs int       `json:"latency_ms"`
-	CheckedAt time.Time `json:"checked_at"`
+	MatchesRules bool      `json:"matches_rules,omitempty"`
+	ID           int64     `json:"id"`
+	ChannelID    int64     `json:"channel_id"`
+	ModelName    string    `json:"model_name"`
+	Available    bool      `json:"available"`
+	Source       string    `json:"source"`
+	LatencyMs    int       `json:"latency_ms"`
+	CheckedAt    time.Time `json:"checked_at"`
 }
 
 // ---------------------------------------------------------------------------

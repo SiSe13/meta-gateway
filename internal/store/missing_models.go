@@ -22,6 +22,10 @@ type MissingModel struct {
 // snapshot are unioned per channel; a model is only reported once per
 // channel. Empty channels/models.csv are ignored.
 func (s *DB) MissingModels() ([]MissingModel, error) {
+	rules, err := readModelAdoptionRules(s.DB)
+	if err != nil {
+		return nil, err
+	}
 	channels, err := s.Channel.List()
 	if err != nil {
 		return nil, fmt.Errorf("missing models channels: %w", err)
@@ -52,7 +56,7 @@ func (s *DB) MissingModels() ([]MissingModel, error) {
 			return
 		}
 		seen[key] = struct{}{}
-		if strings.TrimSpace(model) == "" || covered(model) {
+		if rules.requiresReview(model) || covered(model) {
 			return
 		}
 		out = append(out, MissingModel{Model: model, ChannelID: channelID, ChannelName: name, Source: source})
@@ -73,6 +77,33 @@ func (s *DB) MissingModels() ([]MissingModel, error) {
 		add(model.ChannelID, "", model.ModelName, "discovered")
 	}
 	return out, nil
+}
+
+// AutoSyncModelNames 提供无启用路由时的候选兜底，手动确认项不能出现在下游目录。
+func (s *ChannelStore) AutoSyncModelNames() ([]string, error) {
+	rules, err := readModelAdoptionRules(s.db)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Query(`SELECT models_csv FROM channels c WHERE c.status='enabled' AND c.model_sync_mode='auto'
+		AND (c.site_id IS NULL OR EXISTS(SELECT 1 FROM sites WHERE id=c.site_id AND status='enabled')) ORDER BY c.priority,c.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var csv string
+		if err := rows.Scan(&csv); err != nil {
+			return nil, err
+		}
+		for _, name := range splitCSV(csv) {
+			if !rules.requiresReview(name) {
+				names = append(names, name)
+			}
+		}
+	}
+	return names, rows.Err()
 }
 
 func channelSelective(channels []domain.Channel, id int64) bool {

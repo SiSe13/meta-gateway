@@ -281,7 +281,7 @@ it("keeps a custom alert metric and its display name together", async () => {
 it("saves model adoption rules on blur and accepts zero for names only", async () => {
   const { fetcher, puts } = runtimeServer(() =>
     payload({
-      default_model_sync_mode: "rules",
+      default_model_sync_mode: "manual",
       model_auto_adopt_min_sites: 3,
       model_auto_adopt_patterns: "",
     }),
@@ -295,7 +295,7 @@ it("saves model adoption rules on blur and accepts zero for names only", async (
   const advanced = screen.getByText("特殊模型名称规则（可选）");
   expect(advanced.closest("details")).not.toHaveAttribute("open");
   fireEvent.click(advanced);
-  expect(screen.getByText(/站点门槛已关闭/)).toBeVisible();
+  expect(screen.getByText(/站点门槛已关闭.*所有启用的渠道/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "编辑文本" }));
   const patterns = screen.getByRole("textbox", { name: /接入和排除规则/ });
   fireEvent.change(patterns, { target: { value: "gpt-*\n!*-preview*" } });
@@ -304,7 +304,7 @@ it("saves model adoption rules on blur and accepts zero for names only", async (
   fireEvent.blur(patterns);
   await waitFor(() =>
     expect(puts.at(-1)).toMatchObject({
-      default_model_sync_mode: "rules",
+      default_model_sync_mode: "manual",
       model_auto_adopt_patterns: "gpt-*\n!*-preview*",
       model_auto_adopt_min_sites: 0,
     }),

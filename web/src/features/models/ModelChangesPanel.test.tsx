@@ -170,13 +170,13 @@ describe("upstream model maintenance", () => {
   it("stays compact with no changes and preserves history filters across navigation", async () => {
     const first = setup({ empty: true });
     fireEvent.click(await screen.findByRole("button", { name: "Change history" }));
-    fireEvent.change(screen.getByLabelText("Search model or channel"), {
+    fireEvent.change(screen.getByLabelText("Search model, channel or route"), {
       target: { value: "deepseek" },
     });
     expect(await screen.findByText("No matching changes")).toBeInTheDocument();
     first.unmount();
     setup({ empty: true });
-    expect(screen.getByLabelText("Search model or channel")).toHaveValue("deepseek");
+    expect(screen.getByLabelText("Search model, channel or route")).toHaveValue("deepseek");
   });
   it("paginates long change histories so they do not need a nested scroll", async () => {
     setup({ many: 25 });
@@ -304,7 +304,7 @@ describe("upstream model maintenance", () => {
   it("selects only filtered pending changes and keeps preview for mixed confidence", async () => {
     const { calls } = setup({ confirmedIds: [1] });
     fireEvent.click(await screen.findByRole("button", { name: "View changes" }));
-    const search = screen.getByLabelText("Search model or channel");
+    const search = screen.getByLabelText("Search model, channel or route");
     fireEvent.change(search, { target: { value: "Channel B" } });
     const filtered = screen.getByRole("checkbox", {
       name: "Select all filtered changes (1)",
@@ -360,6 +360,21 @@ describe("upstream model maintenance", () => {
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute("title", expect.stringContaining("wildcard"));
     expect(screen.getByText("Pin the wildcard binding first")).toBeInTheDocument();
+  });
+  it("按路由名搜索时保留快捷筛选，重置后恢复全部待处理记录并清空勾选", async () => {
+    setup({ confirmedIds: [1] });
+    fireEvent.click(await screen.findByRole("button", { name: /confirmed missing/i }));
+    const search = screen.getByRole("searchbox");
+    fireEvent.change(search, { target: { value: " PUBLIC ROUTE " } });
+    expect(screen.getByText("old-model")).toBeInTheDocument();
+    expect(screen.queryByText("Channel B")).not.toBeInTheDocument();
+    const change = screen.getByLabelText("Select change old-model / Channel A");
+    fireEvent.click(change);
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(search).toHaveValue("");
+    expect(change).not.toBeChecked();
+    expect(screen.getAllByText("old-model")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Reset" })).toBeDisabled();
   });
 });
 
@@ -524,6 +539,23 @@ describe("upstream model maintenance signals", () => {
     expect(screen.queryByText("gone-model")).not.toBeInTheDocument();
   });
 
+  it("按发现时间和渠道细分未响应记录，切换快捷筛选保留查询条件", async () => {
+    setupWithRouter();
+    const partial = await screen.findByRole("button", { name: "部分 Key 未响应 1" });
+    fireEvent.click(partial);
+    await selectOption(screen.getByLabelText("全部渠道"), "WONG");
+    expect(partial).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("变化类型")).toHaveTextContent("疑似移除");
+    await selectOption(screen.getByLabelText("发现时间"), "近 24 小时");
+    expect(screen.getByText("没有符合条件的变更")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "待处理移除 2" }));
+    expect(screen.getByLabelText("全部渠道")).toHaveTextContent("WONG");
+    expect(screen.queryByText("gone-model")).not.toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "全选筛选结果（1）" })).toBeInTheDocument();
+    await selectOption(screen.getByLabelText("发现时间"), "近 7 天");
+    expect(screen.getByText("gone-model")).toBeInTheDocument();
+  });
+
   // The delete action has to explain itself in both directions: a removal with
   // nothing bound has nothing to delete, and one with a binding gets the
   // preview-token flow it deserves.
@@ -538,6 +570,8 @@ describe("upstream model maintenance signals", () => {
       "该移除当前没有绑定的路由成员，也就没有可删除的绑定。",
     );
     const impacted = screen.getAllByText("impacted-model")[0]!.closest("article")!;
+    const bindings = within(impacted).getByRole("list");
+    expect(bindings).toHaveTextContent(/^impacted-model\s*默认$/);
     expect(within(impacted).getByRole("button", { name: "删除绑定" })).toBeEnabled();
   });
 
@@ -585,23 +619,24 @@ describe("upstream model maintenance signals", () => {
     ]);
   });
 
-  it("opens matching additions directly and rechecks the rules on submission", async () => {
+  it("将旧版规则筛选恢复为新增列表，提示自动接入且不提交操作", async () => {
+    sessionStorage.setItem("models.changes", JSON.stringify({ open: true, preset: "matches" }));
     const { postCalls } = setupWithRouter();
-    fireEvent.click(await screen.findByRole("button", { name: "符合规则 1" }));
+    expect(await screen.findByRole("button", { name: "新增待接入 1" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(
+      screen.queryByRole("button", { name: /符合规则|接入当前匹配项/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("待自动接入")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "自动接入规则" })).toHaveAttribute(
       "href",
       "/settings?tab=runtime&section=sync",
     );
     expect(screen.getByText("4 个站点提供")).toBeInTheDocument();
     expect(screen.queryByText("gone-model")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "接入当前匹配项（1）" }));
     expect(postCalls).toEqual([]);
-    fireEvent.click(screen.getByRole("button", { name: "接入 1 个模型" }));
-    await waitFor(() =>
-      expect(postCalls).toEqual([
-        { path: "/admin/models/changes/adopt", body: { ids: [22], matches_only: true } },
-      ]),
-    );
   });
 
   it("bulk-ignores pending removals without route impact", async () => {

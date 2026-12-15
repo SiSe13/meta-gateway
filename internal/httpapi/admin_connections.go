@@ -88,7 +88,7 @@ func (h *AdminHandler) createConnection(w http.ResponseWriter, r *http.Request) 
 	// the UI asks for the Admin-configured default.
 	syncMode := strings.ToLower(strings.TrimSpace(req.ModelSyncMode))
 	if syncMode != "" && syncMode != domain.NormalizeModelSyncMode(syncMode) {
-		writeError(w, http.StatusBadRequest, "model_sync_mode must be auto, rules or manual")
+		writeError(w, http.StatusBadRequest, "model_sync_mode must be auto or manual")
 		return
 	}
 	name := strings.TrimSpace(req.Name)

@@ -172,10 +172,9 @@ export const en: Dict = {
   "keys.userOwnerUnknown": "User unavailable",
   "modelChanges.title": "Upstream model changes",
   "modelChanges.configureRules": "Adoption rules",
-  "modelChanges.matches": "Matches rules",
-  "modelChanges.adoptMatches": "Adopt visible matches ({count})",
+  "modelChanges.pendingAuto": "Pending auto-adoption",
   "modelChanges.rulesHint":
-    "Matches reflect current site coverage and name rules. Only channels using rule-based sync adopt matches automatically. You can adopt the rest in bulk here.",
+    "Models pending auto-adoption will be checked against the latest rules on the channel’s next successful sync. You can also select them to adopt them now.",
   "modelChanges.siteCount": "Offered by {count} sites",
   "modelChanges.summaryLabel": "Model change overview",
   "modelChanges.summaryAdded": "{count} additions to adopt",
@@ -204,11 +203,17 @@ export const en: Dict = {
   "modelChanges.kind": "Change type",
   "modelChanges.status": "Handling status",
   "modelChanges.search": "Search model or channel",
+  "modelChanges.searchChanges": "Search model, channel or route",
+  "modelChanges.detectedTime": "Detection time",
+  "modelChanges.allTime": "All time",
+  "modelChanges.lastDay": "Last 24 hours",
+  "modelChanges.lastDays": "Last {days} days",
+  "modelChanges.reset": "Reset",
   "modelChanges.empty": "No matching changes",
   "modelChanges.noImpact": "No currently affected route members",
+  "modelChanges.sameSync": "Added in the same sync",
   "modelChanges.candidates": "Added in the same sync (not a version recommendation)",
-  "modelChanges.noCandidates":
-    "No models were added in that sync. You can still choose from the current inventory.",
+  "modelChanges.noCandidates": "None. You can still choose from the current inventory.",
   "modelChanges.replace": "Choose replacement",
   "modelChanges.discard": "Delete binding",
   "modelChanges.discardConfirmed": "Remove confirmed binding",
@@ -1204,10 +1209,6 @@ export const en: Dict = {
   "channels.bulkSelectPage": "Select page",
   "channels.bulkSelectOne": "Select {name}",
   "channels.bulkSyncModels": "Sync models",
-  "channels.bulkRules": "Enable rule-based sync",
-  "channels.bulkRulesConfirm":
-    "Switch {count} selected channels to rule-based sync? The next sync adopts matching models and enables new routes. Existing bindings keep their current state.",
-  "channels.bulkRulesDone": "Switched {ok}/{total} channels. Rules apply on the next sync.",
   "channels.bulkSyncDone": "Model sync: {ok}/{total} succeeded",
   "channels.bulkStatusDone": "Updated {ok}/{total} connections",
   "channels.bulkClear": "Clear selection",
@@ -1268,20 +1269,15 @@ export const en: Dict = {
   "channels.customModelRemove": "Remove",
   "channels.syncMode": "Model sync",
   "channels.syncModeAuto": "Auto sync",
-  "channels.syncModeRules": "Rule-based",
-  "channels.syncModeRulesPro": "Adopts widely offered and specified models on sync",
-  "channels.syncModeRulesCon": "Other models need manual review",
-  "channels.syncModeRulesHint":
-    "Adopt models by site count or name when syncing. Other models stay available for review. Edit the rules in runtime settings.",
   "channels.syncModeAutoHint":
-    "Newly discovered, unbound models are adopted and enabled; manually disabled models stay disabled.",
+    "Adopt all models except those marked for manual review. Disabled models stay disabled.",
   "channels.syncModeManual": "Pick on demand",
   "channels.syncModeManualHint":
-    "Only refreshes the candidate list; new and previously unchecked models stay unadopted.",
-  "channels.syncModeAutoPro": "Callable right after a sync",
-  "channels.syncModeAutoCon": "Models added upstream go live on their own",
-  "channels.syncModeManualPro": "Only the models you check are exposed",
-  "channels.syncModeManualCon": "New models need a manual adoption",
+    "Adopt models that match global rules and pick the rest yourself. Disabled models stay disabled.",
+  "channels.syncModeAutoPro": "Adopts all models except those marked for manual review",
+  "channels.syncModeAutoCon": "Unmatched models go live too",
+  "channels.syncModeManualPro": "Automatically adopts models matching global rules",
+  "channels.syncModeManualCon": "Other models need your selection",
   "channels.syncModeInheritDefault": "System default ({mode})",
   "channels.syncModeCounts": "{adopted}/{total} adopted",
   "channels.syncModeGuide": "What is the difference?",
@@ -1291,7 +1287,7 @@ export const en: Dict = {
   "channels.modelsTotalHint": "Union of models discovered upstream and every attached real model",
   "channels.modelsUpstreamStat": "Upstream list",
   "channels.modelsUpstreamHint": "Models found in the most recent successful upstream sync",
-  "channels.modelsUpstreamNames": "Latest successful upstream list ({count}):",
+  "channels.modelsUpstreamNames": "Upstream models from the last successful sync",
   "channels.modelsOutsideCatalogHint":
     "The current upstream list has {current} models; {count} attached real models are not listed and may be historical bindings or manual additions. After a previously discovered model first goes missing, 3 further consecutive complete syncs must confirm its absence before automatic cleanup; manual additions and wildcard bindings that cannot be safely isolated need manual review.",
   "channels.modelsAdoptedStat": "Adopted",
@@ -1315,10 +1311,6 @@ export const en: Dict = {
   "channels.checkinDisabled": "Not enabled",
   "channels.quickRefresh": "Refresh",
   "channels.quickCheckin": "Check in",
-  "channels.modelsSyncBannerAuto":
-    "Newly discovered, unbound models are adopted automatically; manually disabled models stay disabled.",
-  "channels.modelsSyncBannerManual":
-    "Sync refreshes the candidate list only; new and previously unchecked models stay unadopted until you select them.",
   "channels.modelsCleanup": "Clean parked ({n})",
   "channels.modelsCleanupHint":
     "Delete every parked model binding on this channel (alias bindings stay); routes left without any member are removed too.",
@@ -1327,7 +1319,7 @@ export const en: Dict = {
   "channels.modelsCleanupConfirmLabel": "Delete",
   "channels.modelsCleanupDone": "Cleaned {members} bindings and removed {routes} empty routes.",
   "channels.adoptHint":
-    "Checking a model adopts it; in manual sync, new and previously unchecked models stay unchecked.",
+    "Check a model to adopt it. Unchecking an automatically adopted model keeps it disabled on subsequent syncs.",
   "channels.modelAdoptHint": "Not adopted yet; check to start serving this model",
   "channels.groupExpand": "Expand group",
   "channels.groupCollapse": "Collapse group",
@@ -1346,7 +1338,7 @@ export const en: Dict = {
     "{count} keys failed; models from the other keys have been combined.",
   "channels.modelsFetchedEmpty": "The upstream returned no models.",
   "channels.modelsFetchNeedsInput": "Fill in the base URL and key first",
-  "channels.modelsAutoNote": "Auto sync adopts every model.",
+  "channels.modelsAutoNote": "Auto sync adopts all models except those marked for manual review.",
   "channels.retryVerify": "Retry verify",
   "channels.createdOnly": "{name} saved. Verify when you are ready.",
   "channels.verifyFailed": "{name} was saved, but model sync failed. Retry without creating again.",
@@ -2221,7 +2213,7 @@ export const en: Dict = {
   "modelsPage.hideRouting": "Hide routing options",
   "modelsPage.routingHint": "Use these controls when multiple connections serve the same model.",
   "modelsPage.addRouteHint":
-    "Refreshing the model list is the sync; auto mode wires routes for you, manual mode asks you to adopt each model.",
+    "Sync applies global adoption rules first. The channel mode controls unmatched models.",
   "modelsPage.rowActionsHint":
     "Use the row action menu to test, enable, inspect logs, or edit this model.",
   "modelsPage.autoMatchAdd": "Add available channels to this model",
@@ -3548,7 +3540,7 @@ export const en: Dict = {
     "Five-field cron (e.g. 0 3 * * * = daily 03:00) to re-scan channel model lists automatically; empty = disabled.",
   "ops.runtime.defaultModelSyncMode": "Default sync mode for new channels",
   "ops.runtime.defaultModelSyncModeHint":
-    "Applies to new channels only. Switch existing channels to rule-based sync in bulk from the connections page.",
+    "Determines how new channels handle unmatched models. The rules below apply to all enabled channels.",
   "ops.runtime.autoAdoptSites": "Automatic adoption threshold (sites)",
   "ops.runtime.autoAdoptSitesHint":
     "Auto-adopt an exact model name when it appears on this many sites in recent successful snapshots. Each site counts once. The recommended default is 3. Set to 0 for name rules only.",
@@ -3557,9 +3549,9 @@ export const en: Dict = {
   "ops.runtime.autoAdoptPatternsHint":
     "One case-sensitive rule per line. * matches any length of text and ? matches one character. Start a line with ! for manual review or # for a comment.",
   "ops.runtime.autoAdoptGuide":
-    "Rule-based channels adopt a model if at least {count} sites offer the same name or it matches an auto-adopt rule. Manual review always takes priority.",
+    "On their next sync, all enabled channels adopt models offered by at least {count} sites or matching a name rule. Manual review takes priority. The channel mode handles unmatched models.",
   "ops.runtime.autoAdoptNamesOnly":
-    "The site threshold is off. Rule-based channels only adopt names that match an auto-adopt rule. Manual review always takes priority.",
+    "The site threshold is off. All enabled channels apply name rules on their next sync. Manual review takes priority. The channel mode handles unmatched models.",
   "ops.runtime.rule.examples": "Try an example",
   "ops.runtime.rule.count": "{count} rules",
   "ops.runtime.rule.previewExample": "Review previews",
@@ -3959,7 +3951,7 @@ export const en: Dict = {
     "Enter the upstream base URL and API key so the gateway has a channel to relay through.",
   "setup.step2Title": "Sync models",
   "setup.step2Desc":
-    "Click “Sync models” on the connection to pull the list; auto sync adopts everything, on-demand lets you pick.",
+    "Click “Sync models” on a connection to refresh its list and adopt models matching global rules.",
   "setup.step3Title": "Create a downstream API key",
   "setup.step3Desc": "Callers use this key to reach the gateway.",
   "setup.step4Title": "Make the first call",
@@ -3983,7 +3975,7 @@ export const en: Dict = {
     "Click “Add connection”, enter the upstream URL and API key, and the gateway has a channel to relay through.",
   "tour.syncTitle": "Pick a sync mode",
   "tour.syncDesc":
-    "Auto sync adopts every probed model; on demand adopts only what you pick. Change it here any time.",
+    "Both modes apply global rules first. Auto sync adopts unmatched models too. Pick on demand leaves them for you to select.",
   "tour.keysTitle": "Create a downstream key",
   "tour.keysDesc":
     "Click “Create” to mint a key for callers — their credential to reach the gateway.",
@@ -4020,8 +4012,8 @@ export const en: Dict = {
   "wizard.modeTitle": "Default sync mode for new connections",
   "wizard.modeDesc":
     "Decides how models probed on each new connection enter the gateway; only affects connections created later.",
-  "wizard.modeAuto": "Auto sync — adopt everything probed, hands-off",
-  "wizard.modeManual": "Pick on demand — adopt only what you choose, full control",
+  "wizard.modeAuto": "Adopt all models except those marked for manual review",
+  "wizard.modeManual": "Adopt models matching global rules and pick the rest yourself",
   "wizard.modeSaved": "Saved as the system default",
   "wizard.connTitle": "Add your first upstream site",
   "wizard.connDesc":

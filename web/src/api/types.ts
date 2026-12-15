@@ -1,7 +1,7 @@
 import type { PriceQuote, QuoteUnit } from "../features/models/pricingTypes";
 
 type Status = "enabled" | "disabled" | "auto_disabled";
-export type ModelSyncMode = "auto" | "rules" | "manual";
+export type ModelSyncMode = "auto" | "manual";
 
 type ChannelHealthState = "disabled" | "unhealthy" | "degraded" | "healthy" | "unknown";
 type ChannelConnectivityState = "unknown" | "reachable" | "unreachable";
@@ -566,6 +566,7 @@ export interface DiscoveredModel {
   id: number;
   channel_id: number;
   model_name: string;
+  matches_rules?: boolean;
   available: boolean;
   source: string;
   latency_ms: number;

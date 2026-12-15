@@ -69,19 +69,23 @@ func TestRuleSyncCoverageAndReview(t *testing.T) {
 	for _, name := range []string{"a", "b"} {
 		reconcile(t, db, newChannel(name, first, "manual"), "common", "family-preview")
 	}
-	second := newChannel("second", newSite("second"), "rules")
+	second := newChannel("second", newSite("second"), "manual")
 	third := newChannel("third", newSite("third"), "manual")
 	reconcile(t, db, third, "common", "family-preview")
 	if _, err := db.Exec(`UPDATE channels SET status='disabled' WHERE id=?`, third); err != nil {
 		t.Fatal(err)
 	}
-	models := []string{"common", "rare", "family-preview", "family-stable", "family-*"}
+	reconcile(t, db, second, "baseline")
+	if changes, err := db.ModelChanges(); err != nil || changes.Summary.Added != 0 {
+		t.Fatalf("首次同步不应产生新增提醒: %+v %v", changes, err)
+	}
+	models := []string{"baseline", "common", "rare", "family-preview", "family-stable", "family-*"}
 	if got := reconcile(t, db, second, models...); got.CreatedMembers != 0 {
 		t.Fatalf("同站重复或停用渠道被计入: %+v", got)
 	}
 	changes, err := db.ModelChanges()
-	if err != nil || changes.Summary.Added != len(models) {
-		t.Fatalf("首次未命中应保留待审: %+v %v", changes, err)
+	if err != nil || changes.Summary.Added != len(models)-1 {
+		t.Fatalf("新增未命中应保留待审: %+v %v", changes, err)
 	}
 	if missing, err := db.MissingModels(); err != nil || len(missing) != 0 {
 		t.Fatalf("候选不应触发缺失告警: %+v %v", missing, err)
@@ -89,7 +93,7 @@ func TestRuleSyncCoverageAndReview(t *testing.T) {
 	if _, err := db.Exec(`UPDATE channels SET status='enabled' WHERE id=?`, third); err != nil {
 		t.Fatal(err)
 	}
-	settings := &store.RuntimeSettingsRow{HasOverride: true, DefaultModelSyncMode: "rules", ModelAutoAdoptMinSites: 3, ModelAutoAdoptPatterns: "# 常用\r\n !*-preview* \r\nfamily-*"}
+	settings := &store.RuntimeSettingsRow{HasOverride: true, DefaultModelSyncMode: "manual", ModelAutoAdoptMinSites: 3, ModelAutoAdoptPatterns: "# 常用\r\n !*-preview* \r\nfamily-*"}
 	if err := db.RuntimeSettings.Save(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -132,6 +136,75 @@ func TestRuleSyncCoverageAndReview(t *testing.T) {
 	inherited := syncModeFixture(t, db, "inherited", "")
 	if got := reconcile(t, db, inherited, "common", "rare"); got.CreatedRoutes != 1 || got.CreatedMembers != 1 || !routePatterns(t, db)["rare"] {
 		t.Fatalf("站点数为 0 时只接入指定名称: %+v", got)
+	}
+}
+
+func TestGlobalModelAdoptionAcrossModes(t *testing.T) {
+	db := openTestDB(t)
+	manual := syncModeFixture(t, db, "manual", "manual")
+	auto := syncModeFixture(t, db, "auto", "auto")
+	models := []string{"gpt-fast", "gpt-preview", "rare", "family-*"}
+	if got := reconcile(t, db, manual, models...); got.CreatedMembers != 0 {
+		t.Fatalf("未命中门槛的候选不应接入: %+v", got)
+	}
+	if err := db.RuntimeSettings.Save(&store.RuntimeSettingsRow{HasOverride: true, ModelAutoAdoptPatterns: "gpt-*\n!*-preview"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := reconcile(t, db, manual, models...); got.CreatedMembers != 1 || got.CreatedRoutes != 1 {
+		t.Fatalf("原按需勾选渠道应补接入清单里的匹配项: %+v", got)
+	}
+	if got := reconcile(t, db, auto, models...); got.CreatedMembers != 2 || got.CreatedRoutes != 1 {
+		t.Fatalf("自动同步应同时接入匹配项与普通模型: %+v", got)
+	}
+	if routes := routePatterns(t, db); len(routes) != 2 || !routes["gpt-fast"] || !routes["rare"] {
+		t.Fatalf("手动确认和通配符不得自动接入: %v", routes)
+	}
+	for _, id := range []int64{manual, auto} {
+		if got := reconcile(t, db, id, models...); got.CreatedMembers != 0 {
+			t.Fatalf("重复同步不应新增绑定: %+v", got)
+		}
+		items, err := db.DiscoveredModel.ListWithRules(id)
+		if err != nil || len(items) != len(models) {
+			t.Fatalf("读取规则预览: %v %v", items, err)
+		}
+		for _, item := range items {
+			if item.MatchesRules != (item.ModelName == "gpt-fast") {
+				t.Fatalf("规则预览必须和同步判定相符: %+v", item)
+			}
+		}
+	}
+	if names, err := db.Channel.AutoSyncModelNames(); err != nil || len(names) != 2 || names[0] != "gpt-fast" || names[1] != "rare" {
+		t.Fatalf("兜底目录包含待审项: %v %v", names, err)
+	}
+	if missing, err := db.MissingModels(); err != nil || len(missing) != 0 {
+		t.Fatalf("排除项不应触发缺失提醒: %v %v", missing, err)
+	}
+}
+
+func TestLegacyModelRulesMigration(t *testing.T) {
+	db := openTestDB(t)
+	legacy := syncModeFixture(t, db, "legacy", "manual")
+	auto := syncModeFixture(t, db, "auto", "auto")
+	if err := db.RuntimeSettings.Save(&store.RuntimeSettingsRow{HasOverride: true, DefaultModelSyncMode: "rules", ModelAutoAdoptPatterns: "gpt-*"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE channels SET model_sync_mode='rules' WHERE id=?`, legacy); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`DELETE FROM schema_migrations WHERE name='163_global_model_adoption.sql'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Migrate(db.DB); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[int64]string{legacy: "manual", auto: "auto", syncModeFixture(t, db, "inherited", ""): "manual"} {
+		var mode string
+		if err := db.QueryRow(`SELECT model_sync_mode FROM channels WHERE id=?`, id).Scan(&mode); err != nil || mode != want {
+			t.Fatalf("迁移后渠道 %d 模式为 %q, 预期 %q: %v", id, mode, want, err)
+		}
+	}
+	if got := reconcile(t, db, legacy, "gpt-test", "other"); got.CreatedMembers != 1 || !routePatterns(t, db)["gpt-test"] {
+		t.Fatalf("旧模式应沿用原规则: %+v", got)
 	}
 }
 
@@ -311,9 +384,7 @@ func TestListOverviewsCountsAdoptedModelsNotRoutes(t *testing.T) {
 	}
 }
 
-// Manual-sync discovery must only refresh the snapshot: no route or member may
-// appear, while models_csv still tracks the upstream list. An auto channel in
-// the same run keeps adopting everything.
+// 未命中全局规则时，按需勾选只更新清单，自动同步仍会接入。
 func TestReconcileManualModeSkipsRoutes(t *testing.T) {
 	db := openTestDB(t)
 	manualID := syncModeFixture(t, db, "manual-ch", domain.ModelSyncModeManual)

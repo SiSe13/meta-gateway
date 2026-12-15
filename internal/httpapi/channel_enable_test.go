@@ -11,6 +11,50 @@ import (
 	"github.com/lan/balbo/internal/store"
 )
 
+func TestChannelSyncUsesGlobalRules(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"id":"gpt-fast"},{"id":"gpt-preview"},{"id":"rare"}]}`))
+	}))
+	defer upstream.Close()
+	base, _, db := setupServer(t, upstream.URL)
+	_, conn := postConnection(t, base, "admin-secret", map[string]any{
+		"base_url": upstream.URL + "/models-site", "secret": "test-only", "model_sync_mode": "manual",
+	})
+	if err := db.RuntimeSettings.Save(&store.RuntimeSettingsRow{HasOverride: true, ModelAutoAdoptPatterns: "gpt-*\n!*-preview"}); err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/admin/channels/%d", conn.Channel.ID)
+	refresh := fmt.Sprintf("/admin/discovery/channels/%d/refresh", conn.Channel.ID)
+	for _, mode := range []string{"manual", "auto"} {
+		if mode == "auto" {
+			status, body := adminJSONBody(t, base, "admin-secret", http.MethodPut, path, map[string]any{"model_sync_mode": mode})
+			if status != http.StatusOK {
+				t.Fatalf("切换同步模式失败 %d %s", status, body)
+			}
+		}
+		status, body := adminJSONBody(t, base, "admin-secret", http.MethodPost, refresh, nil)
+		if status != http.StatusOK {
+			t.Fatalf("同步失败 %d %s", status, body)
+		}
+		for model, want := range map[string]bool{"gpt-fast": true, "gpt-preview": false, "rare": mode == "auto"} {
+			route, err := db.Route.GetByModelAny(model)
+			if err != nil || (route != nil) != want {
+				t.Fatalf("%s 模式下 %s 路由异常: %+v %v", mode, model, route, err)
+			}
+			if route != nil {
+				members, err := db.RouteMember.ListByRoute(route.ID)
+				if err != nil || len(members) != 1 || members[0].ChannelID != conn.Channel.ID || !members[0].Enabled {
+					t.Fatalf("%s 绑定异常: %+v %v", model, members, err)
+				}
+			}
+		}
+	}
+	if status, _ := adminJSONBody(t, base, "admin-secret", http.MethodPut, path, map[string]any{"model_sync_mode": "rules"}); status != http.StatusBadRequest {
+		t.Fatalf("已移除的同步模式应被拒绝，收到 %d", status)
+	}
+}
+
 // 启用渠道应复用同站点可用令牌池，并在审计中区分同步前置条件失败。
 func TestEnableChannelWithDeletedBoundCredential(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

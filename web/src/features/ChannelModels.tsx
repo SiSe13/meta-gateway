@@ -1,8 +1,8 @@
-import { ArrowLeft, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import { Button as HeroButton, Checkbox as HeroCheckbox, Input as HeroInput } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useMemo, useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { useAvailability } from "../hooks/useAvailability";
 import { AvailabilityIndicator } from "../components/AvailabilityIndicator";
 import { api } from "../api/client";
@@ -96,6 +96,11 @@ export function ChannelModelsPanel({
 
   const availability = useAvailability({ channelId });
   const models = useMemo<DiscoveredModel[]>(() => discovered.data ?? [], [discovered.data]);
+  const ruleMatches = useMemo(
+    () => new Set(models.filter((model) => model.matches_rules).map((model) => model.model_name)),
+    [models],
+  );
+  const syncMode: ModelSyncMode = channel?.model_sync_mode === "auto" ? "auto" : "manual";
   const availabilityByName = useMemo(
     () => new Map((availability.data?.models ?? []).map((model) => [model.model, model])),
     [availability.data],
@@ -272,17 +277,13 @@ export function ChannelModelsPanel({
     await service.deleteMemberAndEmptyRoute(member.id);
   };
 
+  // 自动接入的模型取消勾选后保留停用记录，否则下次同步会重新接入。
+  const canRemoveOnUncheck = (name: string, member: RouteMember) =>
+    syncMode === "manual" && !member.mapping_json && !ruleMatches.has(name);
+
   const toggleMember = useAdminMutation({
-    mutationFn: async (
-      member: RouteMember,
-    ): Promise<{ member: RouteMember; enabled: boolean; remove: boolean }> => {
-      // Manual-sync channels: unchecking removes the binding outright —
-      // the checklist IS the routing state, and parking would pile up
-      // disabled rows forever. Plain bindings only: alias mappings are
-      // deliberate configuration, they park like on auto channels
-      // (reconcile respects parked members; a deleted one would just be
-      // re-adopted on the next sync anyway).
-      if (channel?.model_sync_mode === "manual" && member.enabled && !member.mapping_json) {
+    mutationFn: async ({ name, member }: { name: string; member: RouteMember }) => {
+      if (member.enabled && canRemoveOnUncheck(name, member)) {
         await deleteMemberAndEmptyRoute(member);
         return { member, enabled: false, remove: true };
       }
@@ -299,7 +300,7 @@ export function ChannelModelsPanel({
       }
       markRelatedCachesStale();
     },
-    pendingIdOf: (member) => member.id,
+    pendingIdOf: ({ member }) => member.id,
   });
 
   // adoptModel wires one snapshot model into routing: reuse the route when its
@@ -423,7 +424,7 @@ export function ChannelModelsPanel({
         return next;
       });
 
-    if (member) toggleMember.mutate(member, { onSettled: settle });
+    if (member) toggleMember.mutate({ name, member }, { onSettled: settle });
     else adopt.mutate(name, { onSettled: settle });
   };
 
@@ -467,7 +468,7 @@ export function ChannelModelsPanel({
   const setSyncMode = useAdminMutation({
     mutationFn: (mode: ModelSyncMode) =>
       service.updateChannel(channelId, { model_sync_mode: mode }),
-    invalidateKeys: [...INVALIDATE],
+    invalidateKeys: [["channels"], ["channel-overviews"]],
   });
 
   const toast = useToast();
@@ -638,7 +639,6 @@ export function ChannelModelsPanel({
   const runBulk = (enabled: boolean) => {
     // Both operations act only on the selection. Enabling a subset is not
     // permission to disable every other upstream model on the channel.
-    const manual = channel?.model_sync_mode === "manual";
     const updates: { member: RouteMember; enabled: boolean }[] = [];
     const removals: RouteMember[] = [];
     selectable.forEach((item) => {
@@ -648,7 +648,7 @@ export function ChannelModelsPanel({
       if (!isSelected) return;
       const next = enabled;
       if (member.enabled === next) return;
-      if (!next && manual && !member.mapping_json) {
+      if (!next && canRemoveOnUncheck(item.name, member)) {
         removals.push(member);
         return;
       }
@@ -669,15 +669,11 @@ export function ChannelModelsPanel({
     models.filter((model) => isModelEnabled(model.model_name)).length +
     customModels.filter((custom) => isModelEnabled(custom.name, custom.member)).length;
   const aliasedCount = models.filter((model) => Boolean(aliasFor(model.model_name))).length;
-  // "Adopted" = wired into routing (enabled or parked); "enabled" = currently
-  // serving. Splitting them is what makes manual mode readable: a fresh
-  // channel shows N models / 0 adopted by design, not because sync failed.
+  // 已接入包括保留的停用绑定。
   const adoptedCount =
     models.filter((model) => memberFor(model.model_name) != null).length + customModels.length;
-  const syncMode: ModelSyncMode = channel?.model_sync_mode ?? "manual";
   const syncModes = [
     { mode: "manual", label: t("channels.syncModeManual"), hint: t("channels.syncModeManualHint") },
-    { mode: "rules", label: t("channels.syncModeRules"), hint: t("channels.syncModeRulesHint") },
     { mode: "auto", label: t("channels.syncModeAuto"), hint: t("channels.syncModeAutoHint") },
   ] as const;
 
@@ -706,53 +702,40 @@ export function ChannelModelsPanel({
     <>
       {!inDialog && (
         <div className="channel-models-panel-head">
-          <div>
-            <p className="page-kicker">
-              {channel?.name || channelName || t("common.unnamedChannel")}
-            </p>
-          </div>
+          <p className="channel-models-channel-name">
+            {channel?.name || channelName || t("common.unnamedChannel")}
+          </p>
         </div>
       )}
 
-      {/* Sync mode is the rule that decides everything below, so it is stated
-          up front (and switchable) instead of being buried in the edit drawer. */}
-      <div className={`channel-models-syncbar is-${syncMode}`}>
-        <div className="channel-models-syncbar-copy">
+      {inDialog && (
+        <div className={`channel-models-syncbar is-${syncMode}`}>
           <strong>{t("channels.syncMode")}</strong>
-          {!inDialog && (
-            <span>
-              {syncMode === "auto"
-                ? t("channels.modelsSyncBannerAuto")
-                : syncMode === "rules"
-                  ? t("channels.syncModeRulesHint")
-                  : t("channels.modelsSyncBannerManual")}
-            </span>
-          )}
-        </div>
-        <div
-          className="channel-models-syncbar-switch"
-          role="radiogroup"
-          aria-label={t("channels.syncMode")}
-        >
-          {syncModes.map(({ mode, label, hint }) => (
-            <HeroButton
-              key={mode}
-              type="button"
-              variant="ghost"
-              className={`channel-models-syncbar-option${syncMode === mode ? " is-active" : ""}`}
-              aria-pressed={syncMode === mode}
-              isDisabled={setSyncMode.isPending || refresh.isPending || !channel}
-              ref={(element) => {
-                if (!element) return;
-                element.setAttribute("title", hint);
-              }}
-              onPress={() => setSyncMode.mutate(mode)}
-            >
-              {label}
-            </HeroButton>
-          ))}
-        </div>
-        {inDialog && (
+          <div
+            className="channel-models-syncbar-switch"
+            role="radiogroup"
+            aria-label={t("channels.syncMode")}
+          >
+            {syncModes.map(({ mode, label, hint }) => (
+              <HeroButton
+                key={mode}
+                type="button"
+                variant="ghost"
+                className={`channel-models-syncbar-option${syncMode === mode ? " is-active" : ""}`}
+                aria-pressed={syncMode === mode}
+                isDisabled={setSyncMode.isPending || refresh.isPending || !channel}
+                ref={(element) => {
+                  if (!element) return;
+                  element.setAttribute("title", hint);
+                }}
+                onPress={() => {
+                  if (mode !== syncMode) setSyncMode.mutate(mode);
+                }}
+              >
+                {label}
+              </HeroButton>
+            ))}
+          </div>
           <Button
             variant="secondary"
             className="channel-models-sync-now"
@@ -765,8 +748,8 @@ export function ChannelModelsPanel({
           >
             {t("channels.fetchModels")}
           </Button>
-        )}
-      </div>
+        </div>
+      )}
 
       {refresh.isPending ? (
         <Loading />
@@ -786,36 +769,47 @@ export function ChannelModelsPanel({
               })}
             </ResultStrip>
           ) : null}
-          <Stats
-            items={[
-              {
-                label: t("channels.modelsTotalStat"),
-                value: models.length + customModels.length,
-                tone: "primary",
-                hint: t("channels.modelsTotalHint"),
-              },
-              {
-                label: t("channels.modelsUpstreamStat"),
-                value: models.length,
-                hint: t("channels.modelsUpstreamHint"),
-              },
-              {
-                label: t("channels.modelsAdoptedStat"),
-                value: adoptedCount,
-                tone: "info",
-                hint: t("channels.modelsAdoptedHint"),
-              },
-              { label: t("common.enabled"), value: enabledCount, tone: "success" },
-              { label: t("channels.aliasStat"), value: aliasedCount },
-            ]}
-          />
+          <div className="channel-models-stats">
+            <Stats
+              items={[
+                {
+                  label: t("channels.modelsTotalStat"),
+                  value: models.length + customModels.length,
+                  tone: "primary",
+                  hint: t("channels.modelsTotalHint"),
+                },
+                {
+                  label: t("channels.modelsUpstreamStat"),
+                  value: models.length,
+                  hint: t("channels.modelsUpstreamHint"),
+                },
+                {
+                  label: t("channels.modelsAdoptedStat"),
+                  value: adoptedCount,
+                  tone: "info",
+                  hint: t("channels.modelsAdoptedHint"),
+                },
+                { label: t("common.enabled"), value: enabledCount, tone: "success" },
+                { label: t("channels.aliasStat"), value: aliasedCount },
+              ]}
+            />
+          </div>
           {discovered.isSuccess && models.length > 0 ? (
-            <div className="channel-models-upstream-summary" role="status">
-              <strong>{t("channels.modelsUpstreamNames", { count: models.length })}</strong>
-              <span className="channel-models-upstream-names">
-                {models.map((model) => model.model_name).join(" · ")}
-              </span>
-            </div>
+            <details className="channel-models-upstream" key={channelId}>
+              <summary>
+                <strong>{t("channels.modelsUpstreamNames")}</strong>
+                <span className="panel-summary">{models.length}</span>
+                <span className="channel-models-upstream-action" aria-hidden="true">
+                  <span>{t("common.expand")}</span>
+                  <span>{t("common.collapse")}</span>
+                </span>
+              </summary>
+              <ul className="channel-models-upstream-names">
+                {models.map((model) => (
+                  <li key={model.model_name}>{model.model_name}</li>
+                ))}
+              </ul>
+            </details>
           ) : null}
           {discovered.isSuccess && routeOverviews.isSuccess && customModels.length > 0 ? (
             <p className="detail-section-empty is-quiet channel-models-tip" role="status">
@@ -831,12 +825,12 @@ export function ChannelModelsPanel({
             </p>
           ) : null}
           {cleanupNote ? (
-            <p className="detail-section-empty is-quiet" role="status">
+            <p className="detail-section-empty is-quiet channel-models-tip" role="status">
               {cleanupNote}
             </p>
           ) : null}
 
-          <Panel className="ops-list-panel">
+          <Panel className="ops-list-panel channel-models-directory">
             <div className="models-simple-toolbar">
               <HeroInput
                 className="models-search"
@@ -1099,7 +1093,7 @@ export function ChannelModelsPanel({
                                     </HeroButton>
                                   ) : inputValue.trim() !== alias ? (
                                     <Button
-                                      variant="secondary"
+                                      variant="primary"
                                       className="channel-alias-save"
                                       disabled={saveAlias.isPending || !inputValue.trim()}
                                       onClick={() =>
@@ -1150,30 +1144,20 @@ export function ChannelModelsPanel({
 
 /** Standalone route page (/models/channel/:id) wrapper. */
 export function ChannelModels() {
-  const { t } = useI18n();
-  const navigate = useNavigate();
   const params = useParams();
   const [searchParams] = useSearchParams();
   const channelId = positiveId(params.channelId);
 
   if (channelId == null) {
     return (
-      <Page title={t("channels.modelsSection")} description="">
+      <Page title="" hideHeading className="channel-models-page">
         <ErrorState error={new Error("invalid channel id")} />
       </Page>
     );
   }
 
   return (
-    <Page
-      title={t("channels.modelsSection")}
-      description={t("channels.modelsManageHint")}
-      actions={
-        <Button variant="secondary" icon={<ArrowLeft size={14} />} onClick={() => navigate("/")}>
-          {t("channels.backToChannels")}
-        </Button>
-      }
-    >
+    <Page title="" hideHeading className="channel-models-page">
       <ChannelModelsPanel
         channelId={channelId}
         initialQuery={searchParams.get("model") ?? undefined}

@@ -45,12 +45,6 @@ export function SyncModePicker({
       con: t("channels.syncModeAutoCon"),
     },
     {
-      mode: "rules",
-      label: t("channels.syncModeRules"),
-      pro: t("channels.syncModeRulesPro"),
-      con: t("channels.syncModeRulesCon"),
-    },
-    {
       mode: "manual",
       label: t("channels.syncModeManual"),
       pro: t("channels.syncModeManualPro"),
@@ -111,7 +105,6 @@ export function SyncModePicker({
           })}
         </p>
       ) : null}
-      {value === "rules" ? <p className="muted">{t("channels.syncModeRulesHint")}</p> : null}
     </div>
   );
 }

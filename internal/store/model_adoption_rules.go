@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+
+	"github.com/lan/balbo/internal/domain"
 )
 
 const DefaultModelAutoAdoptMinSites = 3
@@ -46,17 +48,25 @@ func parseModelAdoptionRules(minSites int, patterns string) (modelAdoptionRules,
 	return rules, nil
 }
 
-// 上游清单中的通配符不能作为精确路由接入。排除优先于显式接入和站点数。
-func (r modelAdoptionRules) matches(model string) bool {
+// 手动确认优先于两种同步模式。上游返回的通配符也不能用来建立精确路由。
+func (r modelAdoptionRules) requiresReview(model string) bool {
 	if strings.TrimSpace(model) == "" || strings.ContainsAny(model, "*?") {
-		return false
+		return true
 	}
 	for _, pattern := range r.exclude {
 		if MatchModelPattern(pattern, model) {
-			return false
+			return true
 		}
 	}
-	if r.minSites > 0 && r.sites[model] >= r.minSites {
+	return false
+}
+
+// 自动同步只额外接入未命中任何规则的模型。预览规则时不包含这种兜底。
+func (r modelAdoptionRules) shouldAdopt(model, mode string) bool {
+	if r.requiresReview(model) {
+		return false
+	}
+	if mode == domain.ModelSyncModeAuto || (r.minSites > 0 && r.sites[model] >= r.minSites) {
 		return true
 	}
 	for _, pattern := range r.include {
@@ -67,8 +77,11 @@ func (r modelAdoptionRules) matches(model string) bool {
 	return false
 }
 
-// 同步时只统计本渠道清单涉及的名称。变化面板传 0，批量计算所有待接入项的覆盖面。
-func loadModelAdoptionRules(q sqlExecutor, channelID int64) (modelAdoptionRules, error) {
+func (r modelAdoptionRules) matches(model string) bool {
+	return r.shouldAdopt(model, domain.ModelSyncModeManual)
+}
+
+func readModelAdoptionRules(q sqlExecutor) (modelAdoptionRules, error) {
 	minSites := DefaultModelAutoAdoptMinSites
 	var patterns string
 	err := q.QueryRow(`SELECT model_auto_adopt_min_sites, model_auto_adopt_patterns
@@ -76,8 +89,13 @@ func loadModelAdoptionRules(q sqlExecutor, channelID int64) (modelAdoptionRules,
 	if err != nil && err != sql.ErrNoRows {
 		return modelAdoptionRules{}, err
 	}
-	rules, err := parseModelAdoptionRules(minSites, patterns)
-	if err != nil || (minSites == 0 && channelID != 0) {
+	return parseModelAdoptionRules(minSites, patterns)
+}
+
+// 同步时只统计本渠道清单涉及的名称。变化面板传 0，批量计算所有待接入项的覆盖面。
+func loadModelAdoptionRules(q sqlExecutor, channelID int64) (modelAdoptionRules, error) {
+	rules, err := readModelAdoptionRules(q)
+	if err != nil || (rules.minSites == 0 && channelID != 0) {
 		return rules, err
 	}
 	// 同站点的多个渠道和密钥只计一次。未归属站点的旧渠道按渠道单独计数。

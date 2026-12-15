@@ -1,4 +1,4 @@
-import { ArrowRight, ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
+import { ArrowRight, ChevronDown, ChevronUp, RefreshCw, RotateCcw, Search } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Checkbox as HeroCheckbox, Input as HeroInput } from "@heroui/react";
@@ -38,12 +38,13 @@ const INVALIDATE = [
   ["missing-models"],
   ["channel-overviews"],
 ];
-type ChangePreset = "" | "additions" | "matches" | "removals" | "confirmed" | "partial" | "impact";
+type ChangePreset = "" | "additions" | "removals" | "confirmed" | "partial" | "impact";
 type Filters = {
   open: boolean;
   channel: string;
   kind: string;
   status: string;
+  days: string;
   query: string;
   preset: ChangePreset;
 };
@@ -52,12 +53,16 @@ const INITIAL: Filters = {
   channel: "",
   kind: "",
   status: "pending",
+  days: "",
   query: "",
   preset: "",
 };
 function readFilters(): Filters {
   try {
-    return { ...INITIAL, ...JSON.parse(sessionStorage.getItem("models.changes") || "{}") };
+    const saved = JSON.parse(sessionStorage.getItem("models.changes") || "{}");
+    // 旧版的「符合规则」筛选并入「新增待接入」。
+    if (saved?.preset === "matches") saved.preset = "additions";
+    return { ...INITIAL, ...saved };
   } catch {
     return INITIAL;
   }
@@ -69,15 +74,20 @@ function harmless(item: ModelChange): boolean {
 }
 
 function matchesPreset(item: ModelChange, preset: ChangePreset): boolean {
-  if (!preset) return true;
-  if (item.status !== "pending") return false;
-  if (preset === "additions") return item.kind === "added" && !item.adopted;
-  if (preset === "matches") return item.kind === "added" && !item.adopted && !!item.matches_rules;
-  if (item.kind !== "removed") return false;
-  if (preset === "removals") return true;
   if (preset === "confirmed") return item.confirmed === true;
   if (preset === "partial") return item.partial_keys === true;
-  return item.members.length > 0;
+  if (preset === "impact") return item.members.length > 0;
+  return true;
+}
+
+function matchesSearch(item: ModelChange, query: string): boolean {
+  if (!query || `${item.model_name} ${item.channel_name}`.toLowerCase().includes(query))
+    return true;
+  return item.members.some(
+    (member) =>
+      member.route_name.toLowerCase().includes(query) ||
+      member.model_pattern.toLowerCase().includes(query),
+  );
 }
 
 // Bindings a removal may delete outright: a wildcard pattern with no constant
@@ -129,7 +139,7 @@ export function ModelChangesPanel({
     onSuccess: discardDone,
   });
   const bulkAdopt = useAdminMutation({
-    mutationFn: (ids: number[]) => service.adoptModelChanges(ids, filters.preset === "matches"),
+    mutationFn: (ids: number[]) => service.adoptModelChanges(ids, false),
     invalidateKeys: INVALIDATE,
     toastOnError: false,
     onSuccess: ({ adopted, skipped }) => {
@@ -177,23 +187,28 @@ export function ModelChangesPanel({
     (item) => item.kind === "added" && !item.adopted,
   ).length;
   const pendingRemovals = pendingItems.filter((item) => item.kind === "removed").length;
-  const matching = pendingItems.filter((item) => matchesPreset(item, "matches"));
   const confirmedRemovals = pendingItems.filter(
     (item) => item.kind === "removed" && item.confirmed,
   ).length;
   const partialRemovals = pendingItems.filter(
     (item) => item.kind === "removed" && item.partial_keys,
   ).length;
+  const kind = filters.preset
+    ? filters.preset === "additions"
+      ? "added"
+      : "removed"
+    : filters.kind;
+  const query = filters.query.trim().toLowerCase();
+  const since = Date.now() - Number(filters.days) * 86_400_000;
   const visible = items.filter(
     (item) =>
       (!filters.channel || String(item.channel_id) === filters.channel) &&
-      (!filters.kind || item.kind === filters.kind) &&
+      (!kind || item.kind === kind) &&
       (!filters.status || item.status === filters.status) &&
+      (!filters.days || Date.parse(item.detected_at) >= since) &&
       !(filters.status === "pending" && item.kind === "added" && item.adopted) &&
       matchesPreset(item, filters.preset) &&
-      `${item.model_name} ${item.channel_name}`
-        .toLowerCase()
-        .includes(filters.query.trim().toLowerCase()),
+      matchesSearch(item, query),
   );
   const pagination = useClientPagination(visible, 20, "model-change-history");
   const pending = visible.filter((item) => item.status === "pending");
@@ -262,25 +277,25 @@ export function ModelChangesPanel({
       label: t(`modelChanges.${status}`),
     })),
   ];
+  const timeOptions: SelectOption[] = [
+    { value: "", label: t("modelChanges.allTime") },
+    { value: "1", label: t("modelChanges.lastDay") },
+    { value: "7", label: t("modelChanges.lastDays", { days: 7 }) },
+    { value: "30", label: t("modelChanges.lastDays", { days: 30 }) },
+  ];
+  const canReset = Boolean(
+    filters.query || filters.channel || kind || filters.days || filters.status !== INITIAL.status,
+  );
   const setFilter = (patch: Partial<Filters>) => {
-    setFilters((current) => {
-      const changesSelection = ["channel", "kind", "status", "query"].some((key) => key in patch);
-      return {
-        ...current,
-        ...patch,
-        ...(changesSelection && !("preset" in patch) ? { preset: "" as const } : {}),
-      };
-    });
+    setFilters((current) => ({ ...current, ...patch }));
     setSelected([]);
     pagination.setPage(1);
   };
   const togglePreset = (preset: Exclude<ChangePreset, "">) => {
     setFilter({
-      channel: "",
       open: true,
       kind: "",
       status: "pending",
-      query: "",
       preset: filters.preset === preset ? "" : preset,
     });
   };
@@ -333,17 +348,6 @@ export function ModelChangesPanel({
               >
                 <span>{t("modelChanges.summaryAddedLabel")}</span>
                 <strong>{pendingAdditions}</strong>
-              </button>
-            ) : null}
-            {matching.length > 0 || filters.preset === "matches" ? (
-              <button
-                type="button"
-                className={`model-change-summary-chip${filters.preset === "matches" ? " is-active" : ""}`}
-                aria-pressed={filters.preset === "matches"}
-                onClick={() => togglePreset("matches")}
-              >
-                <span>{t("modelChanges.matches")}</span>
-                <strong>{matching.length}</strong>
               </button>
             ) : null}
             {pendingRemovals > 0 ? (
@@ -420,22 +424,19 @@ export function ModelChangesPanel({
       {filters.open ? (
         <div id="model-change-history" className="model-change-history">
           <p className="muted">
-            {t(
-              filters.preset === "matches" ||
-                filters.preset === "additions" ||
-                filters.kind === "added"
-                ? "modelChanges.rulesHint"
-                : "modelChanges.hint",
-            )}
+            {t(kind === "added" ? "modelChanges.rulesHint" : "modelChanges.hint")}
           </p>
           <div className="model-change-filters">
-            <HeroInput
-              className="model-change-filter-search"
-              aria-label={t("modelChanges.search")}
-              placeholder={t("modelChanges.search")}
-              value={filters.query}
-              onChange={(e) => setFilter({ query: e.target.value })}
-            />
+            <div className="model-change-filter-search">
+              <Search aria-hidden="true" size={15} />
+              <HeroInput
+                type="search"
+                aria-label={t("modelChanges.searchChanges")}
+                placeholder={t("modelChanges.searchChanges")}
+                value={filters.query}
+                onChange={(e) => setFilter({ query: e.target.value })}
+              />
+            </div>
             <div className="model-change-filter-select">
               <SearchableSelect
                 ariaLabel={t("modelChanges.allChannels")}
@@ -448,8 +449,8 @@ export function ModelChangesPanel({
               <SearchableSelect
                 ariaLabel={t("modelChanges.kind")}
                 options={kindOptions}
-                value={filters.kind}
-                onChange={(value) => setFilter({ kind: value })}
+                value={kind}
+                onChange={(value) => setFilter({ kind: value, preset: "" })}
               />
             </div>
             <div className="model-change-filter-select">
@@ -457,9 +458,26 @@ export function ModelChangesPanel({
                 ariaLabel={t("modelChanges.status")}
                 options={statusOptions}
                 value={filters.status}
-                onChange={(value) => setFilter({ status: value })}
+                onChange={(value) => setFilter({ status: value, kind, preset: "" })}
               />
             </div>
+            <div className="model-change-filter-select">
+              <SearchableSelect
+                ariaLabel={t("modelChanges.detectedTime")}
+                options={timeOptions}
+                value={filters.days}
+                onChange={(value) => setFilter({ days: value })}
+              />
+            </div>
+            <Button
+              variant="secondary"
+              className="model-change-filter-reset"
+              disabled={!canReset}
+              onClick={() => setFilter({ ...INITIAL, open: true })}
+              icon={<RotateCcw size={14} aria-hidden="true" />}
+            >
+              {t("modelChanges.reset")}
+            </Button>
           </div>
           {pending.length ? (
             <div className="model-change-bulk">
@@ -523,16 +541,6 @@ export function ModelChangesPanel({
                     </span>
                   ))}
                 </>
-              ) : filters.preset === "matches" ? (
-                <Button
-                  disabled={busy}
-                  onClick={() => {
-                    bulkAdopt.reset();
-                    setAdoption(pending.map((item) => item.id));
-                  }}
-                >
-                  {t("modelChanges.adoptMatches", { count: pending.length })}
-                </Button>
               ) : harmlessVisible.length ? (
                 <Button
                   variant="secondary"
@@ -564,7 +572,7 @@ export function ModelChangesPanel({
               {pagination.pageItems.map((item) => (
                 <article
                   key={item.id}
-                  className={`model-change-row${item.kind === "added" ? " is-addition" : ""}`}
+                  className={`model-change-row ${item.kind === "added" ? "is-addition" : "is-removal"}`}
                 >
                   <div className="model-change-heading">
                     {item.status === "pending" ? (
@@ -588,10 +596,14 @@ export function ModelChangesPanel({
                     <span className={item.kind === "removed" ? "model-change-warning" : "muted"}>
                       {t(`modelChanges.${item.kind}`)}
                     </span>
-                    <span className="muted">{t(`modelChanges.${item.status}`)}</span>
-                    {item.status === "pending" && item.kind === "added" && item.matches_rules ? (
-                      <span className="model-change-match">{t("modelChanges.matches")}</span>
-                    ) : null}
+                    {item.status === "pending" &&
+                    item.kind === "added" &&
+                    item.matches_rules &&
+                    !item.adopted ? (
+                      <span className="model-change-match">{t("modelChanges.pendingAuto")}</span>
+                    ) : (
+                      <span className="muted">{t(`modelChanges.${item.status}`)}</span>
+                    )}
                     {item.status === "pending" && item.kind === "added" && item.adopted ? (
                       <span
                         className="live-trace-chain-hop is-ok"
@@ -616,95 +628,107 @@ export function ModelChangesPanel({
                         {t("modelChanges.missingFor", { days: missingDays(item) })}
                       </span>
                     ) : null}
+                    {item.kind === "removed" &&
+                    (item.confirmed ||
+                      item.partial_keys ||
+                      (item.flap_count ?? 0) > 0 ||
+                      item.runtime_blocked ||
+                      item.members.some((member) => !member.deletable)) ? (
+                      <span className="model-change-signals">
+                        {item.partial_keys ? (
+                          <span
+                            className="model-change-signal is-partial"
+                            title={t("modelChanges.partialKeysHint")}
+                          >
+                            {t("modelChanges.partialKeys")}
+                          </span>
+                        ) : null}
+                        {item.confirmed ? (
+                          <span
+                            className="model-change-signal is-confirmed"
+                            title={t("modelChanges.confirmedHint", { count: item.miss_count ?? 0 })}
+                          >
+                            {t("modelChanges.confirmedBadge")}
+                          </span>
+                        ) : null}
+                        {(item.flap_count ?? 0) > 0 ? (
+                          <span className="model-change-signal is-flap">
+                            {t("modelChanges.flap", { count: item.flap_count ?? 0 })}
+                          </span>
+                        ) : null}
+                        {item.runtime_blocked ? (
+                          <span
+                            className="model-change-signal is-runtime"
+                            title={t("modelChanges.blockedAtHint", {
+                              time: item.blocked_at
+                                ? new Date(item.blocked_at).toLocaleString()
+                                : "—",
+                            })}
+                          >
+                            {t("modelChanges.runtimeBlocked")}
+                          </span>
+                        ) : null}
+                        {item.members.some((member) => !member.deletable) ? (
+                          <span
+                            className="model-change-signal is-wildcard"
+                            title={t("modelChanges.discardWildcard")}
+                          >
+                            {t("modelChanges.wildcardImpact")}
+                          </span>
+                        ) : null}
+                      </span>
+                    ) : null}
                   </div>
-                  {item.kind === "removed" &&
-                  (item.confirmed ||
-                    item.partial_keys ||
-                    (item.flap_count ?? 0) > 0 ||
-                    item.runtime_blocked ||
-                    item.members.some((member) => !member.deletable)) ? (
-                    <div className="model-change-signals">
-                      {item.partial_keys ? (
-                        <span
-                          className="model-change-signal is-partial"
-                          title={t("modelChanges.partialKeysHint")}
-                        >
-                          {t("modelChanges.partialKeys")}
-                        </span>
-                      ) : null}
-                      {item.confirmed ? (
-                        <span
-                          className="model-change-signal is-confirmed"
-                          title={t("modelChanges.confirmedHint", { count: item.miss_count ?? 0 })}
-                        >
-                          {t("modelChanges.confirmedBadge")}
-                        </span>
-                      ) : null}
-                      {(item.flap_count ?? 0) > 0 ? (
-                        <span className="model-change-signal is-flap">
-                          {t("modelChanges.flap", { count: item.flap_count ?? 0 })}
-                        </span>
-                      ) : null}
-                      {item.runtime_blocked ? (
-                        <span
-                          className="model-change-signal is-runtime"
-                          title={t("modelChanges.blockedAtHint", {
-                            time: item.blocked_at
-                              ? new Date(item.blocked_at).toLocaleString()
-                              : "—",
-                          })}
-                        >
-                          {t("modelChanges.runtimeBlocked")}
-                        </span>
-                      ) : null}
-                      {item.members.some((member) => !member.deletable) ? (
-                        <span
-                          className="model-change-signal is-wildcard"
-                          title={t("modelChanges.discardWildcard")}
-                        >
-                          {t("modelChanges.wildcardImpact")}
-                        </span>
-                      ) : null}
-                    </div>
-                  ) : null}
                   {item.kind === "removed" ? (
                     <>
-                      {item.members.length ? (
-                        <ul className="model-change-impacts">
-                          {item.members.map((member) => (
-                            <li key={member.member_id}>
-                              <strong className="mono">{member.model_pattern}</strong>{" "}
-                              {member.route_name}{" "}
-                              <span className="muted">
-                                {t("modelChanges.member", {
-                                  group: formatGroupName(member.group_name, t),
-                                })}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : (
-                        <p className="muted">{t("modelChanges.noImpact")}</p>
-                      )}
-                      <p className="muted">
-                        {item.candidates.length
-                          ? t("modelChanges.candidates")
-                          : t("modelChanges.noCandidates")}
-                      </p>
-                      {item.candidates.length ? (
-                        <div className="model-change-candidates">
-                          {item.candidates.map((name) => (
-                            <code key={name}>{name}</code>
-                          ))}
+                      <div className="model-change-removal-layout">
+                        <div className="model-change-removal-impact">
+                          <span className="model-change-detail-label">
+                            {t("modelChanges.summaryAffectedLabel")}
+                          </span>
+                          {item.members.length ? (
+                            <ul className="model-change-impacts">
+                              {item.members.map((member) => (
+                                <li key={member.member_id}>
+                                  <strong className="mono">{member.model_pattern}</strong>
+                                  {member.route_name &&
+                                  member.route_name !== member.model_pattern ? (
+                                    <span>{member.route_name}</span>
+                                  ) : null}
+                                  <span className="model-change-group">
+                                    {t("modelChanges.member", {
+                                      group: formatGroupName(member.group_name, t),
+                                    })}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="muted">{t("modelChanges.noImpact")}</p>
+                          )}
                         </div>
-                      ) : null}
-                    </>
-                  ) : null}
-                  {item.status === "pending" ? (
-                    <div className="model-change-actions">
-                      {item.kind === "removed" ? (
-                        <>
+                        <div className="model-change-removal-candidates">
+                          <span className="model-change-detail-label">
+                            {t("modelChanges.sameSync")}
+                          </span>
+                          {item.candidates.length ? (
+                            <div
+                              className="model-change-candidates"
+                              title={t("modelChanges.candidates")}
+                            >
+                              {item.candidates.map((name) => (
+                                <code key={name}>{name}</code>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="muted">{t("modelChanges.noCandidates")}</p>
+                          )}
+                        </div>
+                      </div>
+                      {item.status === "pending" ? (
+                        <div className="model-change-actions">
                           <Button
+                            className="model-change-replace"
                             variant="secondary"
                             disabled={!item.members.length || directDiscard.isPending}
                             onClick={() => setReplacement([item])}
@@ -712,6 +736,7 @@ export function ModelChangesPanel({
                             {t("modelChanges.replace")}
                           </Button>
                           <Button
+                            className="model-change-discard"
                             variant="secondary"
                             disabled={!discardableMembers(item).length || directDiscard.isPending}
                             title={
@@ -729,9 +754,23 @@ export function ModelChangesPanel({
                                 : "modelChanges.discard",
                             )}
                           </Button>
-                        </>
+                          <Button
+                            variant="secondary"
+                            disabled={directDiscard.isPending}
+                            onClick={() => {
+                              ignore.reset();
+                              setIgnoreIds([item.id]);
+                            }}
+                          >
+                            {t("modelChanges.ignore")}
+                          </Button>
+                        </div>
                       ) : null}
-                      {item.kind === "added" && !item.adopted ? (
+                    </>
+                  ) : null}
+                  {item.status === "pending" && item.kind === "added" ? (
+                    <div className="model-change-actions">
+                      {!item.adopted ? (
                         <Button
                           className="model-change-adopt"
                           variant="secondary"
@@ -746,7 +785,6 @@ export function ModelChangesPanel({
                       ) : null}
                       <Button
                         variant="secondary"
-                        disabled={directDiscard.isPending}
                         onClick={() => {
                           ignore.reset();
                           setIgnoreIds([item.id]);

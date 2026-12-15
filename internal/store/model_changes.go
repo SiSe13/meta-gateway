@@ -27,7 +27,7 @@ const (
 	modelChangeFlapWindow = 30 * 24 * time.Hour
 )
 
-func recordModelChanges(tx sqlExecutor, input ReconcileInput, old []string, reviewInitial bool) error {
+func recordModelChanges(tx sqlExecutor, input ReconcileInput, old []string) error {
 	var baseline int
 	if err := tx.QueryRow(`SELECT COUNT(*) FROM discovery_snapshots WHERE channel_id=?`, input.ChannelID).Scan(&baseline); err != nil {
 		return err
@@ -65,7 +65,8 @@ func recordModelChanges(tx sqlExecutor, input ReconcileInput, old []string, revi
 	}
 	sort.Strings(additions)
 	candidates, _ := json.Marshal(additions)
-	if baseline > 0 || len(old) > 0 || reviewInitial {
+	// 两种模式首次同步都只建立基线，未接入的模型可以在渠道清单里勾选。
+	if baseline > 0 || len(old) > 0 {
 		names := []string{}
 		for m := range before {
 			if !after[m] {

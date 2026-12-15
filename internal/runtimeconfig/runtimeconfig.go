@@ -351,9 +351,7 @@ func New(cfg *config.Config, settingsStore *store.RuntimeSettingsStore, appliers
 		ImagesFailoverIncludeAmbiguous:   cfg.ImagesFailoverIncludeAmbiguous,
 		ImagesFailoverIncludeUncertain:   cfg.ImagesFailoverIncludeUncertain,
 		UpdateCheckEnabled:               cfg.UpdateCheckEnabled,
-		// No env knob: the bootstrap default for new channels is manual
-		// (discovery only fills the candidate snapshot until models are
-		// explicitly adopted); Admin can override it here.
+		// 新渠道默认仅自动接入符合全局规则的模型。
 		DefaultModelSyncMode:   domain.ModelSyncModeManual,
 		ModelAutoAdoptMinSites: store.DefaultModelAutoAdoptMinSites,
 		ProbeMaxTokens:         probe.DefaultMaxTokens,
@@ -1065,6 +1063,7 @@ func (c *Controller) rowToEditableWithEnv(row *store.RuntimeSettingsRow) Editabl
 	if editable.DefaultModelSyncMode == "" {
 		editable.DefaultModelSyncMode = c.env.DefaultModelSyncMode
 	}
+	editable.DefaultModelSyncMode = domain.NormalizeModelSyncMode(editable.DefaultModelSyncMode)
 	if editable.SiteProbeIntervalSeconds < 0 {
 		editable.SiteProbeIntervalSeconds = c.env.SiteProbeIntervalSeconds
 	}
@@ -1213,7 +1212,7 @@ func Validate(values Editable) error {
 		return fmt.Errorf("probe_concurrency must be between 0 and %d", probe.ConcurrencyCeiling)
 	}
 	if values.DefaultModelSyncMode != domain.NormalizeModelSyncMode(values.DefaultModelSyncMode) {
-		return fmt.Errorf("default_model_sync_mode must be auto, rules or manual")
+		return fmt.Errorf("default_model_sync_mode must be auto or manual")
 	}
 	if err := store.ValidateModelAdoptionRules(values.ModelAutoAdoptMinSites, values.ModelAutoAdoptPatterns); err != nil {
 		return err

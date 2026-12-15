@@ -405,16 +405,9 @@ func (h *RelayHandler) computeRawModels() []string {
 		}
 	}
 	if len(raw) == 0 {
-		// 仅全量自动同步的清单可兜底，按规则和手动模式都包含未接入的候选。
-		channels, err := h.db.Channel.ListEnabled()
-		if err == nil {
-			for _, channel := range channels {
-				if channel.ModelSyncMode != domain.ModelSyncModeAuto {
-					continue
-				}
-				for _, model := range strings.Split(channel.ModelsCSV, ",") {
-					add(model)
-				}
+		if names, err := h.db.Channel.AutoSyncModelNames(); err == nil {
+			for _, name := range names {
+				add(name)
 			}
 		}
 	}

@@ -5912,8 +5912,7 @@ td.actions {
   color: var(--muted-dark);
 }
 
-/* Sync-mode bar on the channel models panel: states the rule that governs
-   the adoption list right where models are adopted. */
+/* 站点模型管理弹窗的同步操作。 */
 .channel-models-syncbar {
   display: flex;
   align-items: center;
@@ -5930,21 +5929,9 @@ td.actions {
   border-color: color-mix(in srgb, var(--primary) 30%, var(--line));
   background: var(--primary-soft);
 }
-.channel-models-syncbar-copy {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-.channel-models-syncbar-copy strong {
+.channel-models-syncbar > strong {
   font-size: 12.5px;
   color: var(--ink);
-}
-.channel-models-syncbar-copy span {
-  font-size: 12px;
-  line-height: 1.55;
-  color: var(--muted);
 }
 .channel-models-syncbar-switch {
   display: inline-flex;
@@ -5988,29 +5975,6 @@ td.actions {
 }
 .channel-models-tip {
   margin: -2px 0 10px;
-}
-.channel-models-upstream-summary {
-  display: flex;
-  align-items: flex-start;
-  gap: 4px 10px;
-  margin: -2px 0 10px;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.6;
-}
-.channel-models-upstream-summary strong {
-  flex: 0 0 auto;
-  color: var(--ink);
-  font-weight: 600;
-}
-.channel-models-upstream-names {
-  display: block;
-  max-height: 58px;
-  min-width: 0;
-  overflow: auto;
-  overflow-wrap: anywhere;
-  color: var(--primary);
-  font-size: 11px;
 }
 .detail-section-actions {
   display: flex;

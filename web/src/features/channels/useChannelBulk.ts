@@ -53,17 +53,6 @@ export function useChannelBulk({
     },
   });
 
-  const rules = useAdminMutation({
-    mutationFn: (ids: number[]) =>
-      runBatch(ids, (id) => service.updateChannel(id, { model_sync_mode: "rules" })),
-    invalidateKeys: [...invalidateKeys],
-    onSuccess: ({ ok, total, failures: failed }) => {
-      report("channels.bulkRulesDone", ok, total);
-      setSelected(new Set(failed.map((failure) => failure.item)));
-      setFailures(failed);
-    },
-  });
-
   const status = useAdminMutation({
     mutationFn: async (input: { ids: number[]; status: "enabled" | "disabled" }) =>
       runBatch(input.ids, (id) => {
@@ -87,8 +76,7 @@ export function useChannelBulk({
   return {
     failures,
     sync,
-    rules,
     status,
-    busy: sync.isPending || rules.isPending || status.isPending,
+    busy: sync.isPending || status.isPending,
   };
 }

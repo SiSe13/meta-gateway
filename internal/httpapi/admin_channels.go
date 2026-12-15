@@ -390,7 +390,7 @@ func (h *AdminHandler) updateChannel(w http.ResponseWriter, r *http.Request) {
 	if patch.ModelSyncMode != nil {
 		mode := strings.ToLower(strings.TrimSpace(*patch.ModelSyncMode))
 		if mode != domain.NormalizeModelSyncMode(mode) {
-			writeError(w, http.StatusBadRequest, "model_sync_mode must be auto, rules or manual")
+			writeError(w, http.StatusBadRequest, "model_sync_mode must be auto or manual")
 			return
 		}
 		ch.ModelSyncMode = mode

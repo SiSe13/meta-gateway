@@ -214,16 +214,35 @@ describe("ChannelModelsPanel", () => {
     vi.unstubAllGlobals();
   });
 
-  it("sync bar reflects the channel's saved sync mode", async () => {
+  it("在站点管理弹窗切换同步模式，只保存当前渠道的模式并回显", async () => {
     stubPanelEndpoints();
-    renderPanel();
+    const original = globalThis.fetch;
+    let channel = CHANNEL;
+    const writes: unknown[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === "/admin/channels/5" && init?.method === "PUT") {
+        const patch = JSON.parse(String(init.body));
+        writes.push(patch);
+        channel = { ...channel, ...patch };
+        return jsonResponse(channel);
+      }
+      if (String(input) === "/admin/channels") return jsonResponse([channel]);
+      return original(input, init);
+    });
+    renderPanel(5, true);
 
-    const manual = await screen.findByRole("button", { name: "按需勾选" });
+    const group = within(await screen.findByRole("radiogroup", { name: "模型同步" }));
+    expect(group.getAllByRole("button")).toHaveLength(2);
+    const manual = group.getByRole("button", { name: "按需勾选" });
+    const auto = group.getByRole("button", { name: "自动同步" });
+    await waitFor(() => expect(auto).toBeEnabled());
     expect(manual).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "自动同步" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
+    fireEvent.click(auto);
+    await waitFor(() => expect(auto).toHaveAttribute("aria-pressed", "true"));
+    await waitFor(() => expect(manual).toBeEnabled());
+    fireEvent.click(manual);
+    await waitFor(() => expect(manual).toHaveAttribute("aria-pressed", "true"));
+    expect(writes).toEqual([{ model_sync_mode: "auto" }, { model_sync_mode: "manual" }]);
   });
 
   it.each([{ syncedModels: ["gpt-4o"] }, { syncedModels: [] }])(
@@ -381,6 +400,25 @@ describe("ChannelModelsPanel", () => {
       expect(deletions.some((d) => /\/admin\/route-members\/23\/empty-route$/.test(d))).toBe(true);
     });
     expect(deletions.filter((d) => d.includes("/admin/route-members/")).length).toBe(2);
+  });
+
+  it("按需勾选下取消命中规则的模型会保留停用记录", async () => {
+    const deletions: string[] = [];
+    const puts: string[] = [];
+    stubPanelEndpoints(deletions, puts);
+    const original = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes("/admin/discovery/models")) {
+        return jsonResponse(MODELS.map((model) => ({ ...model, matches_rules: model.id === 1 })));
+      }
+      return original(input, init);
+    });
+    renderPanel();
+    await expandAllGroups();
+    const row = modelList().getByText("gpt-4o").closest("li")!;
+    fireEvent.click(within(row).getByRole("checkbox"));
+    await waitFor(() => expect(puts).toContain("/admin/route-members/21"));
+    expect(deletions).toHaveLength(0);
   });
 
   it("auto-sync channels keep the park semantic on uncheck", async () => {
@@ -569,23 +607,31 @@ describe("ChannelModelsPanel", () => {
     expect(within(filter).getAllByRole("button")[0]).toHaveTextContent("5");
   });
 
-  it("lists the exact models returned by the latest upstream sync", async () => {
-    const upstreamModels = MODELS.slice(0, 2);
-    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
-      const path = String(input);
-      if (path.includes("/admin/channels")) return jsonResponse([CHANNEL, AUTO_CHANNEL]);
-      if (path.includes("/admin/discovery/models")) return jsonResponse(upstreamModels);
-      if (path.includes("/admin/routes/overview")) return jsonResponse(ROUTE_OVERVIEWS);
-      return jsonResponse({ error: "unexpected" }, 500);
-    });
-    renderPanel(5, true);
-
-    const label = await screen.findByText("最近成功同步的上游清单（2）：");
-    const summary = label.closest(".channel-models-upstream-summary")!;
-    expect(summary).toHaveTextContent("gpt-4o");
-    expect(summary).toHaveTextContent("deepseek-chat");
-    expect(summary).not.toHaveTextContent("grok-2");
-  });
+  it.each([false, true])(
+    "上游清单默认折叠，展开显示全部上游模型，独立于下方筛选 (弹窗 %s)",
+    async (inDialog) => {
+      stubPanelEndpoints();
+      renderPanel(5, inDialog);
+      const title = await screen.findByText("最近成功同步的上游清单");
+      const details = title.closest("details")!;
+      if (!inDialog) expect(screen.queryByText("模型同步")).not.toBeInTheDocument();
+      expect(details).not.toHaveAttribute("open");
+      expect(title.closest("summary")).toHaveTextContent("3");
+      const search = screen.getByRole("searchbox");
+      fireEvent.change(search, { target: { value: "gpt" } });
+      expect(queryModelName("grok-2")).not.toBeInTheDocument();
+      fireEvent.click(title);
+      expect(details).toHaveAttribute("open");
+      expect(
+        within(details)
+          .getAllByRole("listitem")
+          .map((item) => item.textContent),
+      ).toEqual(MODELS.map((model) => model.model_name));
+      fireEvent.click(title);
+      expect(details).not.toHaveAttribute("open");
+      expect(search).toHaveValue("gpt");
+    },
+  );
 
   it("allows setting an alias on an attached model that is missing from discovery", async () => {
     const customRoute = {
