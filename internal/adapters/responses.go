@@ -57,29 +57,35 @@ func anthropicToolUseBlocks(calls []chatConvCall) []map[string]any {
 	return blocks
 }
 
+// ResponsesReasoning 供协议转换和网关等待策略识别原生持续推理请求。
+type ResponsesReasoning struct {
+	Effort       string `json:"effort"`
+	Summary      string `json:"summary"`
+	Experimental struct {
+		Persistent *struct{} `json:"persistent"`
+	} `json:"experimental"`
+}
+
 // responsesRequest is the subset of the Responses request document the
 // translator round-trips. Unknown fields are dropped, never forwarded
 // half-way: a chat upstream would reject them anyway.
 type responsesRequest struct {
-	PreviousResponseID string          `json:"previous_response_id"`
-	Conversation       json.RawMessage `json:"conversation"`
-	Background         bool            `json:"background"`
-	Model              string          `json:"model"`
-	Instructions       any             `json:"instructions"`
-	Input              json.RawMessage `json:"input"`
-	MaxOutputTokens    *int            `json:"max_output_tokens"`
-	Temperature        *float64        `json:"temperature"`
-	TopP               *float64        `json:"top_p"`
-	Stop               json.RawMessage `json:"stop"`
-	Stream             bool            `json:"stream"`
-	Tools              []responsesTool `json:"tools"`
-	ToolChoice         json.RawMessage `json:"tool_choice"`
-	ParallelCalls      *bool           `json:"parallel_tool_calls"`
-	Reasoning          *struct {
-		Effort  string `json:"effort"`
-		Summary string `json:"summary"`
-	} `json:"reasoning"`
-	Text *struct {
+	PreviousResponseID string              `json:"previous_response_id"`
+	Conversation       json.RawMessage     `json:"conversation"`
+	Background         bool                `json:"background"`
+	Model              string              `json:"model"`
+	Instructions       any                 `json:"instructions"`
+	Input              json.RawMessage     `json:"input"`
+	MaxOutputTokens    *int                `json:"max_output_tokens"`
+	Temperature        *float64            `json:"temperature"`
+	TopP               *float64            `json:"top_p"`
+	Stop               json.RawMessage     `json:"stop"`
+	Stream             bool                `json:"stream"`
+	Tools              []responsesTool     `json:"tools"`
+	ToolChoice         json.RawMessage     `json:"tool_choice"`
+	ParallelCalls      *bool               `json:"parallel_tool_calls"`
+	Reasoning          *ResponsesReasoning `json:"reasoning"`
+	Text               *struct {
 		Format json.RawMessage `json:"format"`
 	} `json:"text"`
 }
@@ -143,6 +149,9 @@ func ResponsesToChatReport(body []byte) ([]byte, []string, error) {
 	}
 	if req.PreviousResponseID != "" || req.Background || (len(req.Conversation) > 0 && string(req.Conversation) != "null") {
 		return nil, nil, fmt.Errorf("%w: stored conversation and background execution require a native Responses upstream", ErrUnsupportedFeature)
+	}
+	if req.Reasoning != nil && req.Reasoning.Experimental.Persistent != nil {
+		return nil, nil, fmt.Errorf("%w: persistent reasoning requires a native Responses upstream", ErrUnsupportedFeature)
 	}
 	// Keep the function tools; note the rest. A forced tool_choice naming a
 	// dropped tool cannot be honoured, and that one IS refused: the request would

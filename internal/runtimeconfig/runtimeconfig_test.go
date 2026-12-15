@@ -769,6 +769,7 @@ func TestOutboundLimitsFollowEditableAndFallBackToEnv(t *testing.T) {
 		RoutingConcurrencyLimit:       64,
 		OutboundConnectTimeout:        10 * time.Second,
 		OutboundResponseHeaderTimeout: 60 * time.Second,
+		OutboundReasoningTimeout:      300 * time.Second,
 		OutboundImageHeaderTimeout:    300 * time.Second,
 		OutboundTLSHandshakeTimeout:   10 * time.Second,
 		OutboundMaxIdleConns:          512,
@@ -782,7 +783,7 @@ func TestOutboundLimitsFollowEditableAndFallBackToEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Bootstrap applies the deployment values.
-	if applied.HeaderTimeout != 60*time.Second || applied.ImageHeaderTimeout != 300*time.Second {
+	if applied.HeaderTimeout != 60*time.Second || applied.ImageHeaderTimeout != 300*time.Second || applied.ReasoningTimeout != 300*time.Second {
 		t.Fatalf("bootstrap limits = %+v, want the deployment values", applied)
 	}
 
@@ -790,38 +791,43 @@ func TestOutboundLimitsFollowEditableAndFallBackToEnv(t *testing.T) {
 	// baseline mirrors a valid full settings document; only the outbound fields
 	// are the subject here.
 	next := Editable{
-		RetryTimes:                   5,
-		CrossChannelFailoverEnabled:  false,
-		CooldownSeconds:              60,
-		CheckinEnabled:               true,
-		CheckinCron:                  "15 7 * * 1-5",
-		RelayRatePerMinute:           100,
-		RelayRateBurst:               10,
-		AdminRatePerMinute:           50,
-		AdminRateBurst:               5,
-		AuditRetentionDays:           7,
-		AuditRetentionRows:           500,
-		StableFirstDenominator:       25,
-		StableFirstPromoteRequests:   100,
-		RoutingConcurrencyLimit:      64,
-		WebhookThrottleSeconds:       300,
-		StickyEnabled:                true,
-		StickyTTLMinutes:             60,
-		HealthSweepEnabled:           true,
-		HealthSweepIntervalSeconds:   120,
-		HealthSweepJitterSeconds:     5,
-		HealthSweepDegradedMs:        1000,
-		HealthSweepConcurrency:       2,
-		HealthSweepTimeoutSeconds:    10,
-		ChannelRetryTimes:            3,
-		SiteProbeIntervalSeconds:     300,
-		SiteProbeJitterSeconds:       15,
-		OutboundHeaderTimeoutSeconds: 180,
-		OutboundMaxIdleConnsPerHost:  256,
+		RetryTimes:                      5,
+		CrossChannelFailoverEnabled:     false,
+		CooldownSeconds:                 60,
+		CheckinEnabled:                  true,
+		CheckinCron:                     "15 7 * * 1-5",
+		RelayRatePerMinute:              100,
+		RelayRateBurst:                  10,
+		AdminRatePerMinute:              50,
+		AdminRateBurst:                  5,
+		AuditRetentionDays:              7,
+		AuditRetentionRows:              500,
+		StableFirstDenominator:          25,
+		StableFirstPromoteRequests:      100,
+		RoutingConcurrencyLimit:         64,
+		WebhookThrottleSeconds:          300,
+		StickyEnabled:                   true,
+		StickyTTLMinutes:                60,
+		HealthSweepEnabled:              true,
+		HealthSweepIntervalSeconds:      120,
+		HealthSweepJitterSeconds:        5,
+		HealthSweepDegradedMs:           1000,
+		HealthSweepConcurrency:          2,
+		HealthSweepTimeoutSeconds:       10,
+		ChannelRetryTimes:               3,
+		SiteProbeIntervalSeconds:        300,
+		SiteProbeJitterSeconds:          15,
+		OutboundHeaderTimeoutSeconds:    180,
+		OutboundReasoningTimeoutSeconds: 900,
+		OutboundMaxIdleConnsPerHost:     256,
 	}
 	snap, err := controller.Update(next)
 	if err != nil {
 		t.Fatal(err)
+	}
+	row, err := db.RuntimeSettings.Get()
+	if err != nil || row.OutboundReasoningTimeoutSeconds != 900 || applied.ReasoningTimeout != 900*time.Second {
+		t.Fatalf("reasoning timeout: row=%+v applied=%+v err=%v", row, applied, err)
 	}
 	if applied.HeaderTimeout != 180*time.Second {
 		t.Fatalf("header timeout = %v, want 3m", applied.HeaderTimeout)
@@ -846,7 +852,7 @@ func TestOutboundLimitsFollowEditableAndFallBackToEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if applied.HeaderTimeout != 60*time.Second || applied.MaxIdleConnsPerHost != 64 {
+	if applied.HeaderTimeout != 60*time.Second || applied.MaxIdleConnsPerHost != 64 || applied.ReasoningTimeout != 300*time.Second {
 		t.Fatalf("after clear = %+v, want the deployment values", applied)
 	}
 	if cleared.Editable.OutboundHeaderTimeoutSeconds != 60 {

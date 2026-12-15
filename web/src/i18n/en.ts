@@ -2495,6 +2495,9 @@ export const en: Dict = {
   "logsPage.replayReason.retry_policy_terminal": "The retry policy does not allow another attempt",
   "logsPage.replayReason.error_rule_passthrough":
     "An error rule matched; the upstream error was returned directly",
+  "logsPage.replayReason.transport_rule_failover":
+    "A transport rule allowed switching directly to another channel",
+  "logsPage.replayReason.transport_rule_stop": "A transport rule stopped retries",
   "logsPage.replayReason.image_failover_disabled": "Image failover is disabled",
   "logsPage.replayReason.image_failure_not_replayable":
     "The image result is uncertain and cannot be safely replayed",
@@ -3518,6 +3521,9 @@ export const en: Dict = {
   "ops.runtime.outboundHeaderTimeout": "Response-header timeout (s)",
   "ops.runtime.outboundHeaderTimeoutHint":
     "How long to wait for upstream response headers (streaming bodies are not covered). 0 = deployment default (60); raise it for a slow non-streaming upstream.",
+  "ops.runtime.outboundReasoningTimeout": "Long reasoning wait (s)",
+  "ops.runtime.outboundReasoningTimeoutHint":
+    "Extends header, first-byte and stream idle waits for xhigh, max, persistent reasoning and background Responses. 0 uses the deployment default (300 seconds). Maximum 3600 seconds. Persistent and background tasks are never replayed automatically.",
   "ops.runtime.outboundImageHeaderTimeout": "Image header timeout (s)",
   "ops.runtime.outboundImageHeaderTimeoutHint":
     "Image generation and edits only; they are far slower than chat. 0 = deployment default (300).",
@@ -3881,7 +3887,16 @@ export const en: Dict = {
   "ops.guard.replacement": "Replacement text",
   "ops.guard.excludeChannels": "Excluded channels",
   "ops.errorRules.lede":
-    "Configure handling by upstream status code and error keyword. Unmatched errors keep the default retry and failover behavior.",
+    "Match an upstream HTTP response or a transport failure. Unmatched errors keep the default retry and failover behavior.",
+  "ops.errorRules.type.label": "Failure type",
+  "ops.errorRules.type.http": "HTTP status and keyword",
+  "ops.errorRules.type.response_header_timeout": "Response header timeout",
+  "ops.errorRules.type.connection_failed": "Upstream connection failed",
+  "ops.errorRules.type.connection_interrupted": "Connection interrupted",
+  "ops.errorRules.type.first_byte_timeout": "Stream first-byte timeout",
+  "ops.errorRules.stop": "Stop retries",
+  "ops.errorRules.transportRisk":
+    "Chat and completion requests can switch channels only before output reaches the client. Resending may duplicate tool execution or charges if the upstream already processed the request.",
   "ops.errorRules.hint":
     "Use a specific 4xx/5xx status code; 0 still means any 4xx. Match by an error-body keyword: passthrough or rewrite stops failover; failover on match allows switching subject to request replay safety and records the channel failure; ignore monitor keeps failover without cooldown or failure counters. Responses 503 only switches channels when a keyword rule matches and selects failover or ignore monitor; unmatched 503 responses are not replayed across channels. Changes apply immediately.",
   "ops.errorRules.empty":

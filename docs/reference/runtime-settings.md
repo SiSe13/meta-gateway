@@ -71,6 +71,7 @@
 | `keepalive_default_idle_days` | KeepaliveDefaultIdleDays | int | — |
 | `outbound_connect_timeout_seconds` | OutboundConnectTimeoutSeconds | int | Outbound client limits. They are runtime settings because the header ceiling is what decides whether a slow upstream dies at 60s: the image endpoints needed 5 minutes and the fix used to require a .env edit and a container recreate. 0 = the deployment default (OUTBOUND_* in the environment); a non-zero value is an override that survives restarts. |
 | `outbound_header_timeout_seconds` | OutboundHeaderTimeoutSeconds | int | — |
+| `outbound_reasoning_timeout_seconds` | OutboundReasoningTimeoutSeconds | int | — |
 | `outbound_image_header_timeout_seconds` | OutboundImageHeaderTimeoutSeconds | int | — |
 | `outbound_tls_timeout_seconds` | OutboundTLSTimeoutSeconds | int | — |
 | `outbound_max_idle_conns` | OutboundMaxIdleConns | int | — |

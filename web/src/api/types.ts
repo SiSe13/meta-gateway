@@ -1204,6 +1204,7 @@ export interface CatalogPolicyInput {
 export interface ErrorPassRule {
   id?: number;
   name: string;
+  error_type?: "http" | import("../lib/transportErrors").TransportType;
   status_code: number; // 0 = any 4xx; explicit 4xx/5xx status codes are supported
   keyword: string;
   model_glob: string;
@@ -1429,6 +1430,7 @@ export interface RuntimeEditableSettings {
   // and a non-zero value is a live override.
   outbound_connect_timeout_seconds: number;
   outbound_header_timeout_seconds: number;
+  outbound_reasoning_timeout_seconds: number;
   outbound_image_header_timeout_seconds: number;
   outbound_tls_timeout_seconds: number;
   outbound_max_idle_conns: number;

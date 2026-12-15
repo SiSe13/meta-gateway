@@ -116,6 +116,7 @@ type RuntimeSettingsRow struct {
 	// the header ceiling is what decides whether a slow upstream dies at 60s.
 	OutboundConnectTimeoutSeconds     int
 	OutboundHeaderTimeoutSeconds      int
+	OutboundReasoningTimeoutSeconds   int
 	OutboundImageHeaderTimeoutSeconds int
 	OutboundTLSTimeoutSeconds         int
 	OutboundMaxIdleConns              int
@@ -167,6 +168,7 @@ func (s *RuntimeSettingsStore) Get() (*RuntimeSettingsRow, error) {
 		       site_news_interval_seconds,
 		       keepalive_enabled, keepalive_check_interval_seconds, keepalive_default_idle_days,
 		       outbound_connect_timeout_seconds, outbound_header_timeout_seconds,
+		       outbound_reasoning_timeout_seconds,
 		       outbound_image_header_timeout_seconds, outbound_tls_timeout_seconds,
 		       outbound_max_idle_conns, outbound_max_idle_conns_per_host,
 		       relay_max_body_mb, relay_max_image_mb,
@@ -198,7 +200,7 @@ func (s *RuntimeSettingsStore) Get() (*RuntimeSettingsRow, error) {
 		probeChannels, probeModels                                                         sql.NullString
 		siteProbeInterval, siteProbeJitter, siteNewsInterval                               sql.NullInt64
 		keepaliveEnabled, keepaliveCheckInterval, keepaliveDefaultIdle                     sql.NullInt64
-		outboundConnect, outboundHeader, outboundImageHeader                               sql.NullInt64
+		outboundConnect, outboundHeader, outboundReasoning, outboundImageHeader            sql.NullInt64
 		outboundTLS, outboundIdle, outboundIdlePerHost                                     sql.NullInt64
 		relayBodyMB, relayImageMB                                                          sql.NullInt64
 		cron, updated                                                                      sql.NullString
@@ -222,7 +224,7 @@ func (s *RuntimeSettingsStore) Get() (*RuntimeSettingsRow, error) {
 		&probeChannels, &probeModels,
 		&siteProbeInterval, &siteProbeJitter, &siteNewsInterval,
 		&keepaliveEnabled, &keepaliveCheckInterval, &keepaliveDefaultIdle,
-		&outboundConnect, &outboundHeader, &outboundImageHeader,
+		&outboundConnect, &outboundHeader, &outboundReasoning, &outboundImageHeader,
 		&outboundTLS, &outboundIdle, &outboundIdlePerHost,
 		&relayBodyMB, &relayImageMB,
 		&updated,
@@ -483,6 +485,7 @@ func (s *RuntimeSettingsStore) Get() (*RuntimeSettingsRow, error) {
 	if outboundHeader.Valid {
 		out.OutboundHeaderTimeoutSeconds = int(outboundHeader.Int64)
 	}
+	out.OutboundReasoningTimeoutSeconds = int(outboundReasoning.Int64)
 	if outboundImageHeader.Valid {
 		out.OutboundImageHeaderTimeoutSeconds = int(outboundImageHeader.Int64)
 	}
@@ -558,6 +561,7 @@ func (s *RuntimeSettingsStore) Save(settings *RuntimeSettingsRow) error {
 			site_news_interval_seconds,
 			keepalive_enabled, keepalive_check_interval_seconds, keepalive_default_idle_days,
 			outbound_connect_timeout_seconds, outbound_header_timeout_seconds,
+			outbound_reasoning_timeout_seconds,
 			outbound_image_header_timeout_seconds, outbound_tls_timeout_seconds,
 			outbound_max_idle_conns, outbound_max_idle_conns_per_host,
 			relay_max_body_mb, relay_max_image_mb,
@@ -589,7 +593,7 @@ func (s *RuntimeSettingsStore) Save(settings *RuntimeSettingsRow) error {
 			?, ?, ?,
 			?, ?, ?,
 			?, ?, ?,
-			?, ?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?, ?, ?,
 			?, ?,
 			datetime('now')
 		)
@@ -656,6 +660,7 @@ func (s *RuntimeSettingsStore) Save(settings *RuntimeSettingsRow) error {
 			keepalive_default_idle_days = excluded.keepalive_default_idle_days,
 			outbound_connect_timeout_seconds = excluded.outbound_connect_timeout_seconds,
 			outbound_header_timeout_seconds = excluded.outbound_header_timeout_seconds,
+			outbound_reasoning_timeout_seconds = excluded.outbound_reasoning_timeout_seconds,
 			outbound_image_header_timeout_seconds = excluded.outbound_image_header_timeout_seconds,
 			outbound_tls_timeout_seconds = excluded.outbound_tls_timeout_seconds,
 			outbound_max_idle_conns = excluded.outbound_max_idle_conns,
@@ -725,6 +730,7 @@ func (s *RuntimeSettingsStore) Save(settings *RuntimeSettingsRow) error {
 		settings.KeepaliveDefaultIdleDays,
 		settings.OutboundConnectTimeoutSeconds,
 		settings.OutboundHeaderTimeoutSeconds,
+		settings.OutboundReasoningTimeoutSeconds,
 		settings.OutboundImageHeaderTimeoutSeconds,
 		settings.OutboundTLSTimeoutSeconds,
 		settings.OutboundMaxIdleConns,

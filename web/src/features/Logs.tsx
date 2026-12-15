@@ -13,6 +13,7 @@ import { PaginationBar } from "../components/PaginationBar";
 import { EntityState } from "../components/EntityState";
 import { TimeRangePicker, useUrlTimeRange } from "../components/TimeRangePicker";
 import { categorizeError } from "../errorCatalog";
+import { isTransportType } from "../lib/transportErrors";
 import {
   Button,
   DataTable,
@@ -403,7 +404,11 @@ function FailoverTrail({
             ) : null}
             <span
               className={`log-failover-hop${hop.status >= 400 ? " is-bad" : " is-ok"}`}
-              title={hop.error_detail || hop.error_brief || undefined}
+              title={
+                isTransportType(hop.error_detail)
+                  ? t(`ops.errorRules.type.${hop.error_detail}`)
+                  : hop.error_detail || hop.error_brief || undefined
+              }
             >
               <span className="log-failover-channel">{label}</span>
               {hop.status >= 400 ? <span className="log-failover-code">{hop.status}</span> : null}
@@ -461,7 +466,11 @@ function FailoverDetail({
                 </span>
               </div>
               {hop.error_detail ? (
-                <pre className="log-failover-error">{hop.error_detail}</pre>
+                <pre className="log-failover-error">
+                  {isTransportType(hop.error_detail)
+                    ? t(`ops.errorRules.type.${hop.error_detail}`)
+                    : hop.error_detail}
+                </pre>
               ) : hop.error_brief ? (
                 <code className="log-failover-error-brief">
                   {t(`logsPage.errorClass.${categorizeError(hop.error_brief).class}`)}
@@ -1640,7 +1649,9 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                               />
                               {log.error_brief ? (
                                 <span className="log-error-label" title={log.error_brief}>
-                                  {errorLabel(log.error_brief)}
+                                  {isTransportType(log.error_detail)
+                                    ? t(`ops.errorRules.type.${log.error_detail}`)
+                                    : errorLabel(log.error_brief)}
                                 </span>
                               ) : null}
                             </span>
@@ -1776,7 +1787,11 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                                       <strong>{t("logsPage.errorDetail")}</strong>
                                       <code>HTTP {log.status}</code>
                                     </div>
-                                    <pre>{log.error_detail}</pre>
+                                    <pre>
+                                      {isTransportType(log.error_detail)
+                                        ? t(`ops.errorRules.type.${log.error_detail}`)
+                                        : log.error_detail}
+                                    </pre>
                                   </div>
                                 ) : null}
                                 <LogDetails log={log} />

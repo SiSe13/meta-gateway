@@ -61,11 +61,13 @@ func NewWithClient(client *http.Client) *Relay {
 type Result struct {
 	// WrittenWithoutReply 表示传输已进入请求写出阶段但未收到响应；用于保守判断重放风险。
 	WrittenWithoutReply bool
-	AttemptLogID        int64
-	StatusCode          int
-	Body                io.ReadCloser
-	Header              http.Header
-	LatencyMs           int
+	// WriteIncomplete 表示已开始上传，但未确认完整写出，不能当作等待响应头超时。
+	WriteIncomplete bool
+	AttemptLogID    int64
+	StatusCode      int
+	Body            io.ReadCloser
+	Header          http.Header
+	LatencyMs       int
 	// FirstByteMs is the time from relay start to the first streamed byte
 	// (stream responses only; 0 when unknown). Populated by the proxy after
 	// its first-chunk peek.
@@ -144,15 +146,22 @@ func (r *Relay) ForwardWithHeaders(ctx context.Context, method, upstreamURL stri
 		}
 		client = &copy
 	}
-	var writeAttempted atomic.Bool
-	trace := &httptrace.ClientTrace{WroteRequest: func(httptrace.WroteRequestInfo) {
-		// 写出回调即视为可能已部分发送，避免把写入错误误判成未触达上游。
-		writeAttempted.Store(true)
-	}}
+	var writeAttempted, writeComplete atomic.Bool
+	trace := &httptrace.ClientTrace{
+		WroteHeaders: func() { writeAttempted.Store(true) },
+		WroteRequest: func(info httptrace.WroteRequestInfo) {
+			writeAttempted.Store(true)
+			writeComplete.Store(info.Err == nil)
+		},
+	}
 	resp, err := client.Do(httpReq.WithContext(httptrace.WithClientTrace(ctx, trace)))
 	latency := int(time.Since(start).Milliseconds())
 	if err != nil {
-		return &Result{LatencyMs: latency, WrittenWithoutReply: writeAttempted.Load(), Err: fmt.Errorf("relay: do: %w", err)}
+		attempted := writeAttempted.Load()
+		return &Result{
+			LatencyMs: latency, WrittenWithoutReply: attempted, WriteIncomplete: attempted && !writeComplete.Load(),
+			Err: fmt.Errorf("relay: do: %w", err),
+		}
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {

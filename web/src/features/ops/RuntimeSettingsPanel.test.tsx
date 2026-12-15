@@ -190,6 +190,39 @@ it("shows the same Chinese failover action in the rule list and editor", async (
   expect(dialog.getByText("匹配后故障转移")).toBeVisible();
 });
 
+it("creates a transport error rule without HTTP-only match fields", async () => {
+  const server = runtimeServer(() => payload());
+  let saved: Record<string, unknown> | undefined;
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) === "/admin/error-rules") {
+      if (init?.method === "POST") {
+        saved = JSON.parse(String(init.body)) as Record<string, unknown>;
+        return Response.json({ ...saved, id: 1 });
+      }
+      return Response.json({ items: [] });
+    }
+    return server.fetcher(input, init);
+  });
+  mount(<RuntimeSettingsPanel />, undefined, ["/settings?tab=runtime&section=errorRules"]);
+  fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Add rule" }));
+  fireEvent.change(dialog.getByRole("textbox", { name: "Name" }), {
+    target: { value: "Slow GPT" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Failure type" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Response header timeout" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Action" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Fail over on match" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(saved).toBeDefined());
+  expect(saved).toMatchObject({
+    error_type: "response_header_timeout",
+    action: "failover",
+    status_code: 0,
+    keyword: "",
+  });
+});
+
 it("shows Chinese alert metric and operator labels while saving raw API codes", async () => {
   const server = runtimeServer(() => payload());
   const rule: AlertRule = {

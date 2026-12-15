@@ -7,7 +7,7 @@
 默认值列来自 `internal/config/config.go` 里的字面量。显示为空表示该变量没有字面量默认值（例如 `MASTER_KEY` 必须显式提供）；显示为包限定名（如 `time.Minute`）表示默认值在代码里是计算得出的。
 `MASTER_KEY` 必须显式配置。新部署不需要 `ADMIN_TOKEN`，首次访问控制台时创建管理员账号；旧部署仍可保留该配置以完成登录迁移。
 
-共 **107** 个环境变量。
+共 **108** 个环境变量。
 
 | 变量 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
@@ -66,6 +66,7 @@
 | `OUTBOUND_IMAGE_HEADER_TIMEOUT_SECONDS` | 整数（秒） | 300 | OutboundImageHeaderTimeout is the response-header ceiling for the image endpoints, which are slower by nature and never retried. |
 | `OUTBOUND_MAX_IDLE_CONNS` | 整数 | 512 | OutboundMaxIdleConns is the total outbound idle connection ceiling. |
 | `OUTBOUND_MAX_IDLE_CONNS_PER_HOST` | 整数 | 64 | OutboundMaxIdleConnsPerHost is the per-upstream-host idle connection ceiling. |
+| `OUTBOUND_REASONING_TIMEOUT_SECONDS` | 整数（秒） | 300 | 长推理请求等待响应头、流式首帧和后续数据的时限。 |
 | `OUTBOUND_TLS_TIMEOUT_SECONDS` | 整数（秒） | 10 | — |
 | `PLUGINS_DIR` | 字符串 | — | — |
 | `PLUGIN_CATALOG_URL` | 字符串 | "" | — |
@@ -122,6 +123,6 @@
 ## 怎么读这张表
 
 - **类型** 列决定值的写法：`逗号分隔列表` 不是 JSON 数组，`整数（秒）` 是秒数而不是 Go duration 字符串。
-- **说明** 列取自 `Config` 结构体字段的文档注释。本表共 107 个变量，49 个在代码里带注释，其余 58 个显示为 `—`——那是代码里的文档缺口，不是生成器失败。
+- **说明** 列取自 `Config` 结构体字段的文档注释。本表共 108 个变量，50 个在代码里带注释，其余 58 个显示为 `—`——那是代码里的文档缺口，不是生成器失败。
 - `0` 在多数保留期与阈值项里表示「关闭该功能」，具体见各项说明。
 

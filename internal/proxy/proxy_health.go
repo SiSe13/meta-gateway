@@ -183,7 +183,8 @@ func (s *Service) recordAttempt(req Request, candidate domain.RoutingCandidate, 
 		return
 	}
 	status := result.StatusCode
-	if status == 0 && result.Err != nil {
+	// 上游已发 2xx 头但交付前断流，故障转移链应显示该次尝试失败。
+	if result.Err != nil && (status == 0 || status >= 200 && status < 300 && transportErrorType(result) != "") {
 		status = http.StatusBadGateway
 	} else if status == 0 {
 		status = http.StatusOK
@@ -255,6 +256,9 @@ func (s *Service) recordAttempt(req Request, candidate domain.RoutingCandidate, 
 
 // attemptErrorDetail 只记录安全的状态摘要，避免上游回显凭据或请求内容进入日志。
 func attemptErrorDetail(result *relay.Result) string {
+	if kind := transportErrorType(result); kind != "" {
+		return kind
+	}
 	if result == nil || result.Err != nil || result.StatusCode < http.StatusBadRequest {
 		return ""
 	}

@@ -1715,6 +1715,22 @@ export function RuntimeSettingsPanel({
                 />
               </RuntimeRow>
               <RuntimeRow
+                label={t("ops.runtime.outboundReasoningTimeout")}
+                hint={t("ops.runtime.outboundReasoningTimeoutHint")}
+                changed={isChanged("outbound_reasoning_timeout_seconds")}
+              >
+                <HeroInput
+                  type="number"
+                  min={0}
+                  max={3600}
+                  disabled={busy}
+                  value={draft.outbound_reasoning_timeout_seconds ?? 0}
+                  onChange={(e) =>
+                    patch("outbound_reasoning_timeout_seconds", Number(e.target.value))
+                  }
+                />
+              </RuntimeRow>
+              <RuntimeRow
                 label={t("ops.runtime.outboundImageHeaderTimeout")}
                 hint={t("ops.runtime.outboundImageHeaderTimeoutHint")}
                 changed={isChanged("outbound_image_header_timeout_seconds")}

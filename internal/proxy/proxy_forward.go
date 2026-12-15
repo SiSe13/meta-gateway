@@ -290,8 +290,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 		// refreshed tracks whether a 401 triggered a credential refresh for
 		// this request; a successful replay is logged as refresh_retry.
 		refreshed := false
-		// attemptDeadlineFired records that the non-stream per-attempt timeout
-		// (fwdCtx) expired — our own patience cap, after which failover stops.
+		// 区分单次非流式请求的总时限和传输层独立的响应头超时。
 		attemptDeadlineFired := false
 		// monitorSkipped is set when an ignore_monitor error-passthrough rule
 		// fired; the breaker/cooldown bookkeeping is skipped for that attempt.
@@ -511,6 +510,12 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 		hookHeaders := plan.hookHeaders
 		upstreamStream, aggregateUpstreamStream, synthesizeClientStream := plan.upstreamStream, plan.aggregateUpstreamStream, plan.synthesizeClientStream
 		registryTranslation, responsesPassthroughFallback := plan.protocol.translation, plan.protocol.nativeFallback
+		upstream := s.upstreamFor(req.OpenAIPath)
+		var reasoningWait time.Duration
+		if s.reasoningRelay != nil && (longReasoningRequest(req.OpenAIPath, requestBody) || longReasoningRequest(req.OpenAIPath, req.Body)) {
+			upstream = s.reasoningRelay
+			reasoningWait = time.Duration(s.reasoningTimeout.Load())
+		}
 		// Aggregate all enabled site API keys; failover keys before leaving the channel.
 		// Key-pool selection keys on the EFFECTIVE upstream name: a key's
 		// recorded model set contains real names, so an alias/unified/renamed
@@ -549,6 +554,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 		stopWalk := false
 		preWriteTimeoutFailover := false
 		responsesTimeoutFailover := false
+		directChannelFailover := false
 		errorRulePassthrough := false
 		errorRuleName := ""
 
@@ -638,7 +644,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 					if seconds := candidate.Channel.NonStreamTimeoutSeconds; seconds > 0 {
 						timeout = time.Duration(seconds) * time.Second
 					}
-					fwdCtx, attemptCancel = context.WithTimeout(ctx, timeout)
+					fwdCtx, attemptCancel = context.WithTimeout(ctx, max(timeout, reasoningWait))
 				}
 				// Per-channel outbound proxy: an override on the channel routes this
 				// request through it (the transport's proxy hook reads the context).
@@ -659,7 +665,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 						sendHeaders = headers.Clone()
 						applyCodexResponsesHeaders(sendHeaders, req.Headers)
 					}
-					sent := s.upstreamFor(req.OpenAIPath).ForwardWithHeaders(sendCtx, req.Method, targetURL, sendHeaders, body)
+					sent := upstream.ForwardWithHeaders(sendCtx, req.Method, targetURL, sendHeaders, body)
 					responsesTimeoutFailover = responsesTimeoutMayFailover(req.OpenAIPath, req.Body, sent) &&
 						responsesTimeoutMayFailover(path, body, sent)
 					replayDecisions = append(replayDecisions, newReplayDecision(sendRisk, sent, false))
@@ -824,10 +830,11 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 					var first []byte
 					var silent bool
 					var peekErr error
+					firstWait := max(streamFirstByteTimeout, reasoningWait)
 					if responsesRequest {
-						first, silent, peekErr = peekResponsesStreamStartWithTimeout(result.Body, streamFirstByteTimeout)
+						first, silent, peekErr = peekResponsesStreamStartWithTimeout(result.Body, firstWait)
 					} else {
-						first, silent, peekErr = peekStreamStartWithTimeout(result.Body, streamFirstByteTimeout)
+						first, silent, peekErr = peekStreamStartWithTimeout(result.Body, firstWait)
 					}
 					switch {
 					case peekErr != nil:
@@ -867,11 +874,11 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 							ReadCloser: result.Body,
 							prefix:     bytes.NewReader(first),
 						}
-						result.Body = &idleTimeoutBody{ReadCloser: result.Body, timeout: streamIdleTimeout}
+						result.Body = &idleTimeoutBody{ReadCloser: result.Body, timeout: max(streamIdleTimeout, reasoningWait)}
 						if responsesRequest && responsesBodyIsSSE(result.Header, first) {
 							result.Body = &responsesStreamGuard{
 								ReadCloser: result.Body,
-								timeout:    responsesStreamNoProgressTimeout,
+								timeout:    max(responsesStreamNoProgressTimeout, reasoningWait),
 							}
 						}
 						// First-byte latency measured from relay start to the first
@@ -977,7 +984,20 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 				// 自包含的推理在响应头超时后直接换渠道，避免在同站点反复等待。
 				responsesTimeoutFailover = responsesTimeoutFailover && ctx.Err() == nil &&
 					!attemptDeadlineFired && attemptRisk != accountRequest
-				if responsesTimeoutFailover {
+				directChannelFailover = responsesTimeoutFailover
+				transportAction := ""
+				// 非流式总时限可能先于响应头计时器到期。尚未收到响应时，
+				// 仍允许显式规则决定是否换渠道，不放宽已开始读取正文的超时。
+				if result.Err != nil && ctx.Err() == nil && (!attemptDeadlineFired || result.StatusCode == 0) {
+					transportAction = s.transportRuleAction(req, candidate.Channel.ID, result)
+					switch transportAction {
+					case store.ErrorRulePassthrough:
+						directChannelFailover = false
+					case store.ErrorRuleFailover:
+						directChannelFailover = attemptRisk != accountRequest
+					}
+				}
+				if directChannelFailover {
 					category = "transport"
 					retryable = true
 					canTryNextCandidate = true
@@ -1042,8 +1062,11 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 				if imageMutation(req) && imagesReplayUncertain {
 					replayStopReason = ""
 				}
-				if responsesTimeoutFailover {
+				if directChannelFailover {
 					replayStopReason = ""
+				} else if transportAction == store.ErrorRulePassthrough {
+					// 只停止当前请求的重试，仍需记录故障并解除粘性绑定。
+					replayStopReason = "transport_rule_stop"
 				}
 				// 控制台里显式配置的 failover 规则由运营者授权：4xx/5xx 命中后
 				// 覆盖工具请求的保守拦截，但账号绑定请求仍不能跨渠道。
@@ -1074,9 +1097,9 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 					audit.ErrorClass = category
 					imageSameKeyAllowed := !imageMutation(req) || !imagesReplayOnReject || imagesReplayUncertain ||
 						(imagesReplayAmbiguous && result.Err == nil && result.StatusCode >= 500)
-					audit.AllowSameKeyRetry = !responsesTimeoutFailover && replayStopReason == "" && imageSameKeyAllowed && retryable && keyAttempt < keyRetries &&
+					audit.AllowSameKeyRetry = !directChannelFailover && replayStopReason == "" && imageSameKeyAllowed && retryable && keyAttempt < keyRetries &&
 						ctx.Err() == nil && !attemptDeadlineFired
-					audit.AllowKeyRotation = !responsesTimeoutFailover && replayStopReason == "" && keyIndex+1 < len(apiKeys) &&
+					audit.AllowKeyRotation = !directChannelFailover && replayStopReason == "" && keyIndex+1 < len(apiKeys) &&
 						(retryable || toolKeyFailover)
 					audit.AllowCrossChannelFailover = replayStopReason == "" && canTryNextCandidate &&
 						ctx.Err() == nil && allowCrossChannelRetries && crossChannelRetries < maxCrossChannelRetries &&
@@ -1097,6 +1120,8 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 						audit.ReasonCode = "existing_retry_policy"
 					case audit.AllowKeyRotation:
 						audit.ReasonCode = "key_rotation_after_refusal"
+					case audit.AllowCrossChannelFailover && transportAction == store.ErrorRuleFailover:
+						audit.ReasonCode = "transport_rule_failover"
 					case audit.AllowCrossChannelFailover:
 						audit.ReasonCode = "cross_channel_retry_allowed"
 					case retryable && keyAttempt >= keyRetries:
@@ -1111,7 +1136,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 						audit.ReasonCode = "error_rule_passthrough"
 					}
 				}
-				if errorRulePassthrough || responsesTimeoutFailover {
+				if errorRulePassthrough || directChannelFailover {
 					break
 				}
 				// The channel consecutive-failure counter is incremented exactly once
@@ -1168,11 +1193,11 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 			} else if shouldDemoteUpstreamKey(ctx, result) || (result.Err == nil && (retryable || toolKeyFailover)) {
 				s.markUpstreamKeyFailure(candidate.Channel.ID, apiKey.CredentialID)
 			}
-			if keyIndex == len(apiKeys)-1 || stopWalk || errorRulePassthrough || responsesTimeoutFailover || (result.Err == nil && !retryable) ||
+			if keyIndex == len(apiKeys)-1 || stopWalk || errorRulePassthrough || directChannelFailover || (result.Err == nil && !retryable) ||
 				(attemptRisk == toolRequest && (retryable || toolKeyFailover) && keyIndex+1 < len(apiKeys)) {
 				s.recordAttempt(req, candidate, attempt+1, result, category, keyFingerprint(apiKey.Secret), apiKey.CredentialID)
 			}
-			if stopWalk || errorRulePassthrough || responsesTimeoutFailover || (!retryable && !toolKeyFailover) {
+			if stopWalk || errorRulePassthrough || directChannelFailover || (!retryable && !toolKeyFailover) {
 				break
 			}
 			if errors.Is(result.Err, context.Canceled) || errors.Is(result.Err, context.DeadlineExceeded) || ctx.Err() != nil {
@@ -1285,9 +1310,8 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 			stickyStore.UnbindIf(sessionKey, candidate.Channel.ID, s.now()) {
 			stickyStore.RecordEscape()
 		}
-		// A dead request context ends the walk. An internal attempt timeout also
-		// ends it unless the transport proves no request bytes reached upstream.
-		if ctx.Err() != nil || attemptDeadlineFired && !preWriteTimeoutFailover ||
+		// 调用方取消始终终止。单次超时仅在未写出或显式允许换渠道时继续。
+		if ctx.Err() != nil || attemptDeadlineFired && !preWriteTimeoutFailover && !directChannelFailover ||
 			(errors.Is(result.Err, context.Canceled) && !retryable) {
 			finishReplayAudit()
 			return result, meta
@@ -1321,16 +1345,13 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 			// cooldown, a repeat does — the channel never silently keeps
 			// eating full timeouts on every request. ignore_monitor rules
 			// skip bookkeeping entirely.
-			if !monitorSkipped && !req.Probe && !req.Diagnostic {
+			if !healthFailureRecorded && !monitorSkipped && !req.Probe && !req.Diagnostic {
 				penalty := retryAfterCooldown(result.Header, s.now(), cooldown)
 				if category == "transport" {
 					penalty = s.transportPenalty(candidate.Member.ID, cooldown)
 					s.observeTransportFailure(candidate.Member.ID)
 				}
-				if !healthFailureRecorded {
-					s.recordMemberFailure(req, candidate.Member.ID, candidate.Channel.ID, req.UpstreamModel, penalty, category)
-					healthFailureRecorded = true
-				}
+				s.recordMemberFailure(req, candidate.Member.ID, candidate.Channel.ID, req.UpstreamModel, penalty, category)
 			}
 			// Two-layer fallback scope: an upstream that ANSWERED (any status,
 			// or a stream that died mid-flight — surfaced as the
@@ -1339,7 +1360,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 			// No HTTP response at all (connection refused, TLS, DNS) or an auth
 			// failure applies to everything on the channel.
 			switch {
-			case category == "stream_interrupted":
+			case category == "stream_interrupted" && !directChannelFailover:
 				memberScopedFailure = true
 			case errors.Is(result.Err, ErrEmptyCompletion):
 				// An empty 2xx (body or stream) still speaks for this name's

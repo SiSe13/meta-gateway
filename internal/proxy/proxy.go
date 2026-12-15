@@ -77,10 +77,11 @@ type Relay interface {
 }
 
 type Service struct {
-	selector Selector
-	relay    Relay
-	// slowRelay serves the endpoints that legitimately take minutes. Image
-	// generation and editing is the only such family: the client is waiting for
+	selector         Selector
+	relay            Relay
+	reasoningRelay   Relay
+	reasoningTimeout atomic.Int64
+	// slowRelay serves image generation and editing: the client is waiting for
 	// an artifact, the operation is non-idempotent so it is never retried, and
 	// the upstream may genuinely need 60-180s to answer. Sharing the chat
 	// client's 60s response-header timeout made those requests fail with
@@ -353,6 +354,16 @@ type AttemptMeta struct {
 // SetImageRelay installs the client used for the image endpoints, which need a
 // longer response-header timeout than chat. nil keeps the single client.
 func (s *Service) SetImageRelay(upstream Relay) { s.slowRelay = upstream }
+
+// SetReasoningRelay 在启动时安装长推理专用客户端，热更新只替换其底层传输。
+func (s *Service) SetReasoningRelay(upstream Relay, timeout time.Duration) {
+	s.reasoningRelay = upstream
+	s.SetReasoningTimeout(timeout)
+}
+
+func (s *Service) SetReasoningTimeout(timeout time.Duration) {
+	s.reasoningTimeout.Store(int64(timeout))
+}
 
 // responsesNativeMissTTL is how long a channel stays marked as lacking a native
 // /v1/responses surface. Short enough that an upstream which adds one is noticed

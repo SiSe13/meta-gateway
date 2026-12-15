@@ -5,6 +5,7 @@ type EditableKey = keyof RuntimeEditableSettings;
 export const RUNTIME_ZERO_MEANS_DEFAULT: ReadonlySet<EditableKey> = new Set<EditableKey>([
   "outbound_connect_timeout_seconds",
   "outbound_header_timeout_seconds",
+  "outbound_reasoning_timeout_seconds",
   "outbound_image_header_timeout_seconds",
   "outbound_tls_timeout_seconds",
   "outbound_max_idle_conns",
@@ -237,6 +238,7 @@ export const RUNTIME_GROUPS: readonly RuntimeGroup[] = [
           "proxy_url",
           "outbound_connect_timeout_seconds",
           "outbound_header_timeout_seconds",
+          "outbound_reasoning_timeout_seconds",
           "outbound_image_header_timeout_seconds",
           "outbound_tls_timeout_seconds",
           "outbound_max_idle_conns",

@@ -87,6 +87,8 @@ type Config struct {
 	OutboundConnectTimeout        time.Duration `env:"OUTBOUND_CONNECT_TIMEOUT_SECONDS"`
 	OutboundTLSHandshakeTimeout   time.Duration `env:"OUTBOUND_TLS_TIMEOUT_SECONDS"`
 	OutboundResponseHeaderTimeout time.Duration `env:"OUTBOUND_HEADER_TIMEOUT_SECONDS"`
+	// 长推理请求等待响应头、流式首帧和后续数据的时限。
+	OutboundReasoningTimeout time.Duration `env:"OUTBOUND_REASONING_TIMEOUT_SECONDS"`
 	// OutboundImageHeaderTimeout is the response-header ceiling for the image
 	// endpoints, which are slower by nature and never retried.
 	OutboundImageHeaderTimeout time.Duration `env:"OUTBOUND_IMAGE_HEADER_TIMEOUT_SECONDS"`
@@ -323,7 +325,11 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Image generation and editing is the one family that legitimately takes
+	reasoningTimeout, err := envDurationSeconds("OUTBOUND_REASONING_TIMEOUT_SECONDS", 300, 1, 3600)
+	if err != nil {
+		return nil, err
+	}
+	// Image generation and editing can take
 	// minutes: the caller is waiting for an artifact, the operation is never
 	// retried (a replay would bill twice), and the upstream may need well over
 	// the chat timeout. Without a separate ceiling those requests fail with
@@ -654,6 +660,7 @@ func Load() (*Config, error) {
 		OutboundConnectTimeout:        connectTimeout,
 		OutboundTLSHandshakeTimeout:   tlsTimeout,
 		OutboundResponseHeaderTimeout: headerTimeout,
+		OutboundReasoningTimeout:      reasoningTimeout,
 		OutboundImageHeaderTimeout:    imageHeaderTimeout,
 		OutboundMaxIdleConns:          outboundMaxIdle,
 		OutboundMaxIdleConnsPerHost:   outboundMaxIdlePerHost,

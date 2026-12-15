@@ -183,6 +183,19 @@ func (h *AdminHandler) validateErrorRule(w http.ResponseWriter, r *store.ErrorPa
 		writeError(w, http.StatusBadRequest, "name is required")
 		return false
 	}
+	switch r.ErrorType {
+	case "", store.ErrorTypeHTTP:
+		r.ErrorType = store.ErrorTypeHTTP
+	case store.ErrorTypeHeaderTimeout, store.ErrorTypeConnect, store.ErrorTypeDisconnect, store.ErrorTypeFirstByteTimeout:
+		if r.StatusCode != 0 || r.Keyword != "" || r.RewriteTo != 0 ||
+			(r.Action != store.ErrorRulePassthrough && r.Action != store.ErrorRuleFailover) {
+			writeError(w, http.StatusBadRequest, "transport rules require passthrough or failover without HTTP conditions")
+			return false
+		}
+	default:
+		writeError(w, http.StatusBadRequest, "invalid error_type")
+		return false
+	}
 	if r.StatusCode < 0 || r.StatusCode > 599 {
 		writeError(w, http.StatusBadRequest, "status_code must be 0-599")
 		return false

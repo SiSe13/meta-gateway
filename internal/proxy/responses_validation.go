@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lan/balbo/internal/adapters"
 	"github.com/lan/balbo/internal/relay"
 )
 
@@ -209,12 +210,13 @@ func normalizeStatelessResponsesItemIDs(body []byte) ([]byte, bool) {
 		return nil, false
 	}
 	var state struct {
-		PreviousResponseID string          `json:"previous_response_id"`
-		Conversation       json.RawMessage `json:"conversation"`
-		Background         bool            `json:"background"`
+		PreviousResponseID string                      `json:"previous_response_id"`
+		Conversation       json.RawMessage             `json:"conversation"`
+		Background         bool                        `json:"background"`
+		Reasoning          adapters.ResponsesReasoning `json:"reasoning"`
 	}
 	if json.Unmarshal(body, &state) != nil ||
-		state.PreviousResponseID != "" || nonNull(state.Conversation) || state.Background {
+		state.PreviousResponseID != "" || nonNull(state.Conversation) || state.Background || state.Reasoning.Experimental.Persistent != nil {
 		return nil, false
 	}
 	input, hasInput := document["input"]

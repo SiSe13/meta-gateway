@@ -128,7 +128,7 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 		outboundPolicy = built
 	}
 	outboundClient := dependencies.OutboundClient
-	// The two clients are live: the outbound limits are runtime settings, so the
+	// The clients are live: the outbound limits are runtime settings, so the
 	// relays keep one client whose transport is rebuilt when they change. The
 	// pool sizes ride along, which is why they are set here and not in
 	// NewClient's caller.
@@ -147,7 +147,17 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 		liveOutbound = live
 		outboundClient = live.Client
 	}
-	// A second client with the image ceiling: image edits are non-idempotent (so
+	// 外部注入的客户端仍由调用者控制，避免绕过它的传输策略。
+	var liveReasoning *outbound.LiveClient
+	if liveOutbound != nil {
+		liveReasoning = outbound.NewLiveClient(outboundPolicy, outbound.ClientOptions{
+			ResponseHeaderTimeout: max(cfg.OutboundReasoningTimeout, cfg.OutboundResponseHeaderTimeout),
+			TLSHandshakeTimeout:   cfg.OutboundTLSHandshakeTimeout,
+			MaxIdleConns:          cfg.OutboundMaxIdleConns,
+			MaxIdleConnsPerHost:   cfg.OutboundMaxIdleConnsPerHost,
+		})
+	}
+	// A separate client with the image ceiling: image edits are non-idempotent (so
 	// they are never retried) and slow by nature, which made the shared 60s
 	// header timeout the only thing standing between a working upstream and a
 	// 502 (production, 2026-10-07).
@@ -346,6 +356,11 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 	selector.SetSticky(stickyStore, cfg.StickyEnabled)
 	proxyService := proxy.New(selector, relay.NewWithClient(outboundClient), db, enc, cfg.RetryTimes, cfg.Cooldown)
 	proxyService.SetImageRelay(relay.NewWithClient(imageClient))
+	reasoningClient := outboundClient
+	if liveReasoning != nil {
+		reasoningClient = liveReasoning.Client
+	}
+	proxyService.SetReasoningRelay(relay.NewWithClient(reasoningClient), cfg.OutboundReasoningTimeout)
 	// Seed the deployment default; the runtime settings (images_failover_enabled
 	// and its warned images_failover_include_ambiguous tier) can override it
 	// later without a restart, so this is not the last word.
@@ -399,6 +414,9 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 	}
 	outbound.SetClientProxy(outboundClient, proxyForRequest)
 	outbound.SetClientProxy(imageClient, proxyForRequest)
+	if liveReasoning != nil {
+		outbound.SetClientProxy(liveReasoning.Client, proxyForRequest)
+	}
 	adminHandler.SetProxyValidator(func(raw string) error {
 		return globalProxy.Validate(raw, outboundPolicy)
 	})
@@ -734,6 +752,15 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 						MaxIdleConnsPerHost:   limits.MaxIdleConnsPerHost,
 					})
 				}
+				if liveReasoning != nil {
+					liveReasoning.Rebuild(outbound.ClientOptions{
+						ResponseHeaderTimeout: max(limits.HeaderTimeout, limits.ReasoningTimeout),
+						TLSHandshakeTimeout:   limits.TLSTimeout,
+						MaxIdleConns:          limits.MaxIdleConns,
+						MaxIdleConnsPerHost:   limits.MaxIdleConnsPerHost,
+					})
+				}
+				proxyService.SetReasoningTimeout(limits.ReasoningTimeout)
 				if liveImage != nil {
 					liveImage.Rebuild(outbound.ClientOptions{
 						ResponseHeaderTimeout: limits.ImageHeaderTimeout,

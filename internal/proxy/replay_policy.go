@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/lan/balbo/internal/adapters"
 	"github.com/lan/balbo/internal/relay"
 )
 
@@ -33,6 +34,31 @@ type ReplayDecision struct {
 	ReasonCode                string `json:"reason_code,omitempty"`
 }
 
+// 只按协议字段识别，不根据模型别名或提示词猜测推理模式。
+func longReasoningRequest(path string, body []byte) bool {
+	path = normalizedRelayPath(path)
+	if path != "responses" && path != "chat/completions" {
+		return false
+	}
+	var doc struct {
+		Reasoning  adapters.ResponsesReasoning `json:"reasoning"`
+		Effort     string                      `json:"reasoning_effort"`
+		Background bool                        `json:"background"`
+	}
+	if json.Unmarshal(body, &doc) != nil {
+		return false
+	}
+	if path == "responses" {
+		if doc.Background || doc.Reasoning.Experimental.Persistent != nil {
+			return true
+		}
+		if doc.Reasoning.Effort != "" {
+			doc.Effort = doc.Reasoning.Effort
+		}
+	}
+	return doc.Effort == "xhigh" || doc.Effort == "max"
+}
+
 // 只检查协议字段；提示词、函数参数、工具结果里的同名文字不构成执行证据。
 func requestReplayRisk(path string, body []byte) replayRisk {
 	path = normalizedRelayPath(path)
@@ -55,6 +81,7 @@ func requestReplayRisk(path string, body []byte) replayRisk {
 		Previous     string            `json:"previous_response_id"`
 		Conversation json.RawMessage   `json:"conversation"`
 		Background   bool              `json:"background"`
+		Reasoning    json.RawMessage   `json:"reasoning"`
 		Tools        []json.RawMessage `json:"tools"`
 		Functions    []json.RawMessage `json:"functions"`
 		ToolChoice   json.RawMessage   `json:"tool_choice"`
@@ -67,6 +94,12 @@ func requestReplayRisk(path string, body []byte) replayRisk {
 	}
 	if path == "responses" && (doc.Previous != "" || doc.Background || nonNull(doc.Conversation)) {
 		return accountRequest
+	}
+	if path == "responses" && nonNull(doc.Reasoning) {
+		var settings adapters.ResponsesReasoning
+		if json.Unmarshal(doc.Reasoning, &settings) == nil && settings.Experimental.Persistent != nil {
+			return accountRequest
+		}
 	}
 	risk := ordinaryRequest
 	if len(doc.Tools)+len(doc.Functions) > 0 || nonNull(doc.FunctionCall) ||
@@ -161,10 +194,10 @@ func responsesToolsMayReplay(tools []responsesReplayTool) bool {
 	return true
 }
 
-// 响应头超时发生在上游接受请求之前，可迁移自包含的 Responses 推理。
+// 等待响应头超时时，上游可能已接受请求。仅默认迁移自包含的 Responses 推理。
 func responsesTimeoutMayFailover(path string, body []byte, result *relay.Result) bool {
 	var timeout net.Error
-	if normalizedRelayPath(path) != "responses" || result == nil || result.StatusCode != 0 ||
+	if normalizedRelayPath(path) != "responses" || result == nil || result.StatusCode != 0 || result.WriteIncomplete ||
 		!errors.As(result.Err, &timeout) || !timeout.Timeout() || isLocalFailure(result.Err) ||
 		!responsesBodyMayReplay(path, body) {
 		return false

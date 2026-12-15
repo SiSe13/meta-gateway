@@ -175,6 +175,7 @@ type Editable struct {
 	// environment); a non-zero value is an override that survives restarts.
 	OutboundConnectTimeoutSeconds     int `json:"outbound_connect_timeout_seconds"`
 	OutboundHeaderTimeoutSeconds      int `json:"outbound_header_timeout_seconds"`
+	OutboundReasoningTimeoutSeconds   int `json:"outbound_reasoning_timeout_seconds"`
 	OutboundImageHeaderTimeoutSeconds int `json:"outbound_image_header_timeout_seconds"`
 	OutboundTLSTimeoutSeconds         int `json:"outbound_tls_timeout_seconds"`
 	OutboundMaxIdleConns              int `json:"outbound_max_idle_conns"`
@@ -192,6 +193,7 @@ type Editable struct {
 type OutboundLimits struct {
 	ConnectTimeout      time.Duration
 	HeaderTimeout       time.Duration
+	ReasoningTimeout    time.Duration
 	ImageHeaderTimeout  time.Duration
 	TLSTimeout          time.Duration
 	MaxIdleConns        int
@@ -366,6 +368,7 @@ func New(cfg *config.Config, settingsStore *store.RuntimeSettingsStore, appliers
 		// Outbound limits: env bootstrap, same contract as the site-probe cadence.
 		OutboundConnectTimeoutSeconds:     int(cfg.OutboundConnectTimeout / time.Second),
 		OutboundHeaderTimeoutSeconds:      int(cfg.OutboundResponseHeaderTimeout / time.Second),
+		OutboundReasoningTimeoutSeconds:   int(cfg.OutboundReasoningTimeout / time.Second),
 		OutboundImageHeaderTimeoutSeconds: int(cfg.OutboundImageHeaderTimeout / time.Second),
 		OutboundTLSTimeoutSeconds:         int(cfg.OutboundTLSHandshakeTimeout / time.Second),
 		OutboundMaxIdleConns:              cfg.OutboundMaxIdleConns,
@@ -549,6 +552,7 @@ func (c *Controller) Update(next Editable) (Snapshot, error) {
 		KeepaliveDefaultIdleDays:          unsetIfZero(next.KeepaliveDefaultIdleDays),
 		OutboundConnectTimeoutSeconds:     next.OutboundConnectTimeoutSeconds,
 		OutboundHeaderTimeoutSeconds:      next.OutboundHeaderTimeoutSeconds,
+		OutboundReasoningTimeoutSeconds:   next.OutboundReasoningTimeoutSeconds,
 		OutboundImageHeaderTimeoutSeconds: next.OutboundImageHeaderTimeoutSeconds,
 		OutboundTLSTimeoutSeconds:         next.OutboundTLSTimeoutSeconds,
 		OutboundMaxIdleConns:              next.OutboundMaxIdleConns,
@@ -597,6 +601,9 @@ func (c *Controller) withOutboundDefaults(values Editable) Editable {
 	}
 	if values.OutboundHeaderTimeoutSeconds <= 0 {
 		values.OutboundHeaderTimeoutSeconds = int(c.cfg.OutboundResponseHeaderTimeout / time.Second)
+	}
+	if values.OutboundReasoningTimeoutSeconds <= 0 {
+		values.OutboundReasoningTimeoutSeconds = int(c.cfg.OutboundReasoningTimeout / time.Second)
 	}
 	if values.OutboundImageHeaderTimeoutSeconds <= 0 {
 		values.OutboundImageHeaderTimeoutSeconds = int(c.cfg.OutboundImageHeaderTimeout / time.Second)
@@ -832,6 +839,7 @@ func (c *Controller) applyWithError(values Editable) error {
 		c.appliers.SetOutboundLimits(OutboundLimits{
 			ConnectTimeout:      secondsOrEnv(values.OutboundConnectTimeoutSeconds, c.cfg.OutboundConnectTimeout),
 			HeaderTimeout:       secondsOrEnv(values.OutboundHeaderTimeoutSeconds, c.cfg.OutboundResponseHeaderTimeout),
+			ReasoningTimeout:    secondsOrEnv(values.OutboundReasoningTimeoutSeconds, c.cfg.OutboundReasoningTimeout),
 			ImageHeaderTimeout:  secondsOrEnv(values.OutboundImageHeaderTimeoutSeconds, c.cfg.OutboundImageHeaderTimeout),
 			TLSTimeout:          secondsOrEnv(values.OutboundTLSTimeoutSeconds, c.cfg.OutboundTLSHandshakeTimeout),
 			MaxIdleConns:        intOrEnv(values.OutboundMaxIdleConns, c.cfg.OutboundMaxIdleConns),
@@ -948,6 +956,7 @@ func rowToEditable(row *store.RuntimeSettingsRow) Editable {
 		KeepaliveDefaultIdleDays:          row.KeepaliveDefaultIdleDays,
 		OutboundConnectTimeoutSeconds:     row.OutboundConnectTimeoutSeconds,
 		OutboundHeaderTimeoutSeconds:      row.OutboundHeaderTimeoutSeconds,
+		OutboundReasoningTimeoutSeconds:   row.OutboundReasoningTimeoutSeconds,
 		OutboundImageHeaderTimeoutSeconds: row.OutboundImageHeaderTimeoutSeconds,
 		OutboundTLSTimeoutSeconds:         row.OutboundTLSTimeoutSeconds,
 		OutboundMaxIdleConns:              row.OutboundMaxIdleConns,
@@ -1238,6 +1247,9 @@ func Validate(values Editable) error {
 	}
 	if values.OutboundHeaderTimeoutSeconds < 0 || values.OutboundHeaderTimeoutSeconds > 3600 {
 		return fmt.Errorf("outbound_header_timeout_seconds must be between 0 and 3600")
+	}
+	if values.OutboundReasoningTimeoutSeconds < 0 || values.OutboundReasoningTimeoutSeconds > 3600 {
+		return fmt.Errorf("outbound_reasoning_timeout_seconds must be between 0 and 3600")
 	}
 	if values.OutboundImageHeaderTimeoutSeconds < 0 || values.OutboundImageHeaderTimeoutSeconds > 3600 {
 		return fmt.Errorf("outbound_image_header_timeout_seconds must be between 0 and 3600")

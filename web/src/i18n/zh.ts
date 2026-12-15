@@ -1807,6 +1807,8 @@ export const zh: Dict = {
   "logsPage.replayReason.account_bound": "请求绑定了会话或账号状态，不能跨渠道重放",
   "logsPage.replayReason.retry_policy_terminal": "当前重试策略不允许继续",
   "logsPage.replayReason.error_rule_passthrough": "命中错误规则：直接返回上游错误",
+  "logsPage.replayReason.transport_rule_failover": "命中网络故障规则，允许直接切换渠道",
+  "logsPage.replayReason.transport_rule_stop": "命中网络故障规则，停止重试",
   "logsPage.replayReason.image_failover_disabled": "图片请求未启用故障转移",
   "logsPage.replayReason.image_failure_not_replayable": "图片请求结果不确定，无法安全重放",
   "common.clientFamily": "客户端",
@@ -3228,6 +3230,9 @@ export const zh: Dict = {
   "ops.runtime.outboundHeaderTimeout": "响应头超时（秒）",
   "ops.runtime.outboundHeaderTimeoutHint":
     "等待上游响应头的上限（不含流式正文）。0 = 部署默认（默认 60）；正文很慢但不流式的上游要调大。",
+  "ops.runtime.outboundReasoningTimeout": "长推理等待时间（秒）",
+  "ops.runtime.outboundReasoningTimeoutHint":
+    "xhigh、max、Responses 持续推理和后台请求可延长响应头、首字节和流式空闲等待。0 使用部署默认值（默认 300 秒），最长 3600 秒。持续推理和后台任务不自动重放。",
   "ops.runtime.outboundImageHeaderTimeout": "图像响应头超时（秒）",
   "ops.runtime.outboundImageHeaderTimeoutHint":
     "图像生成/编辑专用，比普通请求慢得多。0 = 部署默认（默认 300）；上游再慢就继续调大。",
@@ -3569,7 +3574,16 @@ export const zh: Dict = {
   "ops.guard.replacement": "替换文本",
   "ops.guard.excludeChannels": "排除渠道",
   "ops.errorRules.lede":
-    "按上游状态码和错误关键词配置处理方式；未匹配的错误继续使用默认重试与故障转移策略。",
+    "按上游 HTTP 响应或网络故障类型匹配。未命中规则时沿用默认重试与故障转移策略。",
+  "ops.errorRules.type.label": "故障类型",
+  "ops.errorRules.type.http": "HTTP 状态码与关键词",
+  "ops.errorRules.type.response_header_timeout": "等待响应头超时",
+  "ops.errorRules.type.connection_failed": "上游连接失败",
+  "ops.errorRules.type.connection_interrupted": "连接意外断开",
+  "ops.errorRules.type.first_byte_timeout": "流式首字节超时",
+  "ops.errorRules.stop": "停止重试",
+  "ops.errorRules.transportRisk":
+    "仅对尚未向客户端输出的对话和补全请求尝试直接换渠道。上游可能已执行工具或计费，重发可能导致重复执行或扣费。",
   "ops.errorRules.hint":
     "状态码可填写具体 4xx/5xx；0 仍表示任意 4xx。按错误内容关键词匹配：透传或改写会停止故障转移；“匹配后故障转移”会允许该错误按请求安全策略切换渠道并记录故障；“跳过监控”会继续故障转移但不触发冷却和失败计数。Responses 的 503 只有命中关键词规则且选择其中一个继续故障转移的动作才会切换渠道；未匹配的 503 不会跨渠道重放。保存后立即生效。",
   "ops.errorRules.empty": "尚无规则；错误按各请求类型的默认重试与故障转移策略处理。",

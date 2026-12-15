@@ -6,6 +6,7 @@ import { api } from "../../api/client";
 import type { ErrorPassRule } from "../../api/types";
 import { useAdminMutation } from "../../hooks/useAdminMutation";
 import { useI18n } from "../../i18n";
+import { isTransportType, transportTypes } from "../../lib/transportErrors";
 import { useSession } from "../../session";
 import {
   CheckboxControl,
@@ -25,9 +26,12 @@ const actionLabelKeys = {
   ignore_monitor: "ops.errorRules.actionIgnore",
 } as const satisfies Record<ErrorPassRule["action"], string>;
 
-export // Upstream error rules: status/keyword → passthrough / rewrite / failover /
-// ignore_monitor. Read live on every request, so edits apply instantly.
-function ErrorRulesPanel() {
+const transportActions = {
+  passthrough: "ops.errorRules.stop",
+  failover: actionLabelKeys.failover,
+} as const;
+
+export function ErrorRulesPanel() {
   const { client } = useSession();
   const service = api(client!);
   const { t } = useI18n();
@@ -68,6 +72,7 @@ function ErrorRulesPanel() {
           onPress={() =>
             setDraft({
               name: "",
+              error_type: "http",
               status_code: 0,
               keyword: "",
               model_glob: "",
@@ -98,11 +103,17 @@ function ErrorRulesPanel() {
           {items.map((rule) => (
             <div key={rule.id} className="error-rule-row">
               <span className={"error-rule-badge is-" + rule.action}>
-                {t(actionLabelKeys[rule.action])}
+                {t(
+                  isTransportType(rule.error_type) && rule.action === "passthrough"
+                    ? transportActions.passthrough
+                    : actionLabelKeys[rule.action],
+                )}
               </span>
               <span className="error-rule-name">{rule.name}</span>
               <code className="error-rule-cond">
-                {rule.status_code || t("ops.errorRules.any4xx")} · {rule.keyword || "*"}
+                {isTransportType(rule.error_type)
+                  ? t(`ops.errorRules.type.${rule.error_type}`)
+                  : `${rule.status_code || t("ops.errorRules.any4xx")} · ${rule.keyword || "*"}`}
               </code>
               {rule.model_glob ? <code className="error-rule-cond">{rule.model_glob}</code> : null}
               {!rule.enabled ? (
@@ -173,6 +184,7 @@ function ErrorRuleEditor({
 }) {
   const { t } = useI18n();
   const [form, setForm] = useState<Partial<ErrorPassRule>>(value);
+  const transport = isTransportType(form.error_type);
   const patch = (p: Partial<ErrorPassRule>) => setForm((current) => ({ ...current, ...p }));
   return (
     <RuleEditorDialog
@@ -182,26 +194,56 @@ function ErrorRuleEditor({
       onClose={onClose}
       pending={pending}
       error={error}
-      onSave={(name) => onSave({ ...form, name })}
+      onSave={(name) =>
+        onSave(
+          transport
+            ? { ...form, name, status_code: 0, keyword: "", rewrite_to: 0 }
+            : { ...form, name },
+        )
+      }
     >
-      <Field label={t("ops.errorRules.status")}>
-        <HeroInput
-          type="number"
-          min={0}
-          max={599}
-          value={form.status_code ?? 0}
-          onChange={(e) => patch({ status_code: Number(e.target.value) || 0 })}
+      <Field label={t("ops.errorRules.type.label")}>
+        <SelectControl
+          aria-label={t("ops.errorRules.type.label")}
+          value={form.error_type ?? "http"}
+          onChange={(e) => {
+            const type = e.target.value;
+            patch({
+              error_type: isTransportType(type) ? type : "http",
+              action: form.action === "failover" ? "failover" : "passthrough",
+            });
+          }}
           disabled={pending}
-        />
+        >
+          {["http", ...transportTypes].map((type) => (
+            <option key={type} value={type}>
+              {t(`ops.errorRules.type.${type}`)}
+            </option>
+          ))}
+        </SelectControl>
       </Field>
-      <Field label={t("ops.errorRules.keyword")}>
-        <HeroInput
-          value={form.keyword ?? ""}
-          placeholder="rate limit, insufficient_quota, temporarily unavailable…"
-          onChange={(e) => patch({ keyword: e.target.value })}
-          disabled={pending}
-        />
-      </Field>
+      {!transport && (
+        <>
+          <Field label={t("ops.errorRules.status")}>
+            <HeroInput
+              type="number"
+              min={0}
+              max={599}
+              value={form.status_code ?? 0}
+              onChange={(e) => patch({ status_code: Number(e.target.value) || 0 })}
+              disabled={pending}
+            />
+          </Field>
+          <Field label={t("ops.errorRules.keyword")}>
+            <HeroInput
+              value={form.keyword ?? ""}
+              placeholder="rate limit, insufficient_quota, temporarily unavailable…"
+              onChange={(e) => patch({ keyword: e.target.value })}
+              disabled={pending}
+            />
+          </Field>
+        </>
+      )}
       <Field label={t("ops.errorRules.modelGlob")}>
         <HeroInput
           value={form.model_glob ?? ""}
@@ -212,18 +254,26 @@ function ErrorRuleEditor({
       </Field>
       <Field label={t("ops.errorRules.action")}>
         <SelectControl
+          aria-label={t("ops.errorRules.action")}
           value={form.action ?? "passthrough"}
           onChange={(e) => patch({ action: e.target.value as ErrorPassRule["action"] })}
           disabled={pending}
         >
-          {Object.entries(actionLabelKeys).map(([action, labelKey]) => (
-            <option key={action} value={action}>
-              {t(labelKey)}
-            </option>
-          ))}
+          {Object.entries(transport ? transportActions : actionLabelKeys).map(
+            ([action, labelKey]) => (
+              <option key={action} value={action}>
+                {t(labelKey)}
+              </option>
+            ),
+          )}
         </SelectControl>
       </Field>
-      {form.action === "rewrite" ? (
+      {transport && form.action === "failover" && (
+        <p className="warning" role="status">
+          {t("ops.errorRules.transportRisk")}
+        </p>
+      )}
+      {!transport && form.action === "rewrite" ? (
         <Field label={t("ops.errorRules.rewriteTo")}>
           <HeroInput
             type="number"
