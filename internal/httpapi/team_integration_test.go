@@ -146,6 +146,40 @@ func (e *teamTestEnv) member(name, role string) *teamTestBrowser {
 	b.userID = result.User.ID
 	return b
 }
+
+func TestTeamAccountQuotaErrorPrecedesUserRateLimit(t *testing.T) {
+	e := newTeamTestEnv(t)
+	e.enable()
+	member := e.member("quota-empty", "member")
+	_, token := member.key("quota-empty-key")
+	if _, err := e.db.Exec(`UPDATE team_users SET quota_total_cost=1,quota_used_cost=1,rpm=1 WHERE id=?`, member.userID); err != nil {
+		t.Fatal(err)
+	}
+
+	for attempt := 0; attempt < 2; attempt++ {
+		status, body, _ := e.call(http.DefaultClient, http.MethodPost, "/v1/chat/completions", map[string]any{
+			"model":    "unrouted-model",
+			"messages": []any{map[string]string{"role": "user", "content": "hello"}},
+		}, token, "")
+		if status != http.StatusPaymentRequired {
+			t.Fatalf("attempt %d status = %d, want 402: %s", attempt+1, status, body)
+		}
+		var response map[string]string
+		if err := json.Unmarshal(body, &response); err != nil {
+			t.Fatalf("decode account quota error: %v", err)
+		}
+		if response["error"] != "account quota exceeded" {
+			t.Fatalf("error = %q, want account quota exceeded", response["error"])
+		}
+		if response["code"] != "account_quota_exceeded" {
+			t.Fatalf("code = %q, want account_quota_exceeded", response["code"])
+		}
+		if response["message"] == "" || !strings.Contains(response["message"], "余额已用完") {
+			t.Fatalf("message does not explain exhausted account balance: %q", response["message"])
+		}
+	}
+}
+
 func (b *teamTestBrowser) login(name, password string) {
 	opts := b.request("GET", "/auth/options", nil, 200)
 	var o struct{ CSRF string }

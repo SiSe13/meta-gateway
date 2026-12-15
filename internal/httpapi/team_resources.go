@@ -685,6 +685,14 @@ func (h *TeamHandler) RelayMiddleware(next http.Handler) http.Handler {
 			_, _ = h.db.Exec(`INSERT OR IGNORE INTO team_requests(request_id,user_id,key_id,path,status,latency_ms) VALUES(?,?,?,?,?,?)`,
 				chimw.GetReqID(r.Context()), a.UserID, key.ID, r.URL.Path, status, time.Since(start).Milliseconds())
 		}()
+		// Report an exhausted account pool before the request-rate limiter. Once
+		// a member has no balance, repeated retries must keep explaining that
+		// cause instead of intermittently hiding it behind an unrelated 429.
+		if r.Method == http.MethodPost && a.QuotaExceeded() {
+			writeAccountQuotaExceeded(wrapped)
+			completed = true
+			return
+		}
 		group := &domain.KeyGroup{Name: fmt.Sprintf("team-user-%d", a.UserID), RatePerMinute: a.RPM, RateBurst: a.RPM}
 		if allowed, _ := h.userLimiter.Allow(group); !allowed {
 			w.Header().Set("Retry-After", "1")

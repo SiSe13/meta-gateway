@@ -17,7 +17,7 @@
 | 令牌缺失 / 无效 / scope 不足 | `401` | `unauthorized` |
 | 令牌配额耗尽 | `402` | `token quota exceeded` |
 | 令牌分组配额耗尽 | `402` | `group quota exceeded` |
-| 团队账户额度耗尽 | `402` | `account quota exceeded` |
+| 用户账户余额耗尽 | `402` | `account quota exceeded`；`code` 为 `account_quota_exceeded`，`message` 会提示联系管理员充值或增加额度 |
 | 分组额度状态暂时不可用 | `503` | `group quota unavailable` |
 | 分组速率超限 | `429` | `group rate limit exceeded` |
 | 模型速率超限 | `429` | `model rate limit exceeded` |
@@ -35,6 +35,8 @@
 
 > [!IMPORTANT]
 > **不要把两种形状混起来解析。** 网关自身错误的 `error` 是字符串，上游错误的 `error` 通常是对象。先判类型再取字段。
+
+用户账户余额耗尽时，网关会优先于用户请求频率限制检查账户额度，并返回 `402`。`429 user_rate_limited` 表示请求频率超限，与账户余额无关。
 
 ### 适配器转换失败的状态码
 

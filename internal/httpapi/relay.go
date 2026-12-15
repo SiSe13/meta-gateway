@@ -405,13 +405,11 @@ func (h *RelayHandler) computeRawModels() []string {
 		}
 	}
 	if len(raw) == 0 {
-		// Cold fallback (no enabled routes at all): manual-sync channels
-		// adopt models on demand, so their unadopted models_csv entries are
-		// not part of the catalogue.
+		// 仅全量自动同步的清单可兜底，按规则和手动模式都包含未接入的候选。
 		channels, err := h.db.Channel.ListEnabled()
 		if err == nil {
 			for _, channel := range channels {
-				if channel.ModelSyncMode == domain.ModelSyncModeManual {
+				if channel.ModelSyncMode != domain.ModelSyncModeAuto {
 					continue
 				}
 				for _, model := range strings.Split(channel.ModelsCSV, ",") {
@@ -787,6 +785,14 @@ func groupQuotaExceeded(g *domain.KeyGroup) bool {
 	return g.QuotaTotalCost > 0 && g.QuotaUsedCost >= g.QuotaTotalCost
 }
 
+func writeAccountQuotaExceeded(w http.ResponseWriter) {
+	writeJSON(w, http.StatusPaymentRequired, map[string]string{
+		"error":   "account quota exceeded",
+		"code":    "account_quota_exceeded",
+		"message": "用户账户余额已用完（令牌或金额额度耗尽），请联系管理员充值或增加额度",
+	})
+}
+
 func (h *RelayHandler) ensureQuota(w http.ResponseWriter, r *http.Request) bool {
 	// The authenticated key snapshot rides in the request context, so quota
 	// checks reuse the auth lookup instead of a second DB read.
@@ -819,7 +825,7 @@ func (h *RelayHandler) ensureQuota(w http.ResponseWriter, r *http.Request) bool 
 	// rides along on the already-resolved access snapshot, so enforcing it
 	// costs no extra query.
 	if key.TeamAccess.QuotaExceeded() {
-		writeError(w, http.StatusPaymentRequired, "account quota exceeded")
+		writeAccountQuotaExceeded(w)
 		return false
 	}
 	return true
