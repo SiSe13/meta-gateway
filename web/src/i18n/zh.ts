@@ -3266,6 +3266,7 @@ export const zh: Dict = {
     "站点门槛已关闭。所有启用渠道共用名称规则；「手动确认」优先。未命中规则的模型按渠道同步模式处理。",
   "ops.runtime.rule.examples": "填入示例",
   "ops.runtime.rule.count": "{count} 条规则",
+  "ops.runtime.rule.empty": "暂无名称规则。可以选择示例或输入模型名称来添加规则。",
   "ops.runtime.rule.previewExample": "预览版手动确认",
   "ops.runtime.rule.visual": "返回可视化编辑",
   "ops.runtime.rule.raw": "编辑文本",
@@ -3306,8 +3307,8 @@ export const zh: Dict = {
   "ops.maintenance.cronHint": "定时维护的五段 cron（默认 0 4 * * * = 每天 04:00）；留空 = 关闭。",
   "ops.runtime.section.sync": "模型发现与同步",
   "ops.runtime.section.probe": "模型可用性探测",
-  "ops.runtime.probeLede": "按计划向模型发送真实请求，提前发现不可用的渠道成员。",
-  "ops.runtime.probeIntro": "探测会消耗上游额度；探测频率和范围请在模型页的“模型探测”中设置。",
+  "ops.runtime.probeLede": "探测会发送真实请求并消耗上游额度。",
+  "ops.runtime.probeIntro": "按计划检查渠道中的模型能否正常响应，提前发现不可用的渠道成员。",
   "ops.runtime.probeCron": "探测计划",
   "ops.runtime.probeCronHint":
     "五段 cron（如 0 */6 * * * = 每 6 小时）定时探测全部渠道的全部模型；留空 = 关闭。",
@@ -3316,8 +3317,7 @@ export const zh: Dict = {
   "ops.runtime.probeScopeChannels": "{count} 个渠道",
   "ops.runtime.probeScopeAllModels": "全部模型",
   "ops.runtime.probeScopeModels": "{count} 个模型",
-  "ops.runtime.probeScopeHint":
-    "范围与下面的四个参数在「模型 → 模型工具 → 模型探测」里改（那里就是同一份设置）；这里显示的是当前生效值。",
+  "ops.runtime.probeScopeHint": "可在「模型 → 模型管理工具 → 测试渠道模型可用性」调整探测范围。",
   "ops.runtime.probePrompt": "探测提示词",
   "ops.runtime.probePromptHint":
     "发给上游的用户消息。留空则用默认的 hi；推理类模型建议加长，否则可能因输出预算不足而失败。",

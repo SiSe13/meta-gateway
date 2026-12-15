@@ -3557,6 +3557,8 @@ export const en: Dict = {
     "The site threshold is off. All enabled channels share the name rules. Manual review takes priority. The channel sync mode handles unmatched models.",
   "ops.runtime.rule.examples": "Try an example",
   "ops.runtime.rule.count": "{count} rules",
+  "ops.runtime.rule.empty":
+    "No name rules yet. Choose an example or enter a model name to add a rule.",
   "ops.runtime.rule.previewExample": "Review previews",
   "ops.runtime.rule.visual": "Back to builder",
   "ops.runtime.rule.raw": "Edit text",
@@ -3599,10 +3601,9 @@ export const en: Dict = {
     "Five-field cron for the daily maintenance pass (default 0 4 * * *); empty = disabled.",
   "ops.runtime.section.sync": "Model discovery & sync",
   "ops.runtime.section.probe": "Model availability probes",
-  "ops.runtime.probeLede":
-    "Sends real requests to models on a schedule to detect unavailable channel members early.",
+  "ops.runtime.probeLede": "Probes send real requests and consume upstream quota.",
   "ops.runtime.probeIntro":
-    "Probing spends upstream quota; the cadence and scope are set under 模型 → 模型工具 → 模型探测.",
+    "Check model responses on a schedule to detect unavailable channel members early.",
   "ops.runtime.probeCron": "Probe schedule",
   "ops.runtime.probeCronHint":
     "Five-field cron (e.g. 0 */6 * * * = every 6 hours) probing every model on every channel; empty = disabled.",
@@ -3612,7 +3613,7 @@ export const en: Dict = {
   "ops.runtime.probeScopeAllModels": "all models",
   "ops.runtime.probeScopeModels": "{count} models",
   "ops.runtime.probeScopeHint":
-    "Scope and the four parameters below are edited in Models → Model tools → Model probing (the same stored settings); this card shows what is in effect.",
+    "Change the scope in Models → Model management → Test channel model access.",
   "ops.runtime.probePrompt": "Probe prompt",
   "ops.runtime.probePromptHint":
     "The user message sent upstream. Blank uses the default hi; reasoning models need something longer or they fail on output budget alone.",

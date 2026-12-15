@@ -60,7 +60,7 @@ describe("console navigation registry", () => {
     expect(CHROME_NAV_GROUPS.find((group) => group.id === "settings")?.defaultPath).toContain(
       "section=relay",
     );
-    expect(RUNTIME_GROUPS.map((group) => group.sections.length)).toEqual([7, 7, 9]);
+    expect(RUNTIME_GROUPS.map((group) => group.sections.length)).toEqual([7, 8, 9]);
     expect(RUNTIME_GROUPS[2]!.sections.map((section) => section.key)).toContain("recovery");
     expect(RUNTIME_GROUPS[2]!.sections.map((section) => section.key)).not.toContain("danger");
     expect(RUNTIME_GROUPS[2]!.sections.map((section) => section.key)).not.toContain("restoreEnv");
@@ -73,6 +73,11 @@ describe("console navigation registry", () => {
         .find((entry) => entry.key === "routing")
         ?.sections.map((section) => section.key),
     ).toEqual(["routing", "stableFirst", "sticky"]);
+    expect(
+      runtimeMenuEntries(RUNTIME_GROUPS[1]!)
+        .find((entry) => entry.key === "sync")
+        ?.sections.map((section) => section.key),
+    ).toEqual(["sync", "probe", "modelRules"]);
   });
 
   // The multi-user area is the one entry hidden by state instead of by a

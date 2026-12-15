@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ChevronRight, LoaderCircle } from "lucide-react";
+import { Activity, ChevronRight, ListFilter, LoaderCircle, RefreshCw } from "lucide-react";
 import { Button as HeroButton, Input as HeroInput, TextArea as HeroTextArea } from "@heroui/react";
 import { api } from "../../api/client";
 import { updateState } from "../../lib/updateState";
@@ -85,6 +85,7 @@ interface SectionCardProps {
   sectionKey?: string;
   busy: boolean;
   actions?: ReactNode;
+  icon?: ReactNode;
   /** Panel mechanics, shown behind the (i) in the header. */
   info?: string;
   className?: string;
@@ -100,6 +101,7 @@ function SectionCard({
   onRestore,
   busy,
   actions,
+  icon,
   info,
   className = "",
   children,
@@ -115,6 +117,7 @@ function SectionCard({
       <Panel className="runtime-section" id={`runtime-${section.key}`}>
         <div className="panel-header">
           <div className="panel-title">
+            {icon}
             <h3>{t(section.label)}</h3>
             {/* Mechanics go behind the (i): as a paragraph above the controls they
                 wrap to two or three lines and end up louder than the settings. */}
@@ -611,7 +614,9 @@ export function RuntimeSettingsPanel({
 
       <div className="runtime-layout">
         <div
-          className="runtime-cards-grid"
+          className={
+            activeMenuKey === "sync" ? "runtime-cards-grid model-settings" : "runtime-cards-grid"
+          }
           key={activeGroup.key}
           onBlur={handleSectionBlur}
           onChange={handleSectionChange}
@@ -1183,6 +1188,7 @@ export function RuntimeSettingsPanel({
           {isSectionVisible("sync") ? (
             <SectionCard
               sectionKey="sync"
+              icon={<RefreshCw size={16} aria-hidden="true" />}
               changed={isSectionChanged("sync")}
               busy={busy}
               onRestore={() => restoreSectionByKey("sync")}
@@ -1217,50 +1223,29 @@ export function RuntimeSettingsPanel({
                   }
                 />
               </RuntimeRow>
-              <ModelAdoptionRules
-                value={draft.model_auto_adopt_patterns ?? ""}
-                minSites={draft.model_auto_adopt_min_sites ?? 3}
-                disabled={busy}
-                changed={isChanged("model_auto_adopt_patterns")}
-                onChange={(value) => patch("model_auto_adopt_patterns", value)}
-                onCommit={flush}
-              />
+              <p className="model-settings-note">
+                {draft.model_auto_adopt_min_sites === 0
+                  ? t("ops.runtime.autoAdoptNamesOnly")
+                  : t("ops.runtime.autoAdoptGuide", {
+                      count: draft.model_auto_adopt_min_sites ?? 3,
+                    })}
+              </p>
             </SectionCard>
           ) : null}
 
           {isSectionVisible("probe") ? (
             <SectionCard
               sectionKey="probe"
+              icon={<Activity size={17} aria-hidden="true" />}
               changed={isSectionChanged("probe")}
               busy={busy}
               info={t("ops.runtime.probeIntro")}
               onRestore={() => restoreSectionByKey("probe")}
             >
-              <p className="muted panel-lede">{t("ops.runtime.probeLede")}</p>
-              {/* The scope is chosen where the pick lists are (模型 → 模型工具 → 模型探测),
-                  so this card states it instead of offering a second editor for it. */}
-              <p className="muted" role="status">
-                {t("ops.runtime.probeScope", {
-                  channels:
-                    (draft.probe_channels ?? []).length === 0
-                      ? t("ops.runtime.probeScopeAllChannels")
-                      : t("ops.runtime.probeScopeChannels", {
-                          count: (draft.probe_channels ?? []).length,
-                        }),
-                  models:
-                    (draft.probe_models ?? []).length === 0
-                      ? t("ops.runtime.probeScopeAllModels")
-                      : t("ops.runtime.probeScopeModels", {
-                          count: (draft.probe_models ?? []).length,
-                        }),
-                })}
-                <span className="field-hint"> {t("ops.runtime.probeScopeHint")}</span>
-              </p>
               <RuntimeRow
                 label={t("ops.runtime.probeCron")}
                 hint={t("ops.runtime.probeCronHint")}
                 changed={isChanged("probe_cron")}
-                wide
               >
                 <CronSchedulePicker
                   disabled={busy}
@@ -1281,48 +1266,81 @@ export function RuntimeSettingsPanel({
                   onChange={(e) => patch("probe_prompt", e.target.value)}
                 />
               </RuntimeRow>
-              <RuntimeRow
-                label={t("ops.runtime.probeMaxTokens")}
-                hint={t("ops.runtime.probeMaxTokensHint")}
-                changed={isChanged("probe_max_tokens")}
-              >
-                <HeroInput
-                  type="number"
-                  min={1}
-                  max={256}
-                  disabled={busy}
-                  value={draft.probe_max_tokens ?? 1}
-                  onChange={(e) => patch("probe_max_tokens", Number(e.target.value))}
-                />
-              </RuntimeRow>
-              <RuntimeRow
-                label={t("ops.runtime.probeConcurrency")}
-                hint={t("ops.runtime.probeConcurrencyHint")}
-                changed={isChanged("probe_concurrency")}
-              >
-                <HeroInput
-                  type="number"
-                  min={1}
-                  max={16}
-                  disabled={busy}
-                  value={draft.probe_concurrency ?? 4}
-                  onChange={(e) => patch("probe_concurrency", Number(e.target.value))}
-                />
-              </RuntimeRow>
-              <RuntimeRow
-                label={t("ops.runtime.probeAutoDisable")}
-                hint={t("ops.runtime.probeAutoDisableHint")}
-                changed={isChanged("probe_auto_disable")}
-              >
-                <HeroInput
-                  type="number"
-                  min={0}
-                  max={10}
-                  disabled={busy}
-                  value={draft.probe_auto_disable ?? 0}
-                  onChange={(e) => patch("probe_auto_disable", Number(e.target.value))}
-                />
-              </RuntimeRow>
+              <div className="model-probe-limits">
+                <RuntimeRow
+                  label={t("ops.runtime.probeMaxTokens")}
+                  hint={t("ops.runtime.probeMaxTokensHint")}
+                  changed={isChanged("probe_max_tokens")}
+                >
+                  <HeroInput
+                    type="number"
+                    min={1}
+                    max={256}
+                    disabled={busy}
+                    value={draft.probe_max_tokens ?? 1}
+                    onChange={(e) => patch("probe_max_tokens", Number(e.target.value))}
+                  />
+                </RuntimeRow>
+                <RuntimeRow
+                  label={t("ops.runtime.probeConcurrency")}
+                  hint={t("ops.runtime.probeConcurrencyHint")}
+                  changed={isChanged("probe_concurrency")}
+                >
+                  <HeroInput
+                    type="number"
+                    min={1}
+                    max={16}
+                    disabled={busy}
+                    value={draft.probe_concurrency ?? 4}
+                    onChange={(e) => patch("probe_concurrency", Number(e.target.value))}
+                  />
+                </RuntimeRow>
+                <RuntimeRow
+                  label={t("ops.runtime.probeAutoDisable")}
+                  hint={t("ops.runtime.probeAutoDisableHint")}
+                  changed={isChanged("probe_auto_disable")}
+                >
+                  <HeroInput
+                    type="number"
+                    min={0}
+                    max={10}
+                    disabled={busy}
+                    value={draft.probe_auto_disable ?? 0}
+                    onChange={(e) => patch("probe_auto_disable", Number(e.target.value))}
+                  />
+                </RuntimeRow>
+              </div>
+              <div className="model-settings-note model-probe-note">
+                <span role="status">
+                  {t("ops.runtime.probeScope", {
+                    channels: draft.probe_channels?.length
+                      ? t("ops.runtime.probeScopeChannels", { count: draft.probe_channels.length })
+                      : t("ops.runtime.probeScopeAllChannels"),
+                    models: draft.probe_models?.length
+                      ? t("ops.runtime.probeScopeModels", { count: draft.probe_models.length })
+                      : t("ops.runtime.probeScopeAllModels"),
+                  })}
+                  <InfoTip label={t("ops.runtime.probeScopeHint")} />
+                </span>
+                <span>{t("ops.runtime.probeLede")}</span>
+              </div>
+            </SectionCard>
+          ) : null}
+
+          {isSectionVisible("modelRules") ? (
+            <SectionCard
+              sectionKey="modelRules"
+              icon={<ListFilter size={17} aria-hidden="true" />}
+              changed={isSectionChanged("modelRules")}
+              busy={busy}
+              onRestore={() => restoreSectionByKey("modelRules")}
+            >
+              <ModelAdoptionRules
+                value={draft.model_auto_adopt_patterns ?? ""}
+                disabled={busy}
+                onChange={(value) => patch("model_auto_adopt_patterns", value)}
+                onCommit={flush}
+              />
             </SectionCard>
           ) : null}
 

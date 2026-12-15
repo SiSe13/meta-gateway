@@ -326,9 +326,8 @@ it("saves model adoption rules on blur and accepts zero for names only", async (
   fireEvent.change(threshold, { target: { value: "0" } });
   fireEvent.blur(threshold);
   await waitFor(() => expect(puts[0]?.model_auto_adopt_min_sites).toBe(0));
-  const advanced = screen.getByText("名称规则（可选）");
-  expect(advanced.closest("details")).not.toHaveAttribute("open");
-  fireEvent.click(advanced);
+  expect(screen.getByRole("heading", { name: "名称规则（可选）" })).toBeVisible();
+  expect(screen.getByRole("textbox", { name: "模型名称或关键词" })).toBeVisible();
   expect(screen.getByText(/站点门槛已关闭.*所有启用渠道共用名称规则/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "编辑文本" }));
   const patterns = screen.getByRole("textbox", { name: /接入和排除规则/ });
@@ -349,8 +348,7 @@ it("explains existing rules and only saves a preset when added, preserving custo
   const { fetcher, puts } = runtimeServer(() => payload({ model_auto_adopt_patterns: original }));
   vi.stubGlobal("fetch", fetcher);
   mount(<RuntimeSettingsPanel />, undefined, ["/settings?tab=runtime&section=sync"], "zh-CN");
-  fireEvent.click(await screen.findByText("名称规则（可选）"));
-  expect(screen.getByText("名称以「gpt-」开头")).toBeVisible();
+  expect(await screen.findByText("名称以「gpt-」开头")).toBeVisible();
   expect(screen.getByText("custom-〔一个字符〕-〔任意长度文字〕")).toBeVisible();
   const add = screen.getByRole("button", { name: "添加规则" });
   fireEvent.click(screen.getByRole("button", { name: "gpt-*" }));
@@ -365,6 +363,30 @@ it("explains existing rules and only saves a preset when added, preserving custo
   expect(screen.getByText("名称包含「-preview」")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "删除规则 !*-preview*" }));
   await waitFor(() => expect(puts.at(-1)?.model_auto_adopt_patterns).toBe(original));
+});
+
+it("keeps name rules when restoring the separate sync settings", async () => {
+  const rules = "gpt-*\n!*preview*";
+  const { fetcher, puts } = runtimeServer(() =>
+    payload(
+      { model_auto_adopt_min_sites: 0, model_auto_adopt_patterns: rules },
+      { model_auto_adopt_min_sites: 3, model_auto_adopt_patterns: "" },
+    ),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  mount(<RuntimeSettingsPanel />, undefined, ["/settings?tab=runtime&section=sync"], "zh-CN");
+  const sync = await screen.findByRole("heading", { name: "模型发现与同步" });
+  fireEvent.click(
+    within(sync.closest<HTMLElement>(".runtime-section")!).getByRole("button", {
+      name: "恢复本分区默认",
+    }),
+  );
+  await waitFor(() =>
+    expect(puts[0]).toMatchObject({
+      model_auto_adopt_min_sites: 3,
+      model_auto_adopt_patterns: rules,
+    }),
+  );
 });
 
 // The shell sidebar owns settings navigation; a section query restores the

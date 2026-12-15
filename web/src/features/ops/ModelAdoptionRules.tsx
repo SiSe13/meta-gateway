@@ -1,8 +1,7 @@
 import { useId, useState } from "react";
-import { X } from "lucide-react";
+import { CodeXml, ListFilter, Plus, X } from "lucide-react";
 import { Button, IconButton, SelectControl, TextAreaControl, TextInput } from "../../components/ui";
 import { useI18n } from "../../i18n";
-import { SettingState } from "./runtimeControls";
 
 const conditions = ["prefix", "contains", "suffix", "exact"] as const;
 type Condition = (typeof conditions)[number];
@@ -32,16 +31,12 @@ const encoder = new TextEncoder();
 
 export function ModelAdoptionRules({
   value,
-  minSites,
   disabled,
-  changed,
   onChange,
   onCommit,
 }: {
   value: string;
-  minSites: number;
   disabled: boolean;
-  changed: boolean;
   onChange: (value: string) => void;
   onCommit: () => void;
 }) {
@@ -94,20 +89,8 @@ export function ModelAdoptionRules({
   }
 
   return (
-    <details className="runtime-auto-adopt-advanced wide">
-      <summary>
-        <span>{t("ops.runtime.autoAdoptAdvanced")}</span>
-        {rules.length > 0 && (
-          <span className="muted">{t("ops.runtime.rule.count", { count: rules.length })}</span>
-        )}
-        {changed && <SettingState state="changed" />}
-      </summary>
+    <div className="adoption-workspace">
       <div className="adoption-editor">
-        <p className="muted">
-          {minSites === 0
-            ? t("ops.runtime.autoAdoptNamesOnly")
-            : t("ops.runtime.autoAdoptGuide", { count: minSites })}
-        </p>
         <div className="adoption-tools">
           {rawMode ? (
             <strong>{t("ops.runtime.autoAdoptPatterns")}</strong>
@@ -127,14 +110,19 @@ export function ModelAdoptionRules({
               ))}
             </>
           )}
-          <Button type="button" variant="quiet" onClick={() => setRawMode(!rawMode)}>
+          <Button
+            type="button"
+            variant="quiet"
+            icon={rawMode ? <ListFilter size={14} /> : <CodeXml size={14} />}
+            onClick={() => setRawMode(!rawMode)}
+          >
             {t(rawMode ? "ops.runtime.rule.visual" : "ops.runtime.rule.raw")}
           </Button>
         </div>
         {rawMode ? (
           <>
             <TextAreaControl
-              rows={4}
+              rows={7}
               className="mono"
               placeholder={"gpt-*\nclaude-*\n!*-preview*"}
               spellCheck={false}
@@ -151,50 +139,68 @@ export function ModelAdoptionRules({
         ) : (
           <>
             <div className="adoption-builder">
-              <SelectControl
-                aria-label={t("ops.runtime.rule.action")}
-                disabled={disabled}
-                value={draft.manual ? "manual" : "auto"}
-                onChange={(event) =>
-                  setDraft({ ...draft, manual: event.target.value === "manual" })
-                }
-              >
-                <option value="auto">{action(false)}</option>
-                <option value="manual">{action(true)}</option>
-              </SelectControl>
-              <SelectControl
-                aria-label={t("ops.runtime.rule.condition")}
-                disabled={disabled}
-                value={draft.condition}
-                onChange={(event) =>
-                  setDraft({ ...draft, condition: event.target.value as Condition })
-                }
-              >
-                {conditions.map((key) => (
-                  <option key={key} value={key}>
-                    {t(`ops.runtime.rule.${key}`)}
-                  </option>
-                ))}
-              </SelectControl>
-              <TextInput
-                aria-label={t("ops.runtime.rule.text")}
-                aria-describedby={hintId}
-                aria-invalid={!!error}
-                disabled={disabled}
-                spellCheck={false}
-                placeholder={t(`ops.runtime.rule.placeholder.${draft.condition}`)}
-                value={draft.text}
-                onChange={(event) => setDraft({ ...draft, text: event.target.value })}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                    event.preventDefault();
-                    add();
+              <div className="field">
+                <span className="field-label">{t("ops.runtime.rule.action")}</span>
+                <SelectControl
+                  aria-label={t("ops.runtime.rule.action")}
+                  disabled={disabled}
+                  value={draft.manual ? "manual" : "auto"}
+                  onChange={(event) =>
+                    setDraft({ ...draft, manual: event.target.value === "manual" })
                   }
-                }}
-              />
-              <Button type="button" disabled={disabled || !text || !!error} onClick={add}>
-                {t("ops.runtime.rule.add")}
-              </Button>
+                >
+                  <option value="auto">{action(false)}</option>
+                  <option value="manual">{action(true)}</option>
+                </SelectControl>
+              </div>
+              <div className="field">
+                <span className="field-label">{t("ops.runtime.rule.condition")}</span>
+                <SelectControl
+                  aria-label={t("ops.runtime.rule.condition")}
+                  disabled={disabled}
+                  value={draft.condition}
+                  onChange={(event) =>
+                    setDraft({ ...draft, condition: event.target.value as Condition })
+                  }
+                >
+                  {conditions.map((key) => (
+                    <option key={key} value={key}>
+                      {t(`ops.runtime.rule.${key}`)}
+                    </option>
+                  ))}
+                </SelectControl>
+              </div>
+              <div className="field adoption-model">
+                <label className="field-label" htmlFor={`${hintId}-text`}>
+                  {t("ops.runtime.rule.text")}
+                </label>
+                <div className="adoption-model-entry">
+                  <TextInput
+                    id={`${hintId}-text`}
+                    aria-describedby={hintId}
+                    aria-invalid={!!error}
+                    disabled={disabled}
+                    spellCheck={false}
+                    placeholder={t(`ops.runtime.rule.placeholder.${draft.condition}`)}
+                    value={draft.text}
+                    onChange={(event) => setDraft({ ...draft, text: event.target.value })}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                        event.preventDefault();
+                        add();
+                      }
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    icon={<Plus size={14} />}
+                    disabled={disabled || !text || !!error}
+                    onClick={add}
+                  >
+                    {t("ops.runtime.rule.add")}
+                  </Button>
+                </div>
+              </div>
             </div>
             <p id={hintId} className={error ? "adoption-error" : "muted"} aria-live="polite">
               {error ||
@@ -204,7 +210,13 @@ export function ModelAdoptionRules({
             </p>
           </>
         )}
-        {rules.length > 0 && (
+      </div>
+      <div className="adoption-preview">
+        <div className="adoption-preview-head">
+          <strong>{t("ops.runtime.autoAdoptPatterns")}</strong>
+          <span className="muted">{t("ops.runtime.rule.count", { count: rules.length })}</span>
+        </div>
+        {rules.length > 0 ? (
           <ul className="adoption-list" aria-label={t("ops.runtime.autoAdoptPatterns")}>
             {rules.map((rule) => (
               <li key={rule.index}>
@@ -229,8 +241,10 @@ export function ModelAdoptionRules({
               </li>
             ))}
           </ul>
+        ) : (
+          <p className="adoption-empty muted">{t("ops.runtime.rule.empty")}</p>
         )}
       </div>
-    </details>
+    </div>
   );
 }
