@@ -9268,6 +9268,25 @@ label.check input[type="checkbox"]:not(.switch) {
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+.log-breakdown-panel dd[data-tone] { font-weight: 600; }
+.log-breakdown-panel dd[data-tone="input"],
+.log-breakdown-panel dd[data-tone="success"],
+.log-breakdown-panel dd[data-tone="total"] { color: var(--success); }
+.log-breakdown-panel dd[data-tone="output"] { color: var(--primary-active); }
+.log-breakdown-panel dd[data-tone="cache"] { color: var(--info); }
+.log-breakdown-panel dd[data-tone="calculated"] { color: var(--primary-active); }
+.log-breakdown-panel dd[data-tone="warning"] { color: var(--warning); }
+.log-breakdown-panel dd[data-tone="danger"] { color: var(--danger); }
+.log-breakdown-panel [data-tone="total"] {
+  font-size: 12px;
+  font-weight: 700;
+}
+.log-breakdown-panel dt[data-tone="total"] { color: var(--sidebar-ink); }
+.log-breakdown-panel dl:has(> dt + dd + dt) > [data-tone="total"] {
+  margin-top: 4px;
+  padding-top: 5px;
+  border-top: 1px solid var(--line);
+}
 .log-breakdown-entry {
   display: grid;
   gap: 5px;

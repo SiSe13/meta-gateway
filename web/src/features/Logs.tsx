@@ -646,11 +646,17 @@ function BillingDetails({ billing }: { billing: BillingExplanation[] }) {
   );
 }
 
-function DetailLine({ label, value }: { label: string; value: ReactNode }) {
+type BreakdownItem = {
+  label: string;
+  value: ReactNode;
+  tone?: "input" | "output" | "cache" | "calculated" | "total" | "success" | "warning" | "danger";
+};
+
+function DetailLine({ label, value, tone }: BreakdownItem) {
   return (
     <>
-      <dt>{label}</dt>
-      <dd>{value}</dd>
+      <dt data-tone={tone}>{label}</dt>
+      <dd data-tone={tone}>{value}</dd>
     </>
   );
 }
@@ -658,11 +664,11 @@ function DetailLine({ label, value }: { label: string; value: ReactNode }) {
 function TokenBreakdown({ log }: { log: ProxyLog }) {
   const { t } = useI18n();
   const items = [
-    [t("logsPage.billing.token.input"), log.prompt_tokens],
-    [t("logsPage.billing.token.output"), log.completion_tokens],
-    [t("logsPage.billing.token.cacheRead"), log.cache_read_tokens],
-    [t("logsPage.billing.token.cacheWrite"), log.cache_creation_tokens],
-    [t("logsPage.billing.token.total"), log.total_tokens],
+    [t("logsPage.billing.token.input"), log.prompt_tokens, "input"],
+    [t("logsPage.billing.token.output"), log.completion_tokens, "output"],
+    [t("logsPage.billing.token.cacheRead"), log.cache_read_tokens, "cache"],
+    [t("logsPage.billing.token.cacheWrite"), log.cache_creation_tokens, "cache"],
+    [t("logsPage.billing.token.total"), log.total_tokens, "total"],
   ] as const;
   return (
     <InfoTip
@@ -675,10 +681,11 @@ function TokenBreakdown({ log }: { log: ProxyLog }) {
         <div className="log-breakdown-panel">
           <strong>{t("logsPage.billing.tokenDetails")}</strong>
           <dl>
-            {items.map(([label, value]) => (
+            {items.map(([label, value, tone]) => (
               <DetailLine
                 key={label}
                 label={label}
+                tone={value == null ? undefined : tone}
                 value={value == null ? "—" : value.toLocaleString("en-US")}
               />
             ))}
@@ -702,6 +709,16 @@ function amountForTokens(tokens: number | undefined, rate: number | undefined) {
   }
   return (tokens * rate) / 1000;
 }
+
+const billingStatusTones: Record<string, BreakdownItem["tone"]> = {
+  settled: "success",
+  explicitly_free: "success",
+  unpriced: "warning",
+  price_missing: "warning",
+  usage_missing: "warning",
+  estimated: "warning",
+  calculation_error: "danger",
+};
 
 function BillingBreakdownEntry({
   explanation,
@@ -739,25 +756,36 @@ function BillingBreakdownEntry({
       ? components.reduce<number>((sum, value) => sum + (value ?? 0), perRequestAmount)
       : null;
   const statusKey = BILLING_STATUS_KEYS[explanation.status];
-  const items: Array<{ label: string; value: ReactNode }> = [
+  const items: BreakdownItem[] = [
     {
       label: t("logsPage.billing.status"),
       value: statusKey ? t(statusKey) : explanation.status,
+      tone: billingStatusTones[explanation.status],
     },
   ];
   if (inputAmount != null)
-    items.push({ label: t("logsPage.billing.amount.input"), value: formatCost(inputAmount) });
+    items.push({
+      label: t("logsPage.billing.amount.input"),
+      value: formatCost(inputAmount),
+      tone: "input",
+    });
   if (outputAmount != null)
-    items.push({ label: t("logsPage.billing.amount.output"), value: formatCost(outputAmount) });
+    items.push({
+      label: t("logsPage.billing.amount.output"),
+      value: formatCost(outputAmount),
+      tone: "output",
+    });
   if (cacheReadAmount != null)
     items.push({
       label: t("logsPage.billing.amount.cacheRead"),
       value: formatCost(cacheReadAmount),
+      tone: "cache",
     });
   if (cacheWriteAmount != null)
     items.push({
       label: t("logsPage.billing.amount.cacheWrite"),
       value: formatCost(cacheWriteAmount),
+      tone: "cache",
     });
   if (rates) {
     pushRate(items, t("logsPage.billing.rate.input"), rates.input_per_1k, 1000);
@@ -779,17 +807,23 @@ function BillingBreakdownEntry({
     items.push({ label: t("logsPage.billing.ratio"), value: String(ratio) });
   }
   if (rawAmount != null) {
-    items.push({ label: t("logsPage.billing.rawAmount"), value: formatCost(rawAmount) });
+    items.push({
+      label: t("logsPage.billing.rawAmount"),
+      value: formatCost(rawAmount),
+      tone: "cache",
+    });
   }
   if (rawAmount != null && multiplier != null && ratio != null) {
     items.push({
       label: t("logsPage.billing.calculatedAmount"),
       value: formatCost(rawAmount * multiplier * ratio),
+      tone: "calculated",
     });
   }
   items.push({
     label: t("logsPage.billing.userCharge"),
     value: formatCost(explanation.cost ?? 0),
+    tone: "total",
   });
   return (
     <section className="log-breakdown-entry">
@@ -798,7 +832,7 @@ function BillingBreakdownEntry({
       ) : null}
       <dl>
         {items.map((item) => (
-          <DetailLine key={item.label} label={item.label} value={item.value} />
+          <DetailLine key={item.label} {...item} />
         ))}
       </dl>
     </section>
@@ -829,7 +863,11 @@ function CostBreakdown({ log, caps }: { log: ProxyLog; caps: LogsCapabilities })
             ))
           ) : (
             <dl>
-              <DetailLine label={t("logsPage.billing.userCharge")} value={formatCost(log.cost)} />
+              <DetailLine
+                label={t("logsPage.billing.userCharge")}
+                value={formatCost(log.cost)}
+                tone="total"
+              />
             </dl>
           )}
         </div>
@@ -1671,7 +1709,8 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                             ) : null}
                           </div>
                         </td>
-                        <td>
+                        {/* 空 title 阻止继承整行的路由提示，避免遮挡明细。 */}
+                        <td title="">
                           {[
                             log.total_tokens,
                             log.prompt_tokens,
@@ -1708,7 +1747,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                           )}
                         </td>
                         {caps.pricing ? (
-                          <td className="log-cost">
+                          <td className="log-cost" title="">
                             {log.cost != null ? (
                               <span className="log-cost-cell">
                                 <span>{formatCost(log.cost)}</span>

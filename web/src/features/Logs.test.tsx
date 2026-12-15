@@ -826,6 +826,23 @@ describe("log row drill-down", () => {
     expect(screen.getByText("Cache read cost")).toBeInTheDocument();
     expect(screen.getByText("Raw cost")).toBeInTheDocument();
     expect(screen.getByText("User charge")).toBeInTheDocument();
+    expect(screen.getByText("Input cost").nextElementSibling).toHaveAttribute("data-tone", "input");
+    expect(screen.getByText("Output cost").nextElementSibling).toHaveAttribute(
+      "data-tone",
+      "output",
+    );
+    expect(screen.getByText("Cache read cost").nextElementSibling).toHaveAttribute(
+      "data-tone",
+      "cache",
+    );
+    expect(screen.getByText("User charge").nextElementSibling).toHaveAttribute(
+      "data-tone",
+      "total",
+    );
+    expect(screen.getByText("After multipliers").nextElementSibling).toHaveAttribute(
+      "data-tone",
+      "calculated",
+    );
   });
 
   // 未命名密钥使用文字兜底，不展示数据库编号。

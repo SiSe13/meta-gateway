@@ -1550,21 +1550,16 @@
   padding: 0;
   background: transparent;
 }
-.theme-metapi .log-status-line.is-warn .badge,
-.theme-metapi .log-status-line.is-bad .badge {
+.theme-metapi .log-status-line.is-warn .badge {
   padding: 2px 7px;
-  border: 1px solid transparent;
+  border: 1px solid color-mix(in srgb, var(--warning) 32%, var(--line));
   border-radius: 5px;
   font-weight: 650;
-}
-.theme-metapi .log-status-line.is-warn .badge {
-  border-color: color-mix(in srgb, var(--warning) 32%, var(--line));
   background: color-mix(in srgb, var(--warning) 16%, var(--surface));
   color: var(--warning);
 }
 .theme-metapi .log-status-line.is-bad .badge {
-  border-color: color-mix(in srgb, var(--danger) 28%, var(--line));
-  background: color-mix(in srgb, var(--danger) 14%, var(--surface));
+  font-weight: 650;
   color: var(--danger);
 }
 .theme-metapi .log-latency-bar { height: 3px; border-radius: 2px; background: var(--surface-hover); }
