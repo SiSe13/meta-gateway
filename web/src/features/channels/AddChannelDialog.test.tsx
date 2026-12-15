@@ -46,7 +46,7 @@ function stubPreview(detectedFamily = "") {
         return jsonResponse(detectedFamily ? { family: detectedFamily } : {});
       }
       if (path === "/admin/runtime-settings") {
-        return jsonResponse({ editable: { default_model_sync_mode: "manual" } });
+        return jsonResponse({ editable: { default_model_sync_mode: "auto" } });
       }
       return jsonResponse({ error: `unexpected ${path}` }, 500);
     }),
@@ -97,6 +97,15 @@ describe("AddChannelDialog endpoint preview", () => {
     stubPreview("deepseek");
     renderDialog();
 
+    expect(screen.getByRole("button", { name: "Pick on demand" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Auto sync" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+
     const baseUrl = screen.getByPlaceholderText("https://api.example.com");
     const baseUrlField = baseUrl.closest(".field");
     const typeButton = screen.getByRole("button", { name: "Type" });
@@ -125,7 +134,7 @@ describe("AddChannelDialog endpoint preview", () => {
         if (path === "/admin/site-type") return delayedDetection;
         if (path === "/admin/sites") return jsonResponse([]);
         if (path === "/admin/runtime-settings") {
-          return jsonResponse({ editable: { default_model_sync_mode: "manual" } });
+          return jsonResponse({ editable: { default_model_sync_mode: "auto" } });
         }
         if (path === "/admin/endpoint-preview") {
           return jsonResponse({
@@ -172,7 +181,7 @@ describe("AddChannelDialog endpoint preview", () => {
       }
       if (path === "/admin/sites") return jsonResponse([]);
       if (path === "/admin/runtime-settings") {
-        return jsonResponse({ editable: { default_model_sync_mode: "manual" } });
+        return jsonResponse({ editable: { default_model_sync_mode: "auto" } });
       }
       if (path === "/admin/endpoint-preview") {
         return jsonResponse({
@@ -318,7 +327,7 @@ describe("AddChannelDialog endpoint preview", () => {
         }
         if (path === "/admin/sites") return jsonResponse([]);
         if (path === "/admin/runtime-settings") {
-          return jsonResponse({ editable: { default_model_sync_mode: "manual" } });
+          return jsonResponse({ editable: { default_model_sync_mode: "auto" } });
         }
         return jsonResponse({ error: `unexpected ${path}` }, 500);
       }),
@@ -336,6 +345,67 @@ describe("AddChannelDialog endpoint preview", () => {
     expect(await screen.findByText("3 models upstream")).toBeVisible();
     expect(previewSecrets).toEqual(["sk-one", "sk-two"]);
     expect(screen.getAllByText("shared")).toHaveLength(1);
+  });
+
+  it.each(["URL", "key", "type"])(
+    "drops the old selection after changing the %s",
+    async (field) => {
+      vi.stubGlobal("fetch", async (input: RequestInfo | URL) =>
+        String(input) === "/admin/discovery/models-preview"
+          ? jsonResponse({ models: ["first-site-only"] })
+          : jsonResponse([]),
+      );
+      const onSave = vi.fn();
+      renderDialog({ onSave });
+      const url = screen.getByPlaceholderText("https://api.example.com");
+      const secret = document.querySelector("textarea")!;
+      fireEvent.change(url, { target: { value: "https://a.example.com" } });
+      fireEvent.change(secret, { target: { value: "test-only" } });
+      fireEvent.click(screen.getByRole("button", { name: "Fetch models" }));
+      fireEvent.click(await screen.findByText("first-site-only"));
+      if (field === "URL") fireEvent.change(url, { target: { value: "https://b.example.com" } });
+      if (field === "key") fireEvent.change(secret, { target: { value: "another-key" } });
+      if (field === "type") {
+        fireEvent.click(screen.getByRole("button", { name: "Type" }));
+        fireEvent.click(await screen.findByRole("option", { name: "Anthropic (Claude Official)" }));
+      }
+      expect(screen.queryByText("first-site-only")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Save & verify" }));
+      await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+      expect(onSave.mock.calls[0]?.[0]).not.toHaveProperty("models_csv");
+    },
+  );
+
+  it("ignores a late preview and stops processing the previous key pool", async () => {
+    const seen: string[] = [];
+    let complete!: (response: Response) => void;
+    const late = new Promise<Response>((resolve) => {
+      complete = resolve;
+    });
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) !== "/admin/discovery/models-preview") return jsonResponse([]);
+      const { secret } = JSON.parse(String(init?.body));
+      seen.push(secret);
+      return secret === "old" ? late : jsonResponse({ models: ["new-model"] });
+    });
+    const onSave = vi.fn();
+    renderDialog({ onSave });
+    fireEvent.change(screen.getByPlaceholderText("https://api.example.com"), {
+      target: { value: "https://a.example.com" },
+    });
+    const secret = document.querySelector("textarea")!;
+    fireEvent.change(secret, { target: { value: "old\nunused" } });
+    fireEvent.click(screen.getByRole("button", { name: "Fetch models" }));
+    await waitFor(() => expect(seen).toEqual(["old"]));
+    fireEvent.change(secret, { target: { value: "new" } });
+    fireEvent.click(screen.getByRole("button", { name: "Fetch models" }));
+    fireEvent.click(await screen.findByText("new-model"));
+    await act(async () => complete(jsonResponse({ models: ["old-model"] })));
+    expect(seen).toEqual(["old", "new"]);
+    expect(screen.queryByText("old-model")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save & verify" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+    expect(onSave.mock.calls[0]?.[0]).toMatchObject({ secret: "new", models_csv: "new-model" });
   });
 
   // The upstream can speak one of three wire shapes, and the dialog has to answer

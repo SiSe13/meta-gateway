@@ -19,7 +19,6 @@ export function SyncModePicker({
   disabled,
   modelCount,
   adoptedCount,
-  defaultMode,
 }: {
   value: ModelSyncMode;
   onChange: (next: ModelSyncMode) => void;
@@ -28,8 +27,6 @@ export function SyncModePicker({
   modelCount?: number | null;
   /** Snapshot models already wired into routing (null = not fetched yet). */
   adoptedCount?: number | null;
-  /** System default, noted under the toggle so inherit state stays visible. */
-  defaultMode?: ModelSyncMode | null;
 }) {
   const { t } = useI18n();
   const options: Array<{
@@ -96,15 +93,6 @@ export function SyncModePicker({
           </span>
         ) : null}
       </div>
-      {defaultMode ? (
-        <p className="sync-mode-default">
-          {t("channels.syncModeInheritDefault", {
-            mode:
-              options.find((option) => option.mode === defaultMode)?.label ??
-              t("channels.syncModeManual"),
-          })}
-        </p>
-      ) : null}
     </div>
   );
 }

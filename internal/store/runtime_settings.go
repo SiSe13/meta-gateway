@@ -77,9 +77,7 @@ type RuntimeSettingsRow struct {
 	KeyPoolRotation int
 	// UpdateCheckEnabled gates the GitHub release update check. -1 = env.
 	UpdateCheckEnabled int
-	// DefaultModelSyncMode is the sync mode new channels get when the create
-	// request omits model_sync_mode ("" = cleared override).
-	DefaultModelSyncMode   string
+
 	ModelAutoAdoptMinSites int
 	ModelAutoAdoptPatterns string
 
@@ -162,7 +160,7 @@ func (s *RuntimeSettingsStore) Get() (*RuntimeSettingsRow, error) {
 		       images_failover_include_uncertain,
 		       key_pool_rotation,
 		       update_check_enabled,
-		       default_model_sync_mode, model_auto_adopt_min_sites, model_auto_adopt_patterns,
+		       model_auto_adopt_min_sites, model_auto_adopt_patterns,
 		       probe_cron, probe_prompt, probe_max_tokens, probe_concurrency,
 		       probe_auto_disable, probe_channels, probe_models,
 		       site_probe_interval_seconds, site_probe_jitter_seconds,
@@ -195,7 +193,6 @@ func (s *RuntimeSettingsStore) Get() (*RuntimeSettingsRow, error) {
 		imagesFailoverAmbiguous                                                            sql.NullInt64
 		imagesFailoverUncertain                                                            sql.NullInt64
 		keyPoolRotation, updateCheck                                                       sql.NullInt64
-		defaultSyncMode                                                                    sql.NullString
 		probeCron, probePrompt                                                             sql.NullString
 		probeMaxTokens, probeConcurrency, probeAutoDisable                                 sql.NullInt64
 		probeChannels, probeModels                                                         sql.NullString
@@ -220,7 +217,7 @@ func (s *RuntimeSettingsStore) Get() (*RuntimeSettingsRow, error) {
 		&alertConfigJSON, &alertSweep, &alertDaily,
 		&hsEnabled, &hsInterval, &hsJitter, &hsDegraded, &hsConcurrency, &hsTimeout,
 		&channelRetry, &imagesFailover, &imagesFailoverAmbiguous, &imagesFailoverUncertain, &keyPoolRotation, &updateCheck,
-		&defaultSyncMode, &out.ModelAutoAdoptMinSites, &out.ModelAutoAdoptPatterns,
+		&out.ModelAutoAdoptMinSites, &out.ModelAutoAdoptPatterns,
 		&probeCron, &probePrompt, &probeMaxTokens, &probeConcurrency, &probeAutoDisable,
 		&probeChannels, &probeModels,
 		&siteProbeInterval, &siteProbeJitter, &siteNewsInterval,
@@ -427,9 +424,6 @@ func (s *RuntimeSettingsStore) Get() (*RuntimeSettingsRow, error) {
 	} else {
 		out.UpdateCheckEnabled = -1
 	}
-	if defaultSyncMode.Valid {
-		out.DefaultModelSyncMode = strings.TrimSpace(defaultSyncMode.String)
-	}
 	// The probe columns are NOT NULL with defaults, so they always read back.
 	// The JSON lists are the only ones that can fail to parse, and a bad list
 	// degrades to "everything" rather than an error: a malformed scope should
@@ -557,7 +551,7 @@ func (s *RuntimeSettingsStore) Save(settings *RuntimeSettingsRow) error {
 			images_failover_include_uncertain,
 			key_pool_rotation,
 			update_check_enabled,
-			default_model_sync_mode, model_auto_adopt_min_sites, model_auto_adopt_patterns,
+			model_auto_adopt_min_sites, model_auto_adopt_patterns,
 			probe_cron, probe_prompt, probe_max_tokens, probe_concurrency,
 			probe_auto_disable, probe_channels, probe_models,
 			site_probe_interval_seconds, site_probe_jitter_seconds,
@@ -590,7 +584,7 @@ func (s *RuntimeSettingsStore) Save(settings *RuntimeSettingsRow) error {
 			?,
 			?,
 			?,
-			?, ?, ?,
+			?, ?,
 			?, ?, ?, ?,
 			?, ?, ?,
 			?, ?, ?,
@@ -645,7 +639,6 @@ func (s *RuntimeSettingsStore) Save(settings *RuntimeSettingsRow) error {
 			images_failover_include_uncertain = excluded.images_failover_include_uncertain,
 			key_pool_rotation = excluded.key_pool_rotation,
 			update_check_enabled = excluded.update_check_enabled,
-			default_model_sync_mode = excluded.default_model_sync_mode,
 			model_auto_adopt_min_sites = excluded.model_auto_adopt_min_sites,
 			model_auto_adopt_patterns = excluded.model_auto_adopt_patterns,
 			probe_cron = excluded.probe_cron,
@@ -715,7 +708,6 @@ func (s *RuntimeSettingsStore) Save(settings *RuntimeSettingsRow) error {
 		settings.ImagesFailoverIncludeUncertain,
 		settings.KeyPoolRotation,
 		settings.UpdateCheckEnabled,
-		settings.DefaultModelSyncMode,
 		settings.ModelAutoAdoptMinSites,
 		settings.ModelAutoAdoptPatterns,
 		settings.ProbeCron,

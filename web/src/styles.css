@@ -5906,12 +5906,6 @@ td.actions {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.sync-mode-default {
-  margin: 0;
-  font-size: 11px;
-  color: var(--muted-dark);
-}
-
 /* 站点模型管理弹窗的同步操作。 */
 .channel-models-syncbar {
   display: flex;
@@ -10134,44 +10128,6 @@ a.log-chain-value:hover { text-decoration: underline; }
   height: 1px;
   opacity: 0;
   pointer-events: none;
-}
-.setup-wizard-option {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
-  margin-bottom: 8px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  cursor: pointer;
-  transition: border-color var(--dur-hover) var(--ease-hover);
-}
-.setup-wizard-option:hover {
-  border-color: var(--line-strong);
-}
-.setup-wizard-option.is-active {
-  border-color: color-mix(in srgb, var(--primary) 55%, var(--line));
-  background: var(--primary-soft);
-}
-.setup-wizard-option input {
-  width: auto;
-  min-height: 0;
-  margin: 2px 0 0;
-  accent-color: var(--primary);
-  cursor: pointer;
-}
-.setup-wizard-option strong {
-  display: block;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink);
-}
-.setup-wizard-option small {
-  display: block;
-  margin-top: 2px;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--muted);
 }
 .setup-wizard-ok {
   display: flex;

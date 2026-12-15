@@ -1278,7 +1278,6 @@ export const en: Dict = {
   "channels.syncModeAutoCon": "Unmatched models go live too",
   "channels.syncModeManualPro": "Automatically adopts models matching global rules",
   "channels.syncModeManualCon": "Other models need your selection",
-  "channels.syncModeInheritDefault": "System default ({mode})",
   "channels.syncModeCounts": "{adopted}/{total} adopted",
   "channels.syncModeGuide": "What is the difference?",
   "channels.syncModeGuideSwitch":
@@ -3144,7 +3143,8 @@ export const en: Dict = {
   "plugins.channelSite": "Site",
   "plugins.channelCredential": "Credential",
   "plugins.channelModelsAuto":
-    "Models are read from the plugin automatically (/v1/models) — nothing to type.",
+    "Global rules automatically add matching models. Select other models in site management.",
+  "plugins.channelSyncFailed": "Channel created, but model sync failed. Retry only runs the sync.",
   "plugins.channelNoModels":
     "The plugin returned no models. Sign in to a provider on the plugin page first.",
   "plugins.channelCreate": "Create",
@@ -3538,20 +3538,17 @@ export const en: Dict = {
   "ops.runtime.discoveryCron": "Scheduled model refresh",
   "ops.runtime.discoveryCronHint":
     "Five-field cron (e.g. 0 3 * * * = daily 03:00) to re-scan channel model lists automatically; empty = disabled.",
-  "ops.runtime.defaultModelSyncMode": "Default sync mode for new channels",
-  "ops.runtime.defaultModelSyncModeHint":
-    "Determines how new channels handle unmatched models. The rules below apply to all enabled channels.",
-  "ops.runtime.autoAdoptSites": "Automatic adoption threshold (sites)",
+  "ops.runtime.autoAdoptSites": "Popular-model adoption threshold (sites)",
   "ops.runtime.autoAdoptSitesHint":
-    "Auto-adopt an exact model name when it appears on this many sites in recent successful snapshots. Each site counts once. The recommended default is 3. Set to 0 for name rules only.",
-  "ops.runtime.autoAdoptAdvanced": "Special model name rules (optional)",
+    "Global rule: on on-demand channels, auto-adopt a model when it appears in recent snapshots from at least this many enabled sites. Each site counts once. Automatic-sync channels already adopt every model not marked for manual review. Set to 0 to disable the site threshold.",
+  "ops.runtime.autoAdoptAdvanced": "Name rules (optional)",
   "ops.runtime.autoAdoptPatterns": "Include and exclude rules",
   "ops.runtime.autoAdoptPatternsHint":
     "One case-sensitive rule per line. * matches any length of text and ? matches one character. Start a line with ! for manual review or # for a comment.",
   "ops.runtime.autoAdoptGuide":
-    "On their next sync, all enabled channels adopt models offered by at least {count} sites or matching a name rule. Manual review takes priority. The channel mode handles unmatched models.",
+    "All enabled channels share these rules: models offered by at least {count} sites or matching a name rule are adopted automatically. Manual review takes priority. The channel sync mode handles unmatched models.",
   "ops.runtime.autoAdoptNamesOnly":
-    "The site threshold is off. All enabled channels apply name rules on their next sync. Manual review takes priority. The channel mode handles unmatched models.",
+    "The site threshold is off. All enabled channels share the name rules. Manual review takes priority. The channel sync mode handles unmatched models.",
   "ops.runtime.rule.examples": "Try an example",
   "ops.runtime.rule.count": "{count} rules",
   "ops.runtime.rule.previewExample": "Review previews",
@@ -3990,7 +3987,7 @@ export const en: Dict = {
     "Automatic channel failover, key pool rotation and retry counts — relay resilience lives in this card.",
   "tour.settingsSyncTitle": "Model sync",
   "tour.settingsSyncDesc":
-    "Change the default sync mode for new connections here — the same choice you made in the setup wizard.",
+    "Set the model refresh schedule and the model names that should be adopted automatically.",
   "tour.settingsAlertsTitle": "Alert notifications",
   "tour.settingsAlertsDesc":
     "Fill in a webhook, Bark, Telegram or email to know the moment a channel fails.",
@@ -4008,13 +4005,7 @@ export const en: Dict = {
   "wizard.stepDone": "Done",
   "wizard.welcomeTitle": "Start with the basics",
   "wizard.welcomeDesc":
-    "Choose how you use the gateway and how new models are synced. Personal mode is on by default.",
-  "wizard.modeTitle": "Default sync mode for new connections",
-  "wizard.modeDesc":
-    "Decides how models probed on each new connection enter the gateway; only affects connections created later.",
-  "wizard.modeAuto": "Adopt all models except those marked for manual review",
-  "wizard.modeManual": "Adopt models matching global rules and pick the rest yourself",
-  "wizard.modeSaved": "Saved as the system default",
+    "Choose how you use the gateway and complete the basic setup. Personal mode is on by default.",
   "wizard.connTitle": "Add your first upstream site",
   "wizard.connDesc":
     "Choose the site type and enter its upstream URL and API key, or import an AAH backup.",
@@ -4051,7 +4042,7 @@ export const en: Dict = {
   "wizard.connCreated": "Site added",
   "wizard.trySync": "Try syncing models",
   "wizard.syncing": "Syncing (may take a while)…",
-  "wizard.synced": "Models synced",
+  "wizard.synced": "Discovered {count} models. New bindings: {added}.",
   "wizard.syncFail": "Sync failed: check the upstream key, then retry from the connection page.",
   "wizard.keyTitle": "Create a downstream token",
   "wizard.keyDesc": "The credential callers use against the gateway — just give it a name.",
@@ -4061,6 +4052,16 @@ export const en: Dict = {
   "wizard.keyCreated": "Token created — view it any time on the Tokens page.",
   "wizard.createAnother": "Create another token",
   "wizard.doneTitle": "All set",
+  "wizard.setupStatus": "Setup status",
+  "wizard.noSite": "No site was added during setup. You can add one later in site management.",
+  "wizard.checkFailed": "Could not check model availability. Please retry.",
+  "wizard.pickHint":
+    "Models were discovered, but none are available. Check which models are selected and enabled.",
+  "wizard.siteHint":
+    "No model is available for this setup. Check your sites and their sync status.",
+  "wizard.keyHint": "Models are connected. A downstream token is required to make requests.",
+  "wizard.pickModels": "Select models",
+  "wizard.manageSites": "Manage sites",
   "wizard.doneDesc": "Point caller base_url at the address below and call with your key.",
   "wizard.next": "Next",
   "wizard.back": "Back",

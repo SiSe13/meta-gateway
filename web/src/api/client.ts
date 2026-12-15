@@ -475,7 +475,7 @@ export const api = (client: ApiClient) => ({
       status?: string;
       models_csv?: string;
       group_name?: string;
-      /** Omit to inherit runtime_settings.default_model_sync_mode. */
+      /** Empty or omitted values default to per-channel manual selection. */
       model_sync_mode?: Channel["model_sync_mode"];
     },
   ) => client.post<ConnectionCreateResponse>("/admin/connections", body),

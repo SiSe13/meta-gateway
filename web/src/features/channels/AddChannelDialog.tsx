@@ -105,12 +105,19 @@ export function AddChannelDialog({
   // here (rather than creating the channel first and discovering after) is the
   // point: a wrong URL or key costs a retry, not a half-configured channel.
   const [upstreamModels, setUpstreamModels] = useState<string[] | null>(null);
-  // A fresh list starts fully selected under manual sync: the operator asked for
-  // this upstream's models, and unticking a few is cheaper than ticking eighty.
   const [picked, setPicked] = useState<string[]>([]);
   const [fetchingModels, setFetchingModels] = useState(false);
   const [modelsError, setModelsError] = useState<unknown>(null);
   const [modelsPartialFailures, setModelsPartialFailures] = useState(0);
+  const modelsSeq = useRef(0);
+  const resetModelPreview = () => {
+    modelsSeq.current++;
+    setUpstreamModels(null);
+    setPicked([]);
+    setFetchingModels(false);
+    setModelsError(null);
+    setModelsPartialFailures(0);
+  };
   // Only fields the operator touched. An empty patch means "whatever the
   // backend defaults to", which is why the values start undefined instead of
   // being pre-filled with what the form happens to render.
@@ -176,14 +183,7 @@ export function AddChannelDialog({
   const secretHint = keyHintFor(typeHint);
   const secretLooksWrong = apiKeyLooksWrong(typeHint, apiKeys[0] ?? "");
 
-  // The sync mode is a per-channel decision with a real operational cost, so
-  // it is asked up front instead of being silently inherited. The system
-  // default only seeds the pre-selection and is labelled as such.
-  const runtimeSettings = useQuery({
-    queryKey: ["runtime-settings"],
-    queryFn: ({ signal }) => service.runtimeSettings(signal),
-    retry: false,
-  });
+  // 新站点默认按需勾选；自动同步仍可在此单独选择。
   // Sites are looked up only to answer one question in the interface: when this
   // base URL already exists as a site, "follow the site" can name the policy it
   // would actually follow instead of showing a blank inheritance.
@@ -204,12 +204,10 @@ export function AddChannelDialog({
         ),
       })
     : t("channels.callPolicyInheritUnknown");
-  const defaultSyncMode: ModelSyncMode =
-    runtimeSettings.data?.editable.default_model_sync_mode ?? "manual";
-  const [syncMode, setSyncMode] = useState<ModelSyncMode | null>(null);
-  const effectiveSyncMode = syncMode ?? defaultSyncMode;
+  const [syncMode, setSyncMode] = useState<ModelSyncMode>("manual");
 
   const fetchModels = async () => {
+    const seq = ++modelsSeq.current;
     setFetchingModels(true);
     setModelsError(null);
     setModelsPartialFailures(0);
@@ -229,6 +227,8 @@ export function AddChannelDialog({
         failed += 1;
         firstError ??= err;
       }
+      // 切换站点或密钥后，丢弃旧结果，也不再查询旧列表中的下一把密钥。
+      if (seq !== modelsSeq.current) return;
     }
     if (failed === apiKeys.length) {
       setModelsError(firstError);
@@ -253,12 +253,10 @@ export function AddChannelDialog({
         additionalSecrets: apiKeys.slice(1),
         type_hint: typeHint,
         group_name: groupName,
-        model_sync_mode: effectiveSyncMode,
+        model_sync_mode: syncMode,
         // Omitted when nothing was fetched: "never fetched" is not the same
         // statement as "fetched and picked none".
-        ...(upstreamModels && effectiveSyncMode === "manual"
-          ? { models_csv: picked.join(",") }
-          : {}),
+        ...(upstreamModels && syncMode === "manual" ? { models_csv: picked.join(",") } : {}),
         ...(Object.keys(advanced).length > 0 ? { advanced } : {}),
       },
       options,
@@ -303,20 +301,32 @@ export function AddChannelDialog({
             type="url"
             required
             value={baseUrl}
-            onChange={(e) => setBaseUrl(e.target.value)}
+            onChange={(e) => {
+              previewSeq.current++;
+              setEndpointPreview(null);
+              resetModelPreview();
+              setBaseUrl(e.target.value);
+            }}
             onBlur={() => {
               // AAH-style auto-detection: sniff the platform from the URL so
               // the operator does not have to pick the type manually.
               const url = baseUrl.trim();
               if (!url) return;
               refreshEndpointPreview(url, typeHint);
+              const seq = previewSeq.current;
               service
                 .detectSiteType(url)
                 .then((detected) => {
                   // Never clobber an explicit choice: the operator picked a
                   // provider, and this heuristic has no authority over that.
-                  if (typeTouched.current) return;
+                  if (
+                    seq !== previewSeq.current ||
+                    typeTouched.current ||
+                    detected.family === typeHint
+                  )
+                    return;
                   if (detected.family && TYPE_OPTIONS.some((o) => o.value === detected.family)) {
+                    resetModelPreview();
                     setTypeHint(detected.family);
                     // Detection just changed which protocol the channel speaks.
                     refreshEndpointPreview(url, detected.family);
@@ -382,20 +392,17 @@ export function AddChannelDialog({
             onChange={(next) => {
               const provider = normalizeTypeChoice(next ?? "") || "openai-compatible";
               // 空值或仍是旧类型预设地址时，切换类型后同步切换默认地址。
-              setBaseUrl((current) => {
-                const currentTrimmed = current.trim().replace(/\/+$/, "");
-                const previousDefault = PROVIDER_BASE_URLS[typeHint] ?? "";
-                if (
-                  currentTrimmed === "" ||
-                  (previousDefault && currentTrimmed === previousDefault.replace(/\/+$/, ""))
-                ) {
-                  return PROVIDER_BASE_URLS[provider] ?? "";
-                }
-                return current;
-              });
+              const current = baseUrl.trim().replace(/\/+$/, "");
+              const previousDefault = PROVIDER_BASE_URLS[typeHint]?.replace(/\/+$/, "");
+              const nextBase =
+                !current || current === previousDefault
+                  ? (PROVIDER_BASE_URLS[provider] ?? "")
+                  : baseUrl;
+              if (provider !== typeHint || nextBase !== baseUrl) resetModelPreview();
+              setBaseUrl(nextBase);
               setTypeHint(provider);
               typeTouched.current = true;
-              refreshEndpointPreview(baseUrl, provider);
+              refreshEndpointPreview(nextBase, provider);
             }}
             disabled={pending}
             allowCustom
@@ -438,7 +445,10 @@ export function AddChannelDialog({
             aria-label={t("common.secret")}
             required
             value={secret}
-            onChange={(e) => setSecret(e.target.value)}
+            onChange={(e) => {
+              resetModelPreview();
+              setSecret(e.target.value);
+            }}
             placeholder={t("channels.multipleKeysHint")}
             disabled={pending}
           />
@@ -482,12 +492,7 @@ export function AddChannelDialog({
             </HeroButton>
           </div>
         </div>
-        <SyncModePicker
-          value={effectiveSyncMode}
-          onChange={setSyncMode}
-          disabled={pending}
-          defaultMode={defaultSyncMode}
-        />
+        <SyncModePicker value={syncMode} onChange={setSyncMode} disabled={pending} />
         {upstreamModels === null ? (
           <p className="detail-section-empty is-quiet">{t("channels.modelsFetchHint")}</p>
         ) : null}
@@ -503,10 +508,10 @@ export function AddChannelDialog({
               {upstreamModels.length === 0
                 ? t("channels.modelsFetchedEmpty")
                 : t("channels.modelsFetchedCount", { n: upstreamModels.length })}
-              {effectiveSyncMode === "auto" ? ` · ${t("channels.modelsAutoNote")}` : ""}
+              {syncMode === "auto" ? ` · ${t("channels.modelsAutoNote")}` : ""}
             </p>
             {/* 自动同步先应用全局规则，需手动确认的模型可在同步后勾选。 */}
-            {effectiveSyncMode === "manual" && upstreamModels.length > 0 ? (
+            {syncMode === "manual" && upstreamModels.length > 0 ? (
               <ModelPicker
                 options={upstreamModels.map((name) => ({ name }))}
                 selected={picked}

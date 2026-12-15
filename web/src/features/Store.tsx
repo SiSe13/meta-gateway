@@ -713,51 +713,63 @@ function CreateChannelDialog({
   const { t } = useI18n();
   const [name, setName] = useState(`${row.name} 渠道`);
   const [apiKey, setApiKey] = useState(defaults?.api_key ?? "");
-  const [error, setError] = useState("");
+  const [channelId, setChannelId] = useState<number | null>(null);
   const baseUrl = `${defaults?.url ?? ""}${defaults?.channel_path ?? ""}`;
 
   const create = useAdminMutation({
     mutationFn: async () => {
-      // The plugin answers /v1/models with exactly what its signed-in accounts
-      // serve, so ask it instead of making the operator type model names the
-      // gateway can already read.
+      if (channelId != null) return service.refreshChannel(channelId);
+      // 预检只确认插件有模型。传入 models_csv 会被视为人工勾选，绕过全局规则。
       const preview = await service.previewChannelModels({
         base_url: baseUrl,
         secret: apiKey.trim(),
         type_hint: "openai-compatible",
       });
-      const models = preview.models.join(",");
-      if (!models) throw new Error(t("plugins.channelNoModels"));
-      return service.createConnection({
+      if (!preview.models.length) throw new Error(t("plugins.channelNoModels"));
+      const { channel } = await service.createConnection({
         name: name.trim(),
         base_url: baseUrl,
         secret: apiKey.trim(),
         type_hint: "openai-compatible",
-        models_csv: models,
+        model_sync_mode: "manual",
       });
+      setChannelId(channel.id);
+      return service.refreshChannel(channel.id);
     },
-    invalidateKeys: [["channel-overviews"], ["channels"], ["sites"], ["credentials"]],
+    invalidateKeys: [
+      ["channel-overviews"],
+      ["channels"],
+      ["sites"],
+      ["credentials"],
+      ["route-overviews"],
+      ["routes"],
+      ["discovered-models"],
+      ["model-changes"],
+    ],
     toastOnError: false,
     onSuccess: onClose,
-    onError: (err: unknown) => {
-      setError(err instanceof Error ? err.message : t("plugins.channelFailed"));
-    },
   });
+  const locked = create.isPending || channelId != null;
 
   return (
     <Dialog
       title={t("plugins.channelTitle")}
       onClose={onClose}
+      busy={create.isPending}
       actions={
         <>
-          <Button variant="secondary" onClick={onClose}>
-            {t("common.cancel")}
+          <Button variant="secondary" onClick={onClose} disabled={create.isPending}>
+            {channelId == null ? t("common.cancel") : t("common.close")}
           </Button>
           <Button
             disabled={create.isPending || !name.trim() || !baseUrl.trim() || !apiKey.trim()}
             onClick={() => create.mutate(undefined)}
           >
-            {create.isPending ? t("common.working") : t("plugins.channelCreate")}
+            {create.isPending
+              ? t("common.working")
+              : channelId == null
+                ? t("plugins.channelCreate")
+                : t("common.retry")}
           </Button>
         </>
       }
@@ -768,7 +780,12 @@ function CreateChannelDialog({
       <div className="form-stack">
         <label className="field">
           <span>{t("plugins.channelName")}</span>
-          <TextInput value={name} onChange={(e) => setName(e.target.value)} spellCheck={false} />
+          <TextInput
+            value={name}
+            disabled={locked}
+            onChange={(e) => setName(e.target.value)}
+            spellCheck={false}
+          />
         </label>
         <label className="field">
           <span>{t("plugins.channelBase")}</span>
@@ -781,15 +798,20 @@ function CreateChannelDialog({
             autoComplete="new-password"
             required
             value={apiKey}
+            disabled={locked}
             onChange={(e) => setApiKey(e.target.value)}
           />
         </label>
         <p className="muted" style={{ fontSize: 12 }}>
           {t("plugins.channelModelsAuto")}
         </p>
-        {error ? (
-          <p className="muted" style={{ fontSize: 12 }}>
-            {error}
+        {create.isError ? (
+          <p role="alert" className="map-row-error">
+            {channelId != null
+              ? t("plugins.channelSyncFailed")
+              : create.error instanceof Error
+                ? create.error.message
+                : t("plugins.channelFailed")}
           </p>
         ) : null}
       </div>

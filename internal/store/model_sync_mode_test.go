@@ -93,7 +93,7 @@ func TestRuleSyncCoverageAndReview(t *testing.T) {
 	if _, err := db.Exec(`UPDATE channels SET status='enabled' WHERE id=?`, third); err != nil {
 		t.Fatal(err)
 	}
-	settings := &store.RuntimeSettingsRow{HasOverride: true, DefaultModelSyncMode: "manual", ModelAutoAdoptMinSites: 3, ModelAutoAdoptPatterns: "# 常用\r\n !*-preview* \r\nfamily-*"}
+	settings := &store.RuntimeSettingsRow{HasOverride: true, ModelAutoAdoptMinSites: 3, ModelAutoAdoptPatterns: "# 常用\r\n !*-preview* \r\nfamily-*"}
 	if err := db.RuntimeSettings.Save(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -147,13 +147,13 @@ func TestGlobalModelAdoptionAcrossModes(t *testing.T) {
 	if got := reconcile(t, db, manual, models...); got.CreatedMembers != 0 {
 		t.Fatalf("未命中门槛的候选不应接入: %+v", got)
 	}
-	if err := db.RuntimeSettings.Save(&store.RuntimeSettingsRow{HasOverride: true, ModelAutoAdoptPatterns: "gpt-*\n!*-preview"}); err != nil {
+	if err := db.RuntimeSettings.Save(&store.RuntimeSettingsRow{HasOverride: true, ModelAutoAdoptPatterns: "gpt-*\nrare\n!*-preview"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := reconcile(t, db, manual, models...); got.CreatedMembers != 1 || got.CreatedRoutes != 1 {
-		t.Fatalf("原按需勾选渠道应补接入清单里的匹配项: %+v", got)
+	if got := reconcile(t, db, manual, models...); got.CreatedMembers != 2 || got.CreatedRoutes != 2 {
+		t.Fatalf("名称规则应让单站点模型也自动接入: %+v", got)
 	}
-	if got := reconcile(t, db, auto, models...); got.CreatedMembers != 2 || got.CreatedRoutes != 1 {
+	if got := reconcile(t, db, auto, models...); got.CreatedMembers != 2 || got.CreatedRoutes != 0 {
 		t.Fatalf("自动同步应同时接入匹配项与普通模型: %+v", got)
 	}
 	if routes := routePatterns(t, db); len(routes) != 2 || !routes["gpt-fast"] || !routes["rare"] {
@@ -168,7 +168,7 @@ func TestGlobalModelAdoptionAcrossModes(t *testing.T) {
 			t.Fatalf("读取规则预览: %v %v", items, err)
 		}
 		for _, item := range items {
-			if item.MatchesRules != (item.ModelName == "gpt-fast") {
+			if item.MatchesRules != (item.ModelName == "gpt-fast" || item.ModelName == "rare") {
 				t.Fatalf("规则预览必须和同步判定相符: %+v", item)
 			}
 		}
@@ -185,7 +185,10 @@ func TestLegacyModelRulesMigration(t *testing.T) {
 	db := openTestDB(t)
 	legacy := syncModeFixture(t, db, "legacy", "manual")
 	auto := syncModeFixture(t, db, "auto", "auto")
-	if err := db.RuntimeSettings.Save(&store.RuntimeSettingsRow{HasOverride: true, DefaultModelSyncMode: "rules", ModelAutoAdoptPatterns: "gpt-*"}); err != nil {
+	if err := db.RuntimeSettings.Save(&store.RuntimeSettingsRow{HasOverride: true, ModelAutoAdoptPatterns: "gpt-*"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE runtime_settings SET default_model_sync_mode='rules' WHERE id=1`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`UPDATE channels SET model_sync_mode='rules' WHERE id=?`, legacy); err != nil {
@@ -521,38 +524,35 @@ func TestMissingModelsSkipsManualChannels(t *testing.T) {
 	}
 }
 
-// A channel created without an explicit mode inherits the Admin-configured
-// default from runtime settings; explicit modes always win, and a missing or
-// malformed runtime value degrades to manual.
-func TestChannelCreateUsesRuntimeDefaultSyncMode(t *testing.T) {
+// A channel without an explicit mode defaults to manual regardless of the
+// legacy runtime setting; an explicitly selected per-channel mode still wins.
+func TestChannelCreateDefaultsToManualSyncMode(t *testing.T) {
 	db := openTestDB(t)
 
-	// No runtime row yet → manual.
+	// No runtime row → manual.
 	noRowID := syncModeFixture(t, db, "no-runtime-row", "")
 	if got, _ := db.Channel.GetByID(noRowID); got.ModelSyncMode != domain.ModelSyncModeManual {
 		t.Errorf("no runtime row: mode = %q, want manual", got.ModelSyncMode)
 	}
 
-	// Admin sets the default to auto → empty create inherits it, an explicit
-	// manual still wins.
-	if err := db.RuntimeSettings.Save(&store.RuntimeSettingsRow{HasOverride: true, DefaultModelSyncMode: domain.ModelSyncModeAuto}); err != nil {
+	// A value left behind by an older release must not affect new channels.
+	if err := db.RuntimeSettings.Save(&store.RuntimeSettingsRow{HasOverride: true}); err != nil {
 		t.Fatal(err)
 	}
-	inheritID := syncModeFixture(t, db, "inherits-auto", "")
-	if got, _ := db.Channel.GetByID(inheritID); got.ModelSyncMode != domain.ModelSyncModeAuto {
-		t.Errorf("inherited mode = %q, want auto", got.ModelSyncMode)
+	if _, err := db.Exec(`UPDATE runtime_settings SET default_model_sync_mode='auto' WHERE id=1`); err != nil {
+		t.Fatal(err)
 	}
-	explicitID := syncModeFixture(t, db, "explicit-manual", domain.ModelSyncModeManual)
-	if got, _ := db.Channel.GetByID(explicitID); got.ModelSyncMode != domain.ModelSyncModeManual {
-		t.Errorf("explicit mode = %q, want manual", got.ModelSyncMode)
+	legacyDefaultID := syncModeFixture(t, db, "legacy-auto-default", "")
+	if got, _ := db.Channel.GetByID(legacyDefaultID); got.ModelSyncMode != domain.ModelSyncModeManual {
+		t.Errorf("legacy runtime setting: mode = %q, want manual", got.ModelSyncMode)
 	}
 
-	// A malformed stored value must degrade to manual, not leak through.
-	if err := db.RuntimeSettings.Save(&store.RuntimeSettingsRow{HasOverride: true, DefaultModelSyncMode: "sometimes"}); err != nil {
-		t.Fatal(err)
+	explicitAutoID := syncModeFixture(t, db, "explicit-auto", domain.ModelSyncModeAuto)
+	if got, _ := db.Channel.GetByID(explicitAutoID); got.ModelSyncMode != domain.ModelSyncModeAuto {
+		t.Errorf("explicit mode = %q, want auto", got.ModelSyncMode)
 	}
-	garbageID := syncModeFixture(t, db, "garbage-default", "")
-	if got, _ := db.Channel.GetByID(garbageID); got.ModelSyncMode != domain.ModelSyncModeManual {
-		t.Errorf("garbage runtime default: mode = %q, want manual", got.ModelSyncMode)
+	explicitManualID := syncModeFixture(t, db, "explicit-manual", domain.ModelSyncModeManual)
+	if got, _ := db.Channel.GetByID(explicitManualID); got.ModelSyncMode != domain.ModelSyncModeManual {
+		t.Errorf("explicit mode = %q, want manual", got.ModelSyncMode)
 	}
 }

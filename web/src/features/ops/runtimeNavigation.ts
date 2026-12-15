@@ -154,12 +154,7 @@ export const RUNTIME_GROUPS: readonly RuntimeGroup[] = [
         label: "ops.runtime.section.sync",
         menuKey: "sync",
         menuLabel: "ops.runtime.menu.modelOps",
-        fields: [
-          "discovery_cron",
-          "default_model_sync_mode",
-          "model_auto_adopt_min_sites",
-          "model_auto_adopt_patterns",
-        ],
+        fields: ["discovery_cron", "model_auto_adopt_min_sites", "model_auto_adopt_patterns"],
       },
       {
         key: "probe",

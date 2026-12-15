@@ -26,7 +26,7 @@ func (r *stubRunner) RunAll(context.Context, string) (*checkin.RunSummary, error
 }
 
 func TestValidateBoundsAndCron(t *testing.T) {
-	valid := Editable{RetryTimes: 1, CooldownSeconds: 1, CheckinCron: "0 8 * * *", StableFirstDenominator: 25, StableFirstPromoteRequests: 100, RoutingConcurrencyLimit: 64, WebhookThrottleSeconds: 300, DefaultModelSyncMode: "manual"}
+	valid := Editable{RetryTimes: 1, CooldownSeconds: 1, CheckinCron: "0 8 * * *", StableFirstDenominator: 25, StableFirstPromoteRequests: 100, RoutingConcurrencyLimit: 64, WebhookThrottleSeconds: 300}
 	if err := Validate(valid); err != nil {
 		t.Fatal(err)
 	}
@@ -44,22 +44,18 @@ func TestValidateBoundsAndCron(t *testing.T) {
 			t.Errorf("%s was accepted", name)
 		}
 	}
-	if err := Validate(Editable{RetryTimes: -1, CheckinCron: "0 8 * * *", DefaultModelSyncMode: "manual"}); err == nil {
+	if err := Validate(Editable{RetryTimes: -1, CheckinCron: "0 8 * * *"}); err == nil {
 		t.Fatal("expected retry bounds error")
 	}
-	if err := Validate(Editable{RetryTimes: 1, CheckinCron: "not a cron", DefaultModelSyncMode: "manual"}); err == nil {
+	if err := Validate(Editable{RetryTimes: 1, CheckinCron: "not a cron"}); err == nil {
 		t.Fatal("expected cron error")
 	}
 	// Discovery cron: empty = disabled (valid); malformed = rejected.
-	if err := Validate(Editable{RetryTimes: 1, CheckinCron: "0 8 * * *", DiscoveryCron: "0 3 * * *", StableFirstDenominator: 25, StableFirstPromoteRequests: 100, RoutingConcurrencyLimit: 64, WebhookThrottleSeconds: 300, DefaultModelSyncMode: "auto"}); err != nil {
+	if err := Validate(Editable{RetryTimes: 1, CheckinCron: "0 8 * * *", DiscoveryCron: "0 3 * * *", StableFirstDenominator: 25, StableFirstPromoteRequests: 100, RoutingConcurrencyLimit: 64, WebhookThrottleSeconds: 300}); err != nil {
 		t.Fatalf("valid discovery cron rejected: %v", err)
 	}
-	if err := Validate(Editable{RetryTimes: 1, CheckinCron: "0 8 * * *", DiscoveryCron: "nope", StableFirstDenominator: 25, StableFirstPromoteRequests: 100, RoutingConcurrencyLimit: 64, WebhookThrottleSeconds: 300, DefaultModelSyncMode: "manual"}); err == nil {
+	if err := Validate(Editable{RetryTimes: 1, CheckinCron: "0 8 * * *", DiscoveryCron: "nope", StableFirstDenominator: 25, StableFirstPromoteRequests: 100, RoutingConcurrencyLimit: 64, WebhookThrottleSeconds: 300}); err == nil {
 		t.Fatal("expected discovery cron error")
-	}
-	valid.DefaultModelSyncMode = "sometimes"
-	if err := Validate(valid); err == nil {
-		t.Fatal("expected default_model_sync_mode error")
 	}
 }
 
@@ -178,7 +174,7 @@ func TestUpdateWrapsValidationFailure(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	controller := New(&config.Config{CheckinCron: "0 8 * * *"}, db.RuntimeSettings, Appliers{})
-	_, err = controller.Update(Editable{RetryTimes: -1, CheckinCron: "0 8 * * *", DefaultModelSyncMode: "manual"})
+	_, err = controller.Update(Editable{RetryTimes: -1, CheckinCron: "0 8 * * *"})
 	var validationErr *ValidationError
 	if !errors.As(err, &validationErr) {
 		t.Fatalf("validation failure must be typed for the 400 mapping, got %T %v", err, err)
@@ -226,7 +222,6 @@ func TestValidateSiteProbeCadence(t *testing.T) {
 			RetryTimes: 1, CooldownSeconds: 1, CheckinCron: "0 8 * * *",
 			StableFirstDenominator: 25, StableFirstPromoteRequests: 100,
 			RoutingConcurrencyLimit: 64, WebhookThrottleSeconds: 300,
-			DefaultModelSyncMode:     "manual",
 			SiteProbeIntervalSeconds: interval, SiteProbeJitterSeconds: jitter,
 		}
 	}
@@ -597,7 +592,6 @@ func TestUpdateAndClearOverride(t *testing.T) {
 		HealthSweepConcurrency:      2,
 		HealthSweepTimeoutSeconds:   10,
 		ChannelRetryTimes:           3,
-		DefaultModelSyncMode:        "auto",
 		ModelAutoAdoptMinSites:      4,
 		ModelAutoAdoptPatterns:      "gpt-*\n!*-preview*",
 		// A site-probe cadence change is the point of this setting: the loop must
@@ -627,7 +621,7 @@ func TestUpdateAndClearOverride(t *testing.T) {
 		persisted.HealthSweepJitterSeconds != 5 || persisted.HealthSweepDegradedMs != 1000 ||
 		persisted.HealthSweepConcurrency != 2 || persisted.HealthSweepTimeoutSeconds != 10 ||
 		persisted.ChannelRetryTimes != 3 || persisted.KeyPoolRotation != 0 ||
-		persisted.DefaultModelSyncMode != "auto" || persisted.ModelAutoAdoptMinSites != 4 ||
+		persisted.ModelAutoAdoptMinSites != 4 ||
 		persisted.ModelAutoAdoptPatterns != next.ModelAutoAdoptPatterns ||
 		persisted.SiteProbeIntervalSeconds != 300 || persisted.SiteProbeJitterSeconds != 15 {
 		t.Fatalf("runtime policy persistence mismatch: %+v", persisted)
@@ -641,9 +635,6 @@ func TestUpdateAndClearOverride(t *testing.T) {
 	}
 	if cleared.Editable.ModelAutoAdoptMinSites != 3 || cleared.Editable.ModelAutoAdoptPatterns != "" {
 		t.Fatal("重置设置后应恢复默认接入规则")
-	}
-	if cleared.Editable.DefaultModelSyncMode != "manual" {
-		t.Fatalf("cleared default_model_sync_mode = %q, want manual", cleared.Editable.DefaultModelSyncMode)
 	}
 	// Clearing the override must hand the cadence back to the env bootstrap, not
 	// leave the loop on the override value.
@@ -823,7 +814,6 @@ func TestOutboundLimitsFollowEditableAndFallBackToEnv(t *testing.T) {
 		HealthSweepConcurrency:       2,
 		HealthSweepTimeoutSeconds:    10,
 		ChannelRetryTimes:            3,
-		DefaultModelSyncMode:         "auto",
 		SiteProbeIntervalSeconds:     300,
 		SiteProbeJitterSeconds:       15,
 		OutboundHeaderTimeoutSeconds: 180,
@@ -1021,7 +1011,6 @@ func TestSiteNewsCadenceOffSurvivesRestart(t *testing.T) {
 		HealthSweepConcurrency:      2,
 		HealthSweepTimeoutSeconds:   10,
 		ChannelRetryTimes:           3,
-		DefaultModelSyncMode:        "auto",
 		SiteProbeIntervalSeconds:    300,
 		SiteProbeJitterSeconds:      15,
 		SiteNewsIntervalSeconds:     0, // off

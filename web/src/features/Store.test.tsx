@@ -36,7 +36,7 @@ const jev = {
 };
 
 /** The market lists TWO plugins: one installed (but switched off), one not. */
-function setup() {
+function setup(refresh = () => response({ models: ["plugin-model"], created_members: 0 })) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
@@ -67,6 +67,7 @@ function setup() {
           ],
         });
       if (path === "/admin/plugins/hooks") return response({ hooks: [] });
+      if (path === "/admin/discovery/channels/1/refresh") return refresh();
       if (path === "/admin/discovery/models-preview")
         return response({
           adapter: "openai",
@@ -156,11 +157,7 @@ describe("extension store market cards", () => {
     expect(within(inactive).getByRole("button", { name: /Activate/ })).toBeInTheDocument();
   });
 
-  // The plugin answers /v1/models with what its signed-in accounts serve, so a
-  // channel built from it must adopt that list instead of asking the operator
-  // to type model names.
-  it("creates the channel from the models the plugin reports", async () => {
-    setup();
+  async function createPluginChannel() {
     await screen.findByText("订阅账号宿主");
     // An enabled plugin lives in the active list (a row), not a market card.
     const row = screen.getAllByText("订阅账号宿主")[0]?.closest(".plugin-row");
@@ -168,16 +165,35 @@ describe("extension store market cards", () => {
     fireEvent.click(within(row as HTMLElement).getByRole("button", { name: /Create channel/ }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: /^Create$/ }));
-    const calls = () =>
-      (globalThis.fetch as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls;
-    await waitFor(() =>
-      expect(calls().map((call) => String(call[0]))).toContain("/admin/connections"),
-    );
-    expect(calls().map((call) => String(call[0]))).toContain("/admin/discovery/models-preview");
-    const [, init] = calls().find((call) => String(call[0]) === "/admin/connections")!;
-    const body = JSON.parse(String(init.body)) as { models_csv: string };
-    expect(body.models_csv).toBe(
-      "opencode-zen-free/big-pickle,opencode-zen-free/deepseek-v4.1-flash-free",
-    );
+    return dialog;
+  }
+
+  it("syncs the plugin through global rules without manually adopting the preview", async () => {
+    setup();
+    const dialog = await createPluginChannel();
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    const posts = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "POST");
+    expect(posts.map(([path]) => String(path))).toEqual([
+      "/admin/discovery/models-preview",
+      "/admin/connections",
+      "/admin/discovery/channels/1/refresh",
+    ]);
+    const body = JSON.parse(String(posts[1]?.[1]?.body));
+    expect(body).toMatchObject({ model_sync_mode: "manual" });
+    expect(body).not.toHaveProperty("models_csv");
+  });
+
+  it("retries only the sync after the channel was saved", async () => {
+    const refresh = vi.fn(() => response({ models: ["one"], created_members: 1 }));
+    refresh.mockReturnValueOnce(response({ error: "sync failed" }, 500));
+    setup(refresh);
+    const dialog = await createPluginChannel();
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Channel created");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(
+      vi.mocked(fetch).mock.calls.filter(([url]) => url === "/admin/connections"),
+    ).toHaveLength(1);
   });
 });

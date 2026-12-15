@@ -26,7 +26,6 @@ import {
   Loading,
   Panel,
   StatusBadge,
-  SelectControl,
 } from "../../components/ui";
 import { AlertRulesPanel } from "./AlertRulesPanel";
 import { ErrorRulesPanel } from "./ErrorRulesPanel";
@@ -1199,24 +1198,6 @@ export function RuntimeSettingsPanel({
                   value={draft.discovery_cron ?? ""}
                   onChange={(cron) => patch("discovery_cron", cron)}
                 />
-              </RuntimeRow>
-              <RuntimeRow
-                label={t("ops.runtime.defaultModelSyncMode")}
-                hint={t("ops.runtime.defaultModelSyncModeHint")}
-                changed={isChanged("default_model_sync_mode")}
-              >
-                <SelectControl
-                  disabled={busy}
-                  value={draft.default_model_sync_mode ?? "manual"}
-                  onChange={(e) => {
-                    const mode = e.target.value;
-                    patch("default_model_sync_mode", mode === "auto" ? "auto" : "manual");
-                    flush();
-                  }}
-                >
-                  <option value="manual">{t("channels.syncModeManual")}</option>
-                  <option value="auto">{t("channels.syncModeAuto")}</option>
-                </SelectControl>
               </RuntimeRow>
               <RuntimeRow
                 label={t("ops.runtime.autoAdoptSites")}

@@ -19,8 +19,7 @@ type createConnectionRequest struct {
 	Status    string `json:"status"`
 	ModelsCSV string `json:"models_csv"`
 	GroupName string `json:"group_name"`
-	// ModelSyncMode is optional: an empty value makes Channel.Create inherit
-	// the Admin-configured default (runtime_settings.default_model_sync_mode).
+	// 未指定模式时按需勾选，仍会自动接入符合全局规则的模型。
 	ModelSyncMode           string `json:"model_sync_mode"`
 	Priority                int    `json:"priority"`
 	Weight                  *int   `json:"weight"`
@@ -84,8 +83,6 @@ func (h *AdminHandler) createConnection(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "invalid status")
 		return
 	}
-	// model_sync_mode is a strict enum when supplied; leaving it empty is how
-	// the UI asks for the Admin-configured default.
 	syncMode := strings.ToLower(strings.TrimSpace(req.ModelSyncMode))
 	if syncMode != "" && syncMode != domain.NormalizeModelSyncMode(syncMode) {
 		writeError(w, http.StatusBadRequest, "model_sync_mode must be auto or manual")

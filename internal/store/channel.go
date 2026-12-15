@@ -436,9 +436,6 @@ func (s *ChannelStore) GetByID(id int64) (*domain.Channel, error) {
 
 func (s *ChannelStore) Create(c *domain.Channel) (int64, error) {
 	syncMode := domain.NormalizeModelSyncMode(c.ModelSyncMode)
-	if strings.TrimSpace(c.ModelSyncMode) == "" {
-		syncMode = s.defaultModelSyncMode()
-	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return 0, fmt.Errorf("channel create begin: %w", err)
@@ -481,17 +478,6 @@ func ensureChannelSiteEnabled(queryer channelSiteQueryer, siteID *int64, status 
 		return ErrChannelSiteDisabled
 	}
 	return nil
-}
-
-// defaultModelSyncMode is the Admin-configured mode for channels created
-// without an explicit model_sync_mode; a missing row or any error falls back
-// to manual.
-func (s *ChannelStore) defaultModelSyncMode() string {
-	var mode string
-	if err := s.db.QueryRow(`SELECT default_model_sync_mode FROM runtime_settings WHERE id = 1`).Scan(&mode); err != nil {
-		return domain.ModelSyncModeManual
-	}
-	return domain.NormalizeModelSyncMode(mode)
 }
 
 type channelUpdateField struct {

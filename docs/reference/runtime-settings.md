@@ -61,8 +61,7 @@
 | `images_failover_include_ambiguous` | ImagesFailoverIncludeAmbiguous | bool | ImagesFailoverIncludeAmbiguous is the warned tier of that hatch: also replay 5xx answers other than 504, which may arrive after the picture was generated and billed. Inert unless ImagesFailoverEnabled is on. |
 | `images_failover_include_uncertain` | ImagesFailoverIncludeUncertain | bool | ImagesFailoverIncludeUncertain is the blunt tier: also replay 504, transport timeouts, dead streams and empty 2xx, i.e. every failure where the upstream may already hold a finished picture and a charge. Inert unless ImagesFailoverEnabled is on. |
 | `update_check_enabled` | UpdateCheckEnabled | bool | UpdateCheckEnabled lets the gateway query GitHub for a newer release to power the console update badge. Off means no outbound calls at all. |
-| `default_model_sync_mode` | DefaultModelSyncMode | string | DefaultModelSyncMode is the sync mode new channels get when the create request omits model_sync_mode. Existing channels keep their own mode. |
-| `model_auto_adopt_min_sites` | ModelAutoAdoptMinSites | int | — |
+| `model_auto_adopt_min_sites` | ModelAutoAdoptMinSites | int | 设为 0 时关闭按站点数接入，名称规则仍然生效。 |
 | `model_auto_adopt_patterns` | ModelAutoAdoptPatterns | string | — |
 | `site_probe_interval_seconds` | SiteProbeIntervalSeconds | int | SiteProbeIntervalSeconds / SiteProbeJitterSeconds drive the external site-probe collection loop. The cadence has to be configurable because sites publish their own probe data at wildly different rates: a status page that polls every 60s is useless at the 15-minute default, while one that polls every 15 minutes gains nothing from a faster round. |
 | `site_probe_jitter_seconds` | SiteProbeJitterSeconds | int | — |

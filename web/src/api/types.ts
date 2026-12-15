@@ -1403,8 +1403,6 @@ export interface RuntimeEditableSettings {
   images_failover_include_uncertain: boolean;
   /** Gateway may query GitHub for newer releases to power the update badge. */
   update_check_enabled: boolean;
-  /** Sync mode newly created channels inherit when the request omits it. */
-  default_model_sync_mode: ModelSyncMode;
   model_auto_adopt_min_sites: number;
   model_auto_adopt_patterns: string;
   /**

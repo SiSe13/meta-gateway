@@ -1,13 +1,14 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Check, Copy } from "lucide-react";
 import { Button as HeroButton } from "@heroui/react";
 import { SearchableSelect } from "../components/SearchableSelect";
 import { TYPE_GROUPS, TYPE_OPTIONS } from "./channels/helpers";
+import { candidateState } from "./models/routingPolicy";
 import { ModePanel } from "../team/ModePanel";
 import { ApiError, api } from "../api/client";
-import type { CreatedDownstreamKey, ImportResult, ModelSyncMode as Mode } from "../api/types";
+import type { CreatedDownstreamKey, ImportResult } from "../api/types";
 import { useI18n } from "../i18n";
 import { useSession } from "../session";
 import { Button, Dialog, Field, TextInput } from "../components/ui";
@@ -27,9 +28,9 @@ const tabRoleProps = { role: "tab" };
 const WIZARD_TYPE_OPTIONS = TYPE_OPTIONS.filter((option) => option.value !== "__custom__");
 
 /**
- * First-run setup dialog: collects the default sync mode, first upstream site,
- * and first downstream token, then shows the relay endpoint. The parent opens
- * it over the current page and persists dismissal in localStorage.
+ * First-run setup dialog: collects the first upstream site and downstream
+ * token, then shows the relay endpoint. The parent opens it over the current
+ * page and persists dismissal in localStorage.
  */
 export function SetupWizard({ onClose }: { onClose?: () => void } = {}) {
   const { client } = useSession();
@@ -39,14 +40,11 @@ export function SetupWizard({ onClose }: { onClose?: () => void } = {}) {
   const queryClient = useQueryClient();
 
   const [step, setStep] = useState(0);
-  const [mode, setMode] = useState<Mode | null>(null);
-  const [modeSaved, setModeSaved] = useState(false);
   const [connName, setConnName] = useState("");
   const [typeHint, setTypeHint] = useState("openai-compatible");
   const [baseUrl, setBaseUrl] = useState("");
   const [secret, setSecret] = useState("");
   const [channelId, setChannelId] = useState<number | null>(null);
-  const [synced, setSynced] = useState(false);
   const [connTab, setConnTab] = useState<"manual" | "aah">("manual");
   const [importMode, setImportMode] = useState<"file" | "webdav">("file");
   const [imported, setImported] = useState<ImportResult | null>(null);
@@ -65,24 +63,11 @@ export function SetupWizard({ onClose }: { onClose?: () => void } = {}) {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
 
-  const finish = () => {
+  const finish = (destination?: string) => {
     localStorage.setItem(DONE_KEY, "1");
-    if (onClose) onClose();
-    else navigate("/", { replace: true });
+    onClose?.();
+    if (destination || !onClose) navigate(destination ?? "/", { replace: true });
   };
-
-  const saveMode = useMutation({
-    mutationFn: async () => {
-      if (!mode) return;
-      const settings = await s.runtimeSettings();
-      await s.updateRuntimeSettings({
-        ...settings.editable,
-        default_model_sync_mode: mode,
-      });
-    },
-    onSuccess: () => setModeSaved(true),
-    onError: (err) => setError(err instanceof Error ? err.message : String(err)),
-  });
 
   const createConnection = useMutation({
     mutationFn: async () => {
@@ -103,18 +88,54 @@ export function SetupWizard({ onClose }: { onClose?: () => void } = {}) {
   });
 
   const syncModels = useMutation({
-    mutationFn: async () => {
-      if (channelId == null) return;
-      await s.refreshChannel(channelId);
-    },
+    mutationFn: (id: number) => s.refreshChannel(id),
     onSuccess: () => {
-      setSynced(true);
       setError("");
       queryClient.invalidateQueries({ queryKey: ["channel-overviews"] });
+      queryClient.invalidateQueries({ queryKey: ["route-overviews"] });
+      queryClient.invalidateQueries({ queryKey: ["discovered-models"] });
+      queryClient.invalidateQueries({ queryKey: ["model-changes"] });
     },
     // A failed sync usually means the upstream key is wrong; non-blocking.
     onError: () => setError(t("wizard.syncFail")),
   });
+
+  // 同步只返回增量。已有绑定、停用的路由和其他站点的模型都不能用新增数量判断。
+  const setupChannels = new Set(imported?.channel_ids);
+  if (channelId != null) setupChannels.add(channelId);
+  const routes = useQuery({
+    queryKey: ["route-overviews"],
+    queryFn: ({ signal }) => s.routeOverviews(signal),
+    enabled: step === 3 && setupChannels.size > 0,
+    staleTime: 0,
+    retry: false,
+  });
+  const hasReadyModel = routes.data?.some(
+    ({ route, members }) =>
+      route.enabled &&
+      members?.some(
+        (candidate) =>
+          setupChannels.has(candidate.channel.id) && candidateState(candidate) === "ready",
+      ),
+  );
+  const canPickModels = channelId != null && !!syncModels.data?.models?.length;
+  const setupStatus = () => {
+    if (!setupChannels.size) return "noSite";
+    if (routes.isPending || routes.isFetching) return "checking";
+    if (routes.isError) return "failed";
+    if (!hasReadyModel) return canPickModels ? "select" : "sync";
+    return createdKey ? "ready" : "key";
+  };
+  const status = setupStatus();
+  const statusMessage = {
+    noSite: "wizard.noSite",
+    checking: "common.loading",
+    failed: "wizard.checkFailed",
+    select: "wizard.pickHint",
+    sync: "wizard.siteHint",
+    key: "wizard.keyHint",
+    ready: "wizard.doneDesc",
+  } as const;
 
   const describeError = (err: unknown) =>
     formatErrorMessage(
@@ -258,15 +279,14 @@ export function SetupWizard({ onClose }: { onClose?: () => void } = {}) {
   return (
     <Dialog
       title={t("wizard.title")}
-      onClose={finish}
+      onClose={() => finish()}
       closeAction={
-        <HeroButton type="button" className="setup-wizard-skip" onPress={finish}>
+        <HeroButton type="button" className="setup-wizard-skip" onPress={() => finish()}>
           {t("wizard.skip")}
         </HeroButton>
       }
       preventBackdropDismiss
       busy={
-        saveMode.isPending ||
         createConnection.isPending ||
         syncModels.isPending ||
         importBackup.isPending ||
@@ -300,54 +320,9 @@ export function SetupWizard({ onClose }: { onClose?: () => void } = {}) {
                 locale={locale}
                 className="runtime-card runtime-card-mode setup-wizard-mode"
               />
-              <h3>{t("wizard.modeTitle")}</h3>
-              <p className="setup-wizard-desc">{t("wizard.modeDesc")}</p>
-              {[
-                {
-                  value: "auto" as Mode,
-                  label: t("channels.syncModeAuto"),
-                  desc: t("wizard.modeAuto"),
-                },
-                {
-                  value: "manual" as Mode,
-                  label: t("channels.syncModeManual"),
-                  desc: t("wizard.modeManual"),
-                },
-              ].map((option) => (
-                <label
-                  key={option.value}
-                  className={`setup-wizard-option${mode === option.value ? " is-active" : ""}`}
-                >
-                  <input
-                    type="radio"
-                    name="wizard-mode"
-                    checked={mode === option.value}
-                    onChange={() => setMode(option.value)}
-                  />
-                  <span>
-                    <strong>{option.label}</strong>
-                    <small>{option.desc}</small>
-                  </span>
-                </label>
-              ))}
-              {modeSaved ? (
-                <p className="setup-wizard-ok">
-                  <Check size={13} /> {t("wizard.modeSaved")}
-                </p>
-              ) : null}
               <div className="setup-wizard-actions">
                 <span />
-                <Button
-                  disabled={!mode || saveMode.isPending}
-                  onClick={() => {
-                    setError("");
-                    saveMode.mutate(undefined, {
-                      onSuccess: () => setStep(1),
-                    });
-                  }}
-                >
-                  {t("wizard.next")}
-                </Button>
+                <Button onClick={() => setStep(1)}>{t("wizard.next")}</Button>
               </div>
             </section>
           ) : null}
@@ -429,19 +404,22 @@ export function SetupWizard({ onClose }: { onClose?: () => void } = {}) {
                         {createConnection.isPending ? t("common.loading") : t("wizard.createConn")}
                       </Button>
                     )}
-                    {channelId != null && !synced ? (
+                    {channelId != null && !syncModels.isSuccess ? (
                       <Button
                         variant="secondary"
                         disabled={syncModels.isPending}
-                        onClick={() => syncModels.mutate()}
+                        onClick={() => syncModels.mutate(channelId)}
                       >
                         {syncModels.isPending ? t("wizard.syncing") : t("wizard.trySync")}
                       </Button>
                     ) : null}
                   </div>
-                  {synced ? (
-                    <p className="setup-wizard-ok">
-                      <Check size={13} /> {t("wizard.synced")}
+                  {syncModels.data ? (
+                    <p className="setup-wizard-desc" role="status">
+                      {t("wizard.synced", {
+                        count: syncModels.data.models?.length ?? 0,
+                        added: syncModels.data.created_members,
+                      })}
                     </p>
                   ) : null}
                 </>
@@ -620,6 +598,12 @@ export function SetupWizard({ onClose }: { onClose?: () => void } = {}) {
                 </Button>
                 <Button
                   variant={channelId != null || imported ? "primary" : "secondary"}
+                  disabled={
+                    createConnection.isPending ||
+                    syncModels.isPending ||
+                    importBackup.isPending ||
+                    webdavImport.isPending
+                  }
                   onClick={() => {
                     setError("");
                     setStep(2);
@@ -681,6 +665,7 @@ export function SetupWizard({ onClose }: { onClose?: () => void } = {}) {
                 </Button>
                 <Button
                   variant="secondary"
+                  disabled={createKey.isPending}
                   onClick={() => {
                     setError("");
                     setStep(3);
@@ -694,20 +679,43 @@ export function SetupWizard({ onClose }: { onClose?: () => void } = {}) {
 
           {step === 3 ? (
             <section>
-              <h2>{t("wizard.doneTitle")}</h2>
-              <p className="setup-wizard-desc">{t("wizard.doneDesc")}</p>
-              <div className="setup-wizard-curl">
-                <div className="setup-wizard-curl-head">
-                  <span>curl</span>
-                  <HeroButton type="button" onPress={copyCurl}>
-                    <Copy size={12} />
-                    {copied ? t("setup.copied") : t("setup.copy")}
-                  </HeroButton>
+              <h2>{t(status === "ready" ? "wizard.doneTitle" : "wizard.setupStatus")}</h2>
+              <p className="setup-wizard-desc" role="status">
+                {t(statusMessage[status])}
+              </p>
+              {status === "ready" ? (
+                <div className="setup-wizard-curl">
+                  <div className="setup-wizard-curl-head">
+                    <span>curl</span>
+                    <HeroButton type="button" onPress={copyCurl}>
+                      <Copy size={12} />
+                      {copied ? t("setup.copied") : t("setup.copy")}
+                    </HeroButton>
+                  </div>
+                  <pre>{curl}</pre>
                 </div>
-                <pre>{curl}</pre>
-              </div>
+              ) : null}
               <div className="setup-wizard-actions setup-wizard-finish-actions">
-                <Button onClick={finish}>{t("wizard.enter")}</Button>
+                <Button
+                  variant={status === "ready" ? "primary" : "secondary"}
+                  onClick={() => finish()}
+                >
+                  {t("wizard.enter")}
+                </Button>
+                {status === "failed" ? (
+                  <Button onClick={() => routes.refetch()}>{t("common.retry")}</Button>
+                ) : null}
+                {status === "select" ? (
+                  <Button onClick={() => finish(`/models/channel/${channelId}`)}>
+                    {t("wizard.pickModels")}
+                  </Button>
+                ) : null}
+                {status === "sync" || status === "noSite" ? (
+                  <Button onClick={() => finish("/channels")}>{t("wizard.manageSites")}</Button>
+                ) : null}
+                {status === "key" ? (
+                  <Button onClick={() => setStep(2)}>{t("wizard.createKey")}</Button>
+                ) : null}
               </div>
             </section>
           ) : null}

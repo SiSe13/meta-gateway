@@ -281,21 +281,22 @@ it("keeps a custom alert metric and its display name together", async () => {
 it("saves model adoption rules on blur and accepts zero for names only", async () => {
   const { fetcher, puts } = runtimeServer(() =>
     payload({
-      default_model_sync_mode: "manual",
       model_auto_adopt_min_sites: 3,
       model_auto_adopt_patterns: "",
     }),
   );
   vi.stubGlobal("fetch", fetcher);
   mount(<RuntimeSettingsPanel />, undefined, ["/settings?tab=runtime&section=sync"], "zh-CN");
-  const threshold = await screen.findByRole("spinbutton", { name: /自动接入门槛/ });
+  const threshold = await screen.findByRole("spinbutton", {
+    name: /常见模型自动接入门槛/,
+  });
   fireEvent.change(threshold, { target: { value: "0" } });
   fireEvent.blur(threshold);
   await waitFor(() => expect(puts[0]?.model_auto_adopt_min_sites).toBe(0));
-  const advanced = screen.getByText("特殊模型名称规则（可选）");
+  const advanced = screen.getByText("名称规则（可选）");
   expect(advanced.closest("details")).not.toHaveAttribute("open");
   fireEvent.click(advanced);
-  expect(screen.getByText(/站点门槛已关闭.*所有启用的渠道/)).toBeVisible();
+  expect(screen.getByText(/站点门槛已关闭.*所有启用渠道共用名称规则/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "编辑文本" }));
   const patterns = screen.getByRole("textbox", { name: /接入和排除规则/ });
   fireEvent.change(patterns, { target: { value: "gpt-*\n!*-preview*" } });
@@ -304,7 +305,6 @@ it("saves model adoption rules on blur and accepts zero for names only", async (
   fireEvent.blur(patterns);
   await waitFor(() =>
     expect(puts.at(-1)).toMatchObject({
-      default_model_sync_mode: "manual",
       model_auto_adopt_patterns: "gpt-*\n!*-preview*",
       model_auto_adopt_min_sites: 0,
     }),
@@ -316,7 +316,7 @@ it("explains existing rules and only saves a preset when added, preserving custo
   const { fetcher, puts } = runtimeServer(() => payload({ model_auto_adopt_patterns: original }));
   vi.stubGlobal("fetch", fetcher);
   mount(<RuntimeSettingsPanel />, undefined, ["/settings?tab=runtime&section=sync"], "zh-CN");
-  fireEvent.click(await screen.findByText("特殊模型名称规则（可选）"));
+  fireEvent.click(await screen.findByText("名称规则（可选）"));
   expect(screen.getByText("名称以「gpt-」开头")).toBeVisible();
   expect(screen.getByText("custom-〔一个字符〕-〔任意长度文字〕")).toBeVisible();
   const add = screen.getByRole("button", { name: "添加规则" });

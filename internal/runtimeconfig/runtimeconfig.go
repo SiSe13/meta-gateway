@@ -11,7 +11,6 @@ import (
 
 	"github.com/lan/balbo/internal/checkin"
 	"github.com/lan/balbo/internal/config"
-	"github.com/lan/balbo/internal/domain"
 	"github.com/lan/balbo/internal/healthsweep"
 	"github.com/lan/balbo/internal/probe"
 	"github.com/lan/balbo/internal/proxy"
@@ -146,10 +145,7 @@ type Editable struct {
 	// UpdateCheckEnabled lets the gateway query GitHub for a newer release to
 	// power the console update badge. Off means no outbound calls at all.
 	UpdateCheckEnabled bool `json:"update_check_enabled"`
-	// DefaultModelSyncMode is the sync mode new channels
-	// get when the create request omits model_sync_mode. Existing channels
-	// keep their own mode.
-	DefaultModelSyncMode   string `json:"default_model_sync_mode"`
+	// 设为 0 时关闭按站点数接入，名称规则仍然生效。
 	ModelAutoAdoptMinSites int    `json:"model_auto_adopt_min_sites"`
 	ModelAutoAdoptPatterns string `json:"model_auto_adopt_patterns"`
 	// SiteProbeIntervalSeconds / SiteProbeJitterSeconds drive the external
@@ -351,11 +347,9 @@ func New(cfg *config.Config, settingsStore *store.RuntimeSettingsStore, appliers
 		ImagesFailoverIncludeAmbiguous:   cfg.ImagesFailoverIncludeAmbiguous,
 		ImagesFailoverIncludeUncertain:   cfg.ImagesFailoverIncludeUncertain,
 		UpdateCheckEnabled:               cfg.UpdateCheckEnabled,
-		// 新渠道默认仅自动接入符合全局规则的模型。
-		DefaultModelSyncMode:   domain.ModelSyncModeManual,
-		ModelAutoAdoptMinSites: store.DefaultModelAutoAdoptMinSites,
-		ProbeMaxTokens:         probe.DefaultMaxTokens,
-		ProbeConcurrency:       probe.DefaultConcurrency,
+		ModelAutoAdoptMinSites:           store.DefaultModelAutoAdoptMinSites,
+		ProbeMaxTokens:                   probe.DefaultMaxTokens,
+		ProbeConcurrency:                 probe.DefaultConcurrency,
 		// External site-probe cadence: env bootstrap for a hot-reloadable
 		// setting, so an operator can speed the round up without a restart.
 		SiteProbeIntervalSeconds: cfg.SiteProbeIntervalSeconds,
@@ -543,7 +537,6 @@ func (c *Controller) Update(next Editable) (Snapshot, error) {
 		ImagesFailoverIncludeAmbiguous:   boolInt(next.ImagesFailoverIncludeAmbiguous),
 		ImagesFailoverIncludeUncertain:   boolInt(next.ImagesFailoverIncludeUncertain),
 		UpdateCheckEnabled:               boolInt(next.UpdateCheckEnabled),
-		DefaultModelSyncMode:             next.DefaultModelSyncMode,
 		ModelAutoAdoptMinSites:           next.ModelAutoAdoptMinSites,
 		ModelAutoAdoptPatterns:           next.ModelAutoAdoptPatterns,
 		SiteProbeIntervalSeconds:         unsetIfZero(next.SiteProbeIntervalSeconds),
@@ -945,7 +938,6 @@ func rowToEditable(row *store.RuntimeSettingsRow) Editable {
 		ImagesFailoverIncludeAmbiguous:    row.ImagesFailoverIncludeAmbiguous == 1,
 		ImagesFailoverIncludeUncertain:    row.ImagesFailoverIncludeUncertain == 1,
 		UpdateCheckEnabled:                row.UpdateCheckEnabled == 1,
-		DefaultModelSyncMode:              row.DefaultModelSyncMode,
 		ModelAutoAdoptMinSites:            row.ModelAutoAdoptMinSites,
 		ModelAutoAdoptPatterns:            row.ModelAutoAdoptPatterns,
 		SiteProbeIntervalSeconds:          row.SiteProbeIntervalSeconds,
@@ -1060,10 +1052,6 @@ func (c *Controller) rowToEditableWithEnv(row *store.RuntimeSettingsRow) Editabl
 	if !editable.UpdateCheckEnabled && row.UpdateCheckEnabled == -1 {
 		editable.UpdateCheckEnabled = c.env.UpdateCheckEnabled
 	}
-	if editable.DefaultModelSyncMode == "" {
-		editable.DefaultModelSyncMode = c.env.DefaultModelSyncMode
-	}
-	editable.DefaultModelSyncMode = domain.NormalizeModelSyncMode(editable.DefaultModelSyncMode)
 	if editable.SiteProbeIntervalSeconds < 0 {
 		editable.SiteProbeIntervalSeconds = c.env.SiteProbeIntervalSeconds
 	}
@@ -1210,9 +1198,6 @@ func Validate(values Editable) error {
 	}
 	if values.ProbeConcurrency < 0 || values.ProbeConcurrency > probe.ConcurrencyCeiling {
 		return fmt.Errorf("probe_concurrency must be between 0 and %d", probe.ConcurrencyCeiling)
-	}
-	if values.DefaultModelSyncMode != domain.NormalizeModelSyncMode(values.DefaultModelSyncMode) {
-		return fmt.Errorf("default_model_sync_mode must be auto or manual")
 	}
 	if err := store.ValidateModelAdoptionRules(values.ModelAutoAdoptMinSites, values.ModelAutoAdoptPatterns); err != nil {
 		return err
