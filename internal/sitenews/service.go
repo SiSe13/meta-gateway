@@ -116,6 +116,10 @@ func (s *Service) Feed(limit int) (Feed, error) {
 	if err != nil {
 		return Feed{}, err
 	}
+	// 旧公告可能已从上游撤下，读取时也要兼容，不回写历史记录。
+	for i := range items {
+		items[i].Content = repairAnnouncementText(items[i].Content)
+	}
 	reported, last, err := s.db.SiteNewsStatus()
 	if err != nil {
 		return Feed{}, err
@@ -303,7 +307,7 @@ func (s *Service) fetchSite(ctx context.Context, site domain.Site) ([]store.Site
 			SiteID:      site.ID,
 			SiteName:    site.Name,
 			UpstreamID:  announcementID(raw.ID),
-			Content:     raw.Text,
+			Content:     repairAnnouncementText(raw.Text),
 			Extra:       raw.Extra,
 			Kind:        raw.Type,
 			PublishedAt: parsePublished(raw.PublishDate),

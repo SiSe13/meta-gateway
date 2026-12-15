@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/lan/balbo/internal/domain"
 	"github.com/lan/balbo/internal/outbound"
@@ -138,6 +139,42 @@ func TestRefreshReadsNewAPISites(t *testing.T) {
 	}
 	if len(feed.Items) != 2 {
 		t.Fatalf("feed after re-read = %d items, want 2", len(feed.Items))
+	}
+}
+
+func TestSiteNewsRepairsMisdecodedChinese(t *testing.T) {
+	db := openNewsDB(t)
+	const link = "https://example.org/notice/7"
+	// 模拟上游把 UTF-8 字节逐个当成 Latin-1 字符，包含 C1 控制字符。
+	const broken = "\u00e9\u009b\u00aa\u00e8\u008a\u00b1\u00e7\u009a\u0084\u00e5\u00b0\u008f\u00e7\u00a4\u00be\u00e5\u008c\u00ba\u00ef\u00bc\u009a" + link
+	server := boardServer(t, []map[string]any{
+		{"id": 8, "content": broken, "extra": link, "publishDate": "2026-12-15T02:00:00Z"},
+	})
+	id := newAPISite(t, db, "测试站", server.URL, "new-api")
+	// 旧公告已从上游撤下，仍需在首次读取本地记录时恢复。这里的“文”使用 Windows-1252。
+	const cached = "通知 📢 \u00e4\u00b8\u00ad\u00e6\u2013\u2021 API"
+	if _, err := db.UpsertSiteAnnouncements(id, []store.SiteAnnouncement{
+		{UpstreamID: "7", Content: cached},
+	}, time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	service := sitenews.NewService(db, nil, siteNewsTestClient(t))
+	feed, err := service.Feed(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(feed.Items) != 1 || feed.Items[0].Content != "通知 📢 中文 API" {
+		t.Errorf("旧公告未恢复: %#v", feed.Items)
+	}
+	if _, err := service.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	items, err := db.SiteAnnouncements(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 2 || items[0].Content != "雪花的小社区："+link || items[0].Extra != link || items[1].Content != cached {
+		t.Errorf("新公告、链接或旧公告原文不符: %#v", items)
 	}
 }
 
