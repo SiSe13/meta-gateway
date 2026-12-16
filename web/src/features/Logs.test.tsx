@@ -557,7 +557,7 @@ describe("log row drill-down", () => {
       { reasoning_effort: "disabled" },
       { reasoning_effort: "disabled", reasoning_persistent: true },
       { reasoning_persistent: true },
-      { reasoning_effort: "xhigh", reasoning_persistent: true },
+      { reasoning_effort: "xhigh", reasoning_persistent: true, mapped_reasoning_effort: "high" },
     ];
     renderLogs(
       "/logs",
@@ -571,14 +571,23 @@ describe("log row drill-down", () => {
         ...fields,
       })),
     );
-    const model = await screen.findByText("model-1");
+    await screen.findByText("model-1");
     expect(screen.getByText("已关闭 (disabled)")).toBeInTheDocument();
     expect(screen.getAllByText("持续 (persistent)")).toHaveLength(2);
     expect(screen.getByText("极高 (xhigh) · 持续")).toBeInTheDocument();
-    fireEvent.click(model);
-    const details = within(document.querySelector(".log-details") as HTMLElement);
-    expect(details.getByText("持续模式")).toBeInTheDocument();
-    expect(details.getByText("已关闭 (disabled)")).toBeInTheDocument();
+    const expectedDetails = [
+      "已关闭 (disabled)",
+      "持续 (persistent)",
+      "持续 (persistent)",
+      "极高 (xhigh) · 持续 → 高 (high)",
+    ];
+    for (const [id, expected] of expectedDetails.entries()) {
+      fireEvent.click(screen.getByText(`model-${id}`));
+      const details = within(document.querySelector(".log-details") as HTMLElement);
+      expect(details.getByText("推理强度")).toBeInTheDocument();
+      expect(details.getByText(expected)).toBeInTheDocument();
+      expect(details.queryByText("持续模式")).not.toBeInTheDocument();
+    }
   });
 
   it("shows routing modes and decision reasons in Chinese", async () => {

@@ -902,18 +902,13 @@ function LogDetails({ log }: { log: ProxyLog }) {
       value: <code>{log.upstream_request_id}</code>,
     });
   }
-  if (log.reasoning_persistent) {
-    items.push({
-      label: t("logsPage.persistentMode"),
-      value: <code>{t("common.enabled")}</code>,
-    });
-  }
-  if (log.reasoning_effort) {
+  const reasoning = reasoningSummary(log, t);
+  if (reasoning) {
     items.push({
       label: t("logsPage.reasoningEffort"),
       value: (
         <code>
-          {reasoningEffortLabel(log.reasoning_effort, t)}
+          {reasoning}
           {log.mapped_reasoning_effort
             ? ` → ${reasoningEffortLabel(log.mapped_reasoning_effort, t)}`
             : ""}
