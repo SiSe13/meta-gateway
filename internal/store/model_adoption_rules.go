@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/lan/balbo/internal/domain"
@@ -12,8 +13,19 @@ const DefaultModelAutoAdoptMinSites = 3
 
 type modelAdoptionRules struct {
 	minSites         int
-	include, exclude []string
+	include, exclude []modelAdoptionRule
 	sites            map[string]int
+}
+
+type modelAdoptionRule struct {
+	pattern string
+	version *modelVersionRule
+}
+
+type modelVersionRule struct {
+	family   string
+	version  []uint64
+	operator string
 }
 
 func ValidateModelAdoptionRules(minSites int, patterns string) error {
@@ -39,13 +51,183 @@ func parseModelAdoptionRules(minSites int, patterns string) (modelAdoptionRules,
 		if pattern == "" || len(pattern) > 200 {
 			return rules, fmt.Errorf("model_auto_adopt_patterns line %d must contain a pattern of 1 to 200 bytes", lineNo+1)
 		}
+		rule := modelAdoptionRule{pattern: pattern}
+		if strings.HasPrefix(pattern, "@version") {
+			versionRule, err := parseModelVersionRule(pattern)
+			if err != nil {
+				return rules, fmt.Errorf("model_auto_adopt_patterns line %d: %w", lineNo+1, err)
+			}
+			rule.version = &versionRule
+		}
 		if excluded {
-			rules.exclude = append(rules.exclude, pattern)
+			rules.exclude = append(rules.exclude, rule)
 		} else {
-			rules.include = append(rules.include, pattern)
+			rules.include = append(rules.include, rule)
 		}
 	}
 	return rules, nil
+}
+
+func parseModelVersionRule(pattern string) (modelVersionRule, error) {
+	var rule modelVersionRule
+	spec, reference, ok := strings.Cut(strings.TrimPrefix(pattern, "@version"), ":")
+	if !ok {
+		return rule, fmt.Errorf("version rule must use @version>=:<model>-<version>")
+	}
+	switch spec {
+	case ">=", ">", "<=", "<":
+		rule.operator = spec
+	default:
+		return rule, fmt.Errorf("version rule operator must be >=, >, <=, or <")
+	}
+	rule.family, rule.version, ok = splitVersionReference(reference)
+	if !ok {
+		return rule, fmt.Errorf("version rule needs a model family and a dotted numeric version, for example @version>=:gpt-6.3")
+	}
+	return rule, nil
+}
+
+func splitVersionReference(reference string) (string, []uint64, bool) {
+	if reference == "" || strings.TrimSpace(reference) != reference {
+		return "", nil, false
+	}
+	start := len(reference)
+	for start > 0 && (isASCIIDigit(reference[start-1]) || reference[start-1] == '.') {
+		start--
+	}
+	if start == len(reference) {
+		return "", nil, false
+	}
+	family := reference[:start]
+	if family == "" || strings.HasSuffix(family, ".") || strings.ContainsAny(family, "*?") {
+		return "", nil, false
+	}
+	hasFamily := false
+	for _, char := range family {
+		if (char < '0' || char > '9') && char != '.' {
+			hasFamily = true
+			break
+		}
+	}
+	if !hasFamily {
+		return "", nil, false
+	}
+	version, ok := parseDottedVersion(reference[start:])
+	if !ok {
+		return "", nil, false
+	}
+	return family, version, true
+}
+
+func parseDottedVersion(raw string) ([]uint64, bool) {
+	parts := strings.Split(raw, ".")
+	if len(parts) == 0 {
+		return nil, false
+	}
+	version := make([]uint64, len(parts))
+	for index, part := range parts {
+		if part == "" {
+			return nil, false
+		}
+		for _, char := range part {
+			if char < '0' || char > '9' {
+				return nil, false
+			}
+		}
+		value, err := strconv.ParseUint(part, 10, 64)
+		if err != nil {
+			return nil, false
+		}
+		version[index] = value
+	}
+	return version, true
+}
+
+func isASCIIDigit(char byte) bool {
+	return char >= '0' && char <= '9'
+}
+
+func (r modelAdoptionRule) matches(model string) bool {
+	if r.version != nil {
+		return r.version.matches(model)
+	}
+	return MatchModelPattern(r.pattern, model)
+}
+
+func (r modelVersionRule) matches(model string) bool {
+	for offset := 0; offset < len(model); {
+		index := strings.Index(model[offset:], r.family)
+		if index < 0 {
+			return false
+		}
+		start := offset + index
+		if start == 0 || strings.ContainsRune("/:_-. ", rune(model[start-1])) {
+			remaining := model[start+len(r.family):]
+			if version, ok := parseModelVersionPrefix(remaining); ok {
+				comparison := compareDottedVersions(version, r.version)
+				switch r.operator {
+				case ">=":
+					if comparison >= 0 {
+						return true
+					}
+				case ">":
+					if comparison > 0 {
+						return true
+					}
+				case "<=":
+					if comparison <= 0 {
+						return true
+					}
+				case "<":
+					if comparison < 0 {
+						return true
+					}
+				}
+			}
+		}
+		offset = start + 1
+	}
+	return false
+}
+
+func parseModelVersionPrefix(model string) ([]uint64, bool) {
+	end := 0
+	for end < len(model) && isASCIIDigit(model[end]) {
+		end++
+	}
+	if end == 0 {
+		return nil, false
+	}
+	for end < len(model) && model[end] == '.' && end+1 < len(model) && isASCIIDigit(model[end+1]) {
+		end++
+		for end < len(model) && isASCIIDigit(model[end]) {
+			end++
+		}
+	}
+	if end < len(model) && !strings.ContainsRune("-_/:", rune(model[end])) {
+		return nil, false
+	}
+	return parseDottedVersion(model[:end])
+}
+
+func compareDottedVersions(left, right []uint64) int {
+	count := max(len(left), len(right))
+	for index := 0; index < count; index++ {
+		leftPart, rightPart := uint64(0), uint64(0)
+		if index < len(left) {
+			leftPart = left[index]
+		}
+		if index < len(right) {
+			rightPart = right[index]
+		}
+		if leftPart < rightPart {
+			return -1
+		}
+		if leftPart > rightPart {
+			return 1
+		}
+	}
+	return 0
 }
 
 // 手动确认优先于两种同步模式。上游返回的通配符也不能用来建立精确路由。
@@ -54,7 +236,7 @@ func (r modelAdoptionRules) requiresReview(model string) bool {
 		return true
 	}
 	for _, pattern := range r.exclude {
-		if MatchModelPattern(pattern, model) {
+		if pattern.matches(model) {
 			return true
 		}
 	}
@@ -70,7 +252,7 @@ func (r modelAdoptionRules) shouldAdopt(model, mode string) bool {
 		return true
 	}
 	for _, pattern := range r.include {
-		if MatchModelPattern(pattern, model) {
+		if pattern.matches(model) {
 			return true
 		}
 	}

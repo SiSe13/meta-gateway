@@ -3,7 +3,16 @@ import { CodeXml, ListFilter, Plus, X } from "lucide-react";
 import { Button, IconButton, SelectControl, TextAreaControl, TextInput } from "../../components/ui";
 import { useI18n } from "../../i18n";
 
-const conditions = ["prefix", "contains", "suffix", "exact"] as const;
+const conditions = [
+  "prefix",
+  "contains",
+  "suffix",
+  "exact",
+  "version_gte",
+  "version_gt",
+  "version_lte",
+  "version_lt",
+] as const;
 type Condition = (typeof conditions)[number];
 type Draft = { manual: boolean; condition: Condition; text: string };
 const examples: Draft[] = [
@@ -12,7 +21,22 @@ const examples: Draft[] = [
   { manual: true, condition: "contains", text: "-preview" },
 ];
 
+const versionOperators = {
+  version_gte: ">=",
+  version_gt: ">",
+  version_lte: "<=",
+  version_lt: "<",
+} as const;
+const versionRulePattern = /^@version(>=|>|<=|<):(.+)$/;
+
+function isVersionCondition(condition: Condition) {
+  return condition in versionOperators;
+}
+
 function makePattern(condition: Condition, text: string) {
+  if (isVersionCondition(condition)) {
+    return `@version${versionOperators[condition as keyof typeof versionOperators]}:${text}`;
+  }
   const left = condition === "suffix" || condition === "contains";
   const right = condition === "prefix" || condition === "contains";
   return `${left ? "*" : ""}${text}${right ? "*" : ""}`;
@@ -54,6 +78,17 @@ export function ModelAdoptionRules({
   function describe(pattern: string) {
     if (!pattern) return t("ops.runtime.rule.incomplete");
     if (/^\*+$/.test(pattern)) return t("ops.runtime.rule.all");
+    const versionRule = versionRulePattern.exec(pattern);
+    const operator = versionRule?.[1];
+    const reference = versionRule?.[2];
+    if (operator && reference) {
+      const condition = (
+        Object.keys(versionOperators) as Array<keyof typeof versionOperators>
+      ).find((key) => versionOperators[key] === operator);
+      if (condition) {
+        return t(`ops.runtime.rule.describe.${condition}`, { text: reference });
+      }
+    }
     const literal = pattern.replace(/^\*|\*$/g, "");
     if (!/[?*]/.test(literal)) {
       const condition = conditions.find((key) => makePattern(key, literal) === pattern);
@@ -66,7 +101,16 @@ export function ModelAdoptionRules({
 
   function validate() {
     if (!text) return "";
-    if (/[?*]/.test(text) || /^[!#]/.test(text)) return t("ops.runtime.rule.literalOnly");
+    if (isVersionCondition(draft.condition)) {
+      const versionReference = /^([^\s*?#!@]+?)(\d+(?:\.\d+)*)$/.exec(text);
+      const family = versionReference?.[1];
+      const version = versionReference?.[2];
+      if (!family || !version || !/[^\d.]/.test(family) || family.endsWith(".")) {
+        return t("ops.runtime.rule.versionInvalid");
+      }
+    } else if (/[?*]/.test(text) || /^[!#]/.test(text)) {
+      return t("ops.runtime.rule.literalOnly");
+    }
     if (encoder.encode(pattern).length > 200 || encoder.encode(next).length > 8192) {
       return t("ops.runtime.rule.tooLong");
     }
@@ -124,7 +168,7 @@ export function ModelAdoptionRules({
             <TextAreaControl
               rows={7}
               className="mono"
-              placeholder={"gpt-*\nclaude-*\n!*-preview*"}
+              placeholder={"gpt-*\n@version>=:gpt-6.3\n!*-preview*"}
               spellCheck={false}
               disabled={disabled}
               aria-label={t("ops.runtime.autoAdoptPatterns")}
@@ -172,16 +216,27 @@ export function ModelAdoptionRules({
               </div>
               <div className="field adoption-model">
                 <label className="field-label" htmlFor={`${hintId}-text`}>
-                  {t("ops.runtime.rule.text")}
+                  {t(
+                    isVersionCondition(draft.condition)
+                      ? "ops.runtime.rule.versionText"
+                      : "ops.runtime.rule.text",
+                  )}
                 </label>
                 <div className="adoption-model-entry">
                   <TextInput
                     id={`${hintId}-text`}
+                    aria-label={t(
+                      isVersionCondition(draft.condition)
+                        ? "ops.runtime.rule.versionText"
+                        : "ops.runtime.rule.text",
+                    )}
                     aria-describedby={hintId}
                     aria-invalid={!!error}
                     disabled={disabled}
                     spellCheck={false}
-                    placeholder={t(`ops.runtime.rule.placeholder.${draft.condition}`)}
+                    placeholder={t(
+                      `ops.runtime.rule.placeholder.${isVersionCondition(draft.condition) ? "version" : draft.condition}`,
+                    )}
                     value={draft.text}
                     onChange={(event) => setDraft({ ...draft, text: event.target.value })}
                     onKeyDown={(event) => {
@@ -206,7 +261,11 @@ export function ModelAdoptionRules({
               {error ||
                 (text
                   ? `${describe(pattern)} → ${action(draft.manual)} (${raw})`
-                  : t("ops.runtime.rule.inputHint"))}
+                  : t(
+                      isVersionCondition(draft.condition)
+                        ? "ops.runtime.rule.versionInputHint"
+                        : "ops.runtime.rule.inputHint",
+                    ))}
             </p>
           </>
         )}

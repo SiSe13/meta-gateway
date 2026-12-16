@@ -181,6 +181,58 @@ func TestGlobalModelAdoptionAcrossModes(t *testing.T) {
 	}
 }
 
+func TestModelAdoptionVersionRules(t *testing.T) {
+	db := openTestDB(t)
+	channelID := syncModeFixture(t, db, "version-rules", "manual")
+	models := []string{
+		"gpt-6.2", "gpt-6.3", "gpt-6.3.0", "gpt-6.3-preview", "gpt-6.4", "gpt-7",
+		"claude-4.0", "claude-4.1",
+		"gemini-2.9", "gemini-3.0", "gemini-3.1",
+		"deepseek-4.9", "deepseek-5.0", "deepseek-5.1",
+		"vendor/gpt-6.3", "vendor/gpt-6.4", "gpt-6.4beta",
+	}
+	reconcile(t, db, channelID, models...)
+	rules := "@version>=:gpt-6.3\n!@version>=:gpt-6.4\n" +
+		"@version>:claude-4.0\n" +
+		"@version<=:gemini-3.0\n" +
+		"@version<:deepseek-5.0"
+	if err := db.RuntimeSettings.Save(&store.RuntimeSettingsRow{
+		HasOverride: true, ModelAutoAdoptMinSites: 0, ModelAutoAdoptPatterns: rules,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	result := reconcile(t, db, channelID, models...)
+	if result.CreatedMembers != 8 || result.CreatedRoutes != 8 {
+		t.Fatalf("版本比较规则接入数量不符: %+v", result)
+	}
+
+	want := map[string]bool{
+		"gpt-6.3": true, "gpt-6.3.0": true, "gpt-6.3-preview": true,
+		"vendor/gpt-6.3": true,
+		"claude-4.1":     true,
+		"gemini-2.9":     true, "gemini-3.0": true,
+		"deepseek-4.9": true,
+	}
+	routes := routePatterns(t, db)
+	if len(routes) != len(want) {
+		t.Fatalf("版本规则匹配范围不符: %v", routes)
+	}
+	for model := range routes {
+		if !want[model] {
+			t.Errorf("不应自动接入 %q", model)
+		}
+	}
+	items, err := db.DiscoveredModel.ListWithRules(channelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range items {
+		if item.MatchesRules != want[item.ModelName] {
+			t.Errorf("规则预览与自动接入结果不一致: model=%q matches=%v", item.ModelName, item.MatchesRules)
+		}
+	}
+}
+
 func TestLegacyModelRulesMigration(t *testing.T) {
 	db := openTestDB(t)
 	legacy := syncModeFixture(t, db, "legacy", "manual")
@@ -208,6 +260,20 @@ func TestLegacyModelRulesMigration(t *testing.T) {
 	}
 	if got := reconcile(t, db, legacy, "gpt-test", "other"); got.CreatedMembers != 1 || !routePatterns(t, db)["gpt-test"] {
 		t.Fatalf("旧模式应沿用原规则: %+v", got)
+	}
+}
+
+func TestValidateModelAdoptionVersionRules(t *testing.T) {
+	for _, patterns := range []string{
+		"@version",
+		"@version=:gpt-6.3",
+		"@version>=:gpt",
+		"@version>=:gpt-*6.3",
+		"@version>=:gpt-6..3",
+	} {
+		if err := store.ValidateModelAdoptionRules(0, patterns); err == nil {
+			t.Errorf("无效版本规则被接受: %q", patterns)
+		}
 	}
 }
 

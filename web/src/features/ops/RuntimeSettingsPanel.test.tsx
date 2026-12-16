@@ -343,6 +343,26 @@ it("saves model adoption rules on blur and accepts zero for names only", async (
   );
 });
 
+it("adds a numeric version comparison rule from the visual editor", async () => {
+  const { fetcher, puts } = runtimeServer(() =>
+    payload({ model_auto_adopt_min_sites: 0, model_auto_adopt_patterns: "" }),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  mount(<RuntimeSettingsPanel />, undefined, ["/settings?tab=runtime&section=sync"], "zh-CN");
+
+  await screen.findByRole("heading", { name: "名称规则（可选）" });
+  fireEvent.click(screen.getByRole("button", { name: "名称匹配方式" }));
+  fireEvent.click(screen.getByRole("option", { name: "版本不低于（≥）" }));
+  expect(screen.getByText(/gpt-6\.4 和 gpt-7 会命中/)).toBeVisible();
+  const input = screen.getByRole("textbox", { name: "模型系列和基准版本" });
+  fireEvent.change(input, { target: { value: "gpt-6.3" } });
+  expect(screen.getByText(/版本不低于.*gpt-6\.3/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "添加规则" }));
+
+  await waitFor(() => expect(puts.at(-1)?.model_auto_adopt_patterns).toBe("@version>=:gpt-6.3"));
+  expect(screen.getByText("名称版本不低于「gpt-6.3」")).toBeVisible();
+});
+
 it("explains existing rules and only saves a preset when added, preserving custom lines", async () => {
   const original = "# 保留注释\n  gpt-*  \n\ncustom-?-*";
   const { fetcher, puts } = runtimeServer(() => payload({ model_auto_adopt_patterns: original }));

@@ -3550,7 +3550,7 @@ export const en: Dict = {
   "ops.runtime.autoAdoptAdvanced": "Name rules (optional)",
   "ops.runtime.autoAdoptPatterns": "Include and exclude rules",
   "ops.runtime.autoAdoptPatternsHint":
-    "One case-sensitive rule per line. * matches any length of text and ? matches one character. Start a line with ! for manual review or # for a comment.",
+    "One case-sensitive rule per line. * matches any length of text and ? matches one character. Write version rules as @version>=:gpt-6.3; use >, <= or < for another comparison. Start a line with ! for manual review or # for a comment.",
   "ops.runtime.autoAdoptGuide":
     "All enabled channels share these rules: models offered by at least {count} sites or matching a name rule are adopted automatically. Manual review takes priority. The channel sync mode handles unmatched models.",
   "ops.runtime.autoAdoptNamesOnly":
@@ -3570,24 +3570,38 @@ export const en: Dict = {
   "ops.runtime.rule.contains": "Contains",
   "ops.runtime.rule.suffix": "Ends with",
   "ops.runtime.rule.exact": "Equals",
+  "ops.runtime.rule.version_gte": "Version at least (≥)",
+  "ops.runtime.rule.version_gt": "Version greater than (>)",
+  "ops.runtime.rule.version_lte": "Version at most (≤)",
+  "ops.runtime.rule.version_lt": "Version less than (<)",
   "ops.runtime.rule.text": "Model name or keyword",
+  "ops.runtime.rule.versionText": "Model family and baseline version",
   "ops.runtime.rule.placeholder.prefix": "e.g. gpt-",
   "ops.runtime.rule.placeholder.contains": "e.g. -preview",
   "ops.runtime.rule.placeholder.suffix": "e.g. -mini",
   "ops.runtime.rule.placeholder.exact": "e.g. gpt-5-mini",
+  "ops.runtime.rule.placeholder.version": "e.g. gpt-6.3",
   "ops.runtime.rule.add": "Add rule",
   "ops.runtime.rule.remove": "Remove rule {rule}",
   "ops.runtime.rule.inputHint": "Enter a case-sensitive name or keyword. Select Add rule to save.",
+  "ops.runtime.rule.versionInputHint":
+    "Enter a model family and numeric version, e.g. gpt-6.3. The version is compared when the family starts the name or follows a separator, so gpt-6.4 and gpt-7 match.",
   "ops.runtime.rule.describe.prefix": "Name starts with “{text}”",
   "ops.runtime.rule.describe.contains": "Name contains “{text}”",
   "ops.runtime.rule.describe.suffix": "Name ends with “{text}”",
   "ops.runtime.rule.describe.exact": "Name equals “{text}”",
+  "ops.runtime.rule.describe.version_gte": "Version is at least “{text}”",
+  "ops.runtime.rule.describe.version_gt": "Version is greater than “{text}”",
+  "ops.runtime.rule.describe.version_lte": "Version is at most “{text}”",
+  "ops.runtime.rule.describe.version_lt": "Version is less than “{text}”",
   "ops.runtime.rule.all": "All models",
   "ops.runtime.rule.any": "[any text]",
   "ops.runtime.rule.one": "[one character]",
   "ops.runtime.rule.incomplete": "Enter a pattern after !",
   "ops.runtime.rule.literalOnly":
     "Enter just the name or keyword, e.g. gpt-. Use Edit text for * or ? or to start a line with ! or #.",
+  "ops.runtime.rule.versionInvalid":
+    "Enter a model prefix and a full numeric version, e.g. gpt-6.3. Wildcards are not supported here.",
   "ops.runtime.rule.tooLong":
     "Shorten the rule. Each pattern can use up to 200 bytes and the whole list up to 8192 bytes.",
   "ops.runtime.rule.duplicate": "This rule is already in the list.",
