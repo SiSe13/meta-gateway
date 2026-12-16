@@ -59,11 +59,13 @@ func anthropicToolUseBlocks(calls []chatConvCall) []map[string]any {
 
 // ResponsesReasoning 供协议转换和网关等待策略识别原生持续推理请求。
 type ResponsesReasoning struct {
-	Effort       string `json:"effort"`
-	Summary      string `json:"summary"`
-	Experimental struct {
-		Persistent *struct{} `json:"persistent"`
-	} `json:"experimental"`
+	Effort       string                         `json:"effort"`
+	Summary      string                         `json:"summary"`
+	Experimental ResponsesReasoningExperimental `json:"experimental"`
+}
+
+type ResponsesReasoningExperimental struct {
+	Persistent *struct{} `json:"persistent"`
 }
 
 // responsesRequest is the subset of the Responses request document the

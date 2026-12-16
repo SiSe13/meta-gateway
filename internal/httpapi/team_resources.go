@@ -807,6 +807,7 @@ func (h *TeamHandler) myRequests(w http.ResponseWriter, r *http.Request) {
 		COALESCE(pl.client_family,''),
 		COALESCE(pl.client_ua,''),
 		COALESCE(pl.reasoning_effort,''),
+		COALESCE(pl.reasoning_persistent,0),
 		COALESCE(pl.mapped_reasoning_effort,''),
 		COALESCE(pl.first_byte_ms,0),
 		COALESCE(pl.stream,0),
@@ -849,6 +850,7 @@ func (h *TeamHandler) myRequests(w http.ResponseWriter, r *http.Request) {
 		ClientUA     string `json:"client_ua,omitempty"`
 		// 只读取当前账户令牌对应的最终尝试，补齐成员可见的推理强度和首字节耗时。
 		ReasoningEffort       string  `json:"reasoning_effort,omitempty"`
+		ReasoningPersistent   bool    `json:"reasoning_persistent,omitempty"`
 		MappedReasoningEffort string  `json:"mapped_reasoning_effort,omitempty"`
 		FirstByteMS           int64   `json:"first_byte_ms"`
 		Stream                bool    `json:"stream"`
@@ -858,7 +860,10 @@ func (h *TeamHandler) myRequests(w http.ResponseWriter, r *http.Request) {
 	items := []item{}
 	for rows.Next() {
 		var v item
-		if rows.Scan(&v.RequestID, &v.KeyID, &v.Path, &v.Status, &v.Latency, &v.CreatedAt, &v.Model, &v.Tokens, &v.Cost, &v.PromptTokens, &v.CompletionTokens, &v.CacheReadTokens, &v.CacheCreationTokens, &v.Attempts, &v.KeyName, &v.ClientFamily, &v.ClientUA, &v.ReasoningEffort, &v.MappedReasoningEffort, &v.FirstByteMS, &v.Stream, &v.TokensPerSecond, &v.ClientIP) != nil {
+		if rows.Scan(&v.RequestID, &v.KeyID, &v.Path, &v.Status, &v.Latency, &v.CreatedAt, &v.Model, &v.Tokens, &v.Cost,
+			&v.PromptTokens, &v.CompletionTokens, &v.CacheReadTokens, &v.CacheCreationTokens, &v.Attempts, &v.KeyName,
+			&v.ClientFamily, &v.ClientUA, &v.ReasoningEffort, &v.ReasoningPersistent, &v.MappedReasoningEffort,
+			&v.FirstByteMS, &v.Stream, &v.TokensPerSecond, &v.ClientIP) != nil {
 			teamFail(w, 500, "load_failed")
 			return
 		}

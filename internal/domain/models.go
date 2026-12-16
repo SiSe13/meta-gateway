@@ -727,7 +727,8 @@ type ProxyLog struct {
 	ClientIP string `json:"client_ip,omitempty"`
 	// ReasoningEffort is the client-requested reasoning effort (OpenAI style,
 	// e.g. low / medium / high / max / xhigh) when present in the request body.
-	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+	ReasoningEffort     string `json:"reasoning_effort,omitempty"`
+	ReasoningPersistent bool   `json:"reasoning_persistent,omitempty"`
 	// MappedReasoningEffort records a capability downgrade such as "max→high"
 	// applied before forwarding (channel max_reasoning_effort). Empty = unchanged.
 	MappedReasoningEffort string `json:"mapped_reasoning_effort,omitempty"`

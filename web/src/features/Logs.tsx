@@ -58,6 +58,7 @@ const HISTOGRAM_LABELS = [
 ];
 
 const REASONING_EFFORT_KEYS: Record<string, string> = {
+  disabled: "logsPage.reasoning.disabled",
   none: "logsPage.reasoning.none",
   minimal: "logsPage.reasoning.minimal",
   low: "logsPage.reasoning.low",
@@ -71,6 +72,14 @@ function reasoningEffortLabel(value: string, t: (key: string) => string): string
   const normalized = value.trim().toLowerCase();
   const key = REASONING_EFFORT_KEYS[normalized];
   return key ? `${t(key)} (${normalized})` : value;
+}
+
+function reasoningSummary(log: ProxyLog, t: (key: string) => string): string {
+  const effort = log.reasoning_effort?.trim();
+  if (!log.reasoning_persistent) return effort ? reasoningEffortLabel(effort, t) : "";
+  const mode = t("logsPage.reasoning.persistent");
+  if (!effort || effort.toLowerCase() === "disabled") return `${mode} (persistent)`;
+  return `${reasoningEffortLabel(effort, t)} · ${mode}`;
 }
 
 /** Buckets from index 6 up are >= 5s (the slow threshold). */
@@ -893,6 +902,12 @@ function LogDetails({ log }: { log: ProxyLog }) {
       value: <code>{log.upstream_request_id}</code>,
     });
   }
+  if (log.reasoning_persistent) {
+    items.push({
+      label: t("logsPage.persistentMode"),
+      value: <code>{t("common.enabled")}</code>,
+    });
+  }
   if (log.reasoning_effort) {
     items.push({
       label: t("logsPage.reasoningEffort"),
@@ -1189,6 +1204,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
       ...(caps.upstream ? [t("logsPage.upstreamRequestId")] : []),
       "request_id",
       ...(caps.upstream ? [t("logsPage.errorDetail")] : []),
+      t("logsPage.persistentMode"),
     ];
     const body = rows.map((log) => [
       log.created_at,
@@ -1231,6 +1247,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
               : (log.error_detail ?? log.error_brief ?? ""),
           ]
         : []),
+      log.reasoning_persistent ? "persistent" : "",
     ]);
     downloadText(timestampedName("balbo-logs", "csv"), toCSV([header, ...body]));
   };
@@ -1617,10 +1634,8 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                           </small>
                         </td>
                         <td>
-                          {log.reasoning_effort ? (
-                            <code className="log-effort">
-                              {reasoningEffortLabel(log.reasoning_effort, t)}
-                            </code>
+                          {log.reasoning_effort || log.reasoning_persistent ? (
+                            <code className="log-effort">{reasoningSummary(log, t)}</code>
                           ) : (
                             "—"
                           )}

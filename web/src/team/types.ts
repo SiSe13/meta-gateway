@@ -258,6 +258,7 @@ export interface RequestRow {
   cache_creation_tokens?: number | null;
   /** 当前请求最终尝试的推理与流式时延信息，旧服务端可能省略。 */
   reasoning_effort?: string;
+  reasoning_persistent?: boolean;
   mapped_reasoning_effort?: string;
   first_byte_ms?: number;
   stream?: boolean;

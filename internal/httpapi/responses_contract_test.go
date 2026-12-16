@@ -9,6 +9,43 @@ import (
 	"testing"
 )
 
+func TestResponsesLogPersistentReasoning(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"id":"resp_1","object":"response","status":"completed","output":[]}`)
+	}))
+	defer upstream.Close()
+	base, token, _, _ := setupImageRelayWithStore(t, upstream.URL, "public")
+	for _, tc := range []struct {
+		reasoning  string
+		effort     string
+		persistent bool
+	}{
+		{`{"experimental":{"persistent":{"deadline":1900000000}}}`, "", true},
+		{`{"effort":"disabled","experimental":{"persistent":{}}}`, "disabled", true},
+		{`{"effort":"xhigh","experimental":{"persistent":{}}}`, "xhigh", true},
+		{`{"effort":"disabled","experimental":{"persistent":null}}`, "disabled", false},
+		{`{"effort":"xhigh"}`, "xhigh", false},
+		{`{"effort":"high","experimental":{"persistent":false}}`, "high", false},
+	} {
+		payload := `{"model":"public","input":"hi","reasoning":` + tc.reasoning + `}`
+		resp, body := postWithToken(t, base+"/v1/responses", token, payload)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: status=%d body=%s", tc.reasoning, resp.StatusCode, body)
+		}
+		var logs []struct {
+			Effort     string `json:"reasoning_effort"`
+			Persistent bool   `json:"reasoning_persistent"`
+		}
+		if err := json.Unmarshal(get(t, base+"/admin/proxy-logs?limit=1"), &logs); err != nil {
+			t.Fatal(err)
+		}
+		if len(logs) != 1 || logs[0].Effort != tc.effort || logs[0].Persistent != tc.persistent {
+			t.Fatalf("%s: 推理日志不符 %+v", tc.reasoning, logs)
+		}
+	}
+}
+
 // The shape and identity a real coding agent sends, end to end: an upstream with
 // no native Responses surface, and a request carrying server-side tools.
 //

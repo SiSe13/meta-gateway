@@ -424,7 +424,8 @@ func (h *RelayHandler) computeRawModels() []string {
 
 type chatCompletionsRequest struct {
 	Reasoning struct {
-		Effort string `json:"effort"`
+		Effort       string          `json:"effort"`
+		Experimental json.RawMessage `json:"experimental"`
 	} `json:"reasoning"`
 	Model           string `json:"model"`
 	Stream          bool   `json:"stream"`
@@ -845,6 +846,7 @@ func (h *RelayHandler) forwardModelRequest(w http.ResponseWriter, r *http.Reques
 	modelName := ""
 	stream := false
 	reasoningEffort := ""
+	reasoningPersistent := false
 	if allowStream {
 		var request chatCompletionsRequest
 		if err := json.Unmarshal(body, &request); err != nil {
@@ -854,8 +856,15 @@ func (h *RelayHandler) forwardModelRequest(w http.ResponseWriter, r *http.Reques
 		modelName = request.Model
 		stream = request.Stream
 		reasoningEffort = request.ReasoningEffort
-		if openAIPath == "responses" && request.Reasoning.Effort != "" {
-			reasoningEffort = request.Reasoning.Effort
+		if openAIPath == "responses" {
+			if request.Reasoning.Effort != "" {
+				reasoningEffort = request.Reasoning.Effort
+			}
+			// 仅提取日志标记，未知实验字段格式仍交给上游处理。
+			if raw := request.Reasoning.Experimental; len(raw) > 0 {
+				var experimental adapters.ResponsesReasoningExperimental
+				reasoningPersistent = json.Unmarshal(raw, &experimental) == nil && experimental.Persistent != nil
+			}
 		}
 	} else {
 		var request modelOnlyRequest
@@ -916,21 +925,22 @@ func (h *RelayHandler) forwardModelRequest(w http.ResponseWriter, r *http.Reques
 	watchCtx = withHookOrigin(watchCtx, r.Header)
 
 	proxyReq := proxy.Request{
-		RequestID:          requestID,
-		Model:              modelName,
-		Body:               body,
-		Stream:             stream,
-		Method:             http.MethodPost,
-		OpenAIPath:         openAIPath,
-		DownstreamKeyID:    keyID,
-		ClientIP:           ClientIP(r).String(),
-		UserID:             downstreamUser(r),
-		TeamAccess:         downstreamTeam(r),
-		DownstreamProtocol: downstream,
-		SessionKey:         r.Header.Get("X-Meta-Session-Id"),
-		ReasoningEffort:    reasoningEffort,
-		Headers:            clientHeaders(r.Header),
-		RouteGroup:         downstreamRouteGroup(r),
+		RequestID:           requestID,
+		Model:               modelName,
+		Body:                body,
+		Stream:              stream,
+		Method:              http.MethodPost,
+		OpenAIPath:          openAIPath,
+		DownstreamKeyID:     keyID,
+		ClientIP:            ClientIP(r).String(),
+		UserID:              downstreamUser(r),
+		TeamAccess:          downstreamTeam(r),
+		DownstreamProtocol:  downstream,
+		SessionKey:          r.Header.Get("X-Meta-Session-Id"),
+		ReasoningEffort:     reasoningEffort,
+		ReasoningPersistent: reasoningPersistent,
+		Headers:             clientHeaders(r.Header),
+		RouteGroup:          downstreamRouteGroup(r),
 	}
 	proxyReq, imageEditShim, shimErr := h.prepareImageEditShim(proxyReq)
 	if shimErr != nil {

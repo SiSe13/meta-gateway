@@ -65,6 +65,7 @@ function toProxyLog(row: RequestRow, index: number): ProxyLog {
     cache_read_tokens: row.cache_read_tokens ?? 0,
     cache_creation_tokens: row.cache_creation_tokens ?? 0,
     reasoning_effort: row.reasoning_effort ?? "",
+    reasoning_persistent: row.reasoning_persistent,
     mapped_reasoning_effort: row.mapped_reasoning_effort ?? "",
     first_byte_ms: row.first_byte_ms ?? 0,
     stream: row.stream ?? false,

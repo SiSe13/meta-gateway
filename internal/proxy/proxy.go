@@ -318,7 +318,8 @@ type Request struct {
 	GrayAttempt bool
 	// ReasoningEffort is the client-requested OpenAI-style reasoning effort
 	// (low / medium / high / max / xhigh) for observability logging.
-	ReasoningEffort string
+	ReasoningEffort     string
+	ReasoningPersistent bool
 	// MappedReasoningEffort records a capability downgrade ("max→high") applied
 	// for the serving channel. Empty = unchanged.
 	MappedReasoningEffort string

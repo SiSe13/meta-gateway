@@ -49,7 +49,7 @@ func TestMemberRequestsIncludeFinalAttemptTimingAndEffort(t *testing.T) {
 		{aliceKey, "high", 250},
 		{bobKey, "low", 999},
 	} {
-		if _, err := e.db.Exec(`INSERT INTO proxy_logs(request_id,channel_id,downstream_key_id,model,status,stream,reasoning_effort,mapped_reasoning_effort,first_byte_ms) VALUES('member-timing',1,?,'gpt-test',200,1,?,'medium',?)`, entry.keyID, entry.effort, entry.firstByte); err != nil {
+		if _, err := e.db.Exec(`INSERT INTO proxy_logs(request_id,channel_id,downstream_key_id,model,status,stream,reasoning_effort,mapped_reasoning_effort,first_byte_ms,reasoning_persistent) VALUES('member-timing',1,?,'gpt-test',200,1,?,'medium',?,?)`, entry.keyID, entry.effort, entry.firstByte, entry.keyID == aliceKey); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -57,6 +57,7 @@ func TestMemberRequestsIncludeFinalAttemptTimingAndEffort(t *testing.T) {
 		RequestID             string `json:"request_id"`
 		KeyName               string `json:"key_name"`
 		ReasoningEffort       string `json:"reasoning_effort"`
+		ReasoningPersistent   bool   `json:"reasoning_persistent"`
 		MappedReasoningEffort string `json:"mapped_reasoning_effort"`
 		FirstByteMS           int64  `json:"first_byte_ms"`
 		Stream                bool   `json:"stream"`
@@ -70,11 +71,11 @@ func TestMemberRequestsIncludeFinalAttemptTimingAndEffort(t *testing.T) {
 	for _, row := range rows {
 		switch row.RequestID {
 		case "member-timing":
-			if row.ReasoningEffort != "high" || row.MappedReasoningEffort != "medium" || row.FirstByteMS != 250 || !row.Stream || row.KeyName != "alice-token" {
+			if row.ReasoningEffort != "high" || !row.ReasoningPersistent || row.MappedReasoningEffort != "medium" || row.FirstByteMS != 250 || !row.Stream || row.KeyName != "alice-token" {
 				t.Fatalf("成员请求未带出自身最终尝试信息: %+v", row)
 			}
 		case "legacy-timing":
-			if row.ReasoningEffort != "" || row.FirstByteMS != 0 || row.Stream {
+			if row.ReasoningEffort != "" || row.ReasoningPersistent || row.FirstByteMS != 0 || row.Stream {
 				t.Fatalf("旧请求回填错误: %+v", row)
 			}
 		default:

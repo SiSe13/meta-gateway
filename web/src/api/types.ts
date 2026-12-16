@@ -472,6 +472,7 @@ export interface ProxyLog {
   /** Resolved client IP, honoring only configured trusted proxies. */
   client_ip?: string;
   reasoning_effort?: string;
+  reasoning_persistent?: boolean;
   /**
    * Set when a capability downgrade rewrote the requested effort before
    * forwarding (e.g. "high" for a client that asked for "max"). Empty when the

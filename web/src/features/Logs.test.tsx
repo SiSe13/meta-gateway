@@ -551,6 +551,36 @@ describe("log row drill-down", () => {
     expect(screen.queryByText("final")).not.toBeInTheDocument();
   });
 
+  it("distinguishes persistent reasoning from the requested effort", async () => {
+    localStorage.setItem("balbo.locale", "zh-CN");
+    const rows = [
+      { reasoning_effort: "disabled" },
+      { reasoning_effort: "disabled", reasoning_persistent: true },
+      { reasoning_persistent: true },
+      { reasoning_effort: "xhigh", reasoning_persistent: true },
+    ];
+    renderLogs(
+      "/logs",
+      rows.map((fields, id) => ({
+        id,
+        request_id: `req-${id}`,
+        model: `model-${id}`,
+        status: 200,
+        latency_ms: 100,
+        attempt: 1,
+        ...fields,
+      })),
+    );
+    const model = await screen.findByText("model-1");
+    expect(screen.getByText("已关闭 (disabled)")).toBeInTheDocument();
+    expect(screen.getAllByText("持续 (persistent)")).toHaveLength(2);
+    expect(screen.getByText("极高 (xhigh) · 持续")).toBeInTheDocument();
+    fireEvent.click(model);
+    const details = within(document.querySelector(".log-details") as HTMLElement);
+    expect(details.getByText("持续模式")).toBeInTheDocument();
+    expect(details.getByText("已关闭 (disabled)")).toBeInTheDocument();
+  });
+
   it("shows routing modes and decision reasons in Chinese", async () => {
     localStorage.setItem("balbo.locale", "zh-CN");
     renderLogs("/logs", [
