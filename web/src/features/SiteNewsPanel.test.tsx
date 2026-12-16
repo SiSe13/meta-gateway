@@ -113,4 +113,20 @@ describe("upstream notices panel", () => {
     await waitFor(() => expect(screen.getByText("还没有抓到站点公告。")).toBeTruthy());
     expect(screen.getByText("22 个站点可读 · 0 个有公告")).toBeTruthy();
   });
+
+  it("uses only the upstream URL supplied for the original notice", async () => {
+    setup({
+      items: [
+        item({ extra: "https://upstream.example/notice/95" }),
+        item({ id: 2, extra: "又加了两台小鸡，主域名做了随机负载均衡" }),
+      ],
+      sites: { readable: 22, reported: 1 },
+    });
+
+    const links = await screen.findAllByRole("link", { name: "查看原文" });
+    const original = links[0];
+    expect(original).toHaveAttribute("href", "https://upstream.example/notice/95");
+    expect(original).toHaveAttribute("target", "_blank");
+    expect(links).toHaveLength(1);
+  });
 });

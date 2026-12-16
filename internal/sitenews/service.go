@@ -16,6 +16,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -116,9 +117,18 @@ func (s *Service) Feed(limit int) (Feed, error) {
 	if err != nil {
 		return Feed{}, err
 	}
+	sites, err := s.db.Site.List()
+	if err != nil {
+		return Feed{}, err
+	}
+	siteByID := make(map[int64]domain.Site, len(sites))
+	for _, site := range sites {
+		siteByID[site.ID] = site
+	}
 	// 旧公告可能已从上游撤下，读取时也要兼容，不回写历史记录。
 	for i := range items {
 		items[i].Content = repairAnnouncementText(items[i].Content)
+		items[i].Extra = resolveAnnouncementExtra(items[i].Extra, siteByID[items[i].SiteID])
 	}
 	reported, last, err := s.db.SiteNewsStatus()
 	if err != nil {
@@ -133,6 +143,46 @@ func (s *Service) Feed(limit int) (Feed, error) {
 		Sites:       SiteCoverage{Readable: len(readable), Reported: reported},
 		LastFetched: last,
 	}, nil
+}
+
+// resolveAnnouncementExtra accepts only navigable web URLs. New-API forks
+// sometimes put plain text in `extra`; treating that as an href makes the
+// browser navigate to a same-origin path on the gateway instead of the site.
+func resolveAnnouncementExtra(raw string, site domain.Site) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	ref, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	if ref.IsAbs() {
+		if (ref.Scheme != "http" && ref.Scheme != "https") || ref.Host == "" || ref.User != nil {
+			return ""
+		}
+		return ref.String()
+	}
+	if !strings.HasPrefix(raw, "/") &&
+		!strings.HasPrefix(raw, "./") &&
+		!strings.HasPrefix(raw, "../") &&
+		!strings.HasPrefix(raw, "?") &&
+		!strings.HasPrefix(raw, "#") {
+		return ""
+	}
+	_, base, ok := boardURL(site)
+	if !ok {
+		return ""
+	}
+	baseURL, err := url.Parse(strings.TrimRight(base, "/") + "/")
+	if err != nil {
+		return ""
+	}
+	resolved := baseURL.ResolveReference(ref)
+	if (resolved.Scheme != "http" && resolved.Scheme != "https") || resolved.Host == "" || resolved.User != nil {
+		return ""
+	}
+	return resolved.String()
 }
 
 // readableSites lists the configured sites whose notice board this gateway can

@@ -85,7 +85,7 @@ func TestRefreshReadsNewAPISites(t *testing.T) {
 	db := openNewsDB(t)
 	server := boardServer(t, []map[string]any{
 		{"id": 4, "content": "老黄渠道模型名取消重定向", "extra": "", "publishDate": "2026-08-25T02:37:07.959Z", "type": "ongoing"},
-		{"id": 3, "content": "三星分组速率改了", "extra": "https://x666.me/notice/3", "publishDate": "2026-08-18T03:09:25.421Z", "type": "ongoing"},
+		{"id": 3, "content": "三星分组速率改了", "extra": "/notice/3", "publishDate": "2026-08-18T03:09:25.421Z", "type": "ongoing"},
 	})
 	newAPISite(t, db, "x666", server.URL, "new-api")
 	newAPISite(t, db, "transit", "https://free.hiyo.top", "sub2api")
@@ -117,6 +117,9 @@ func TestRefreshReadsNewAPISites(t *testing.T) {
 	}
 	if feed.Items[0].PublishedAt != "2026-08-25T02:37:07.959Z" {
 		t.Errorf("published = %q, want the site's own timestamp", feed.Items[0].PublishedAt)
+	}
+	if feed.Items[1].Extra != server.URL+"/notice/3" {
+		t.Errorf("extra = %q, want upstream-relative URL %q", feed.Items[1].Extra, server.URL+"/notice/3")
 	}
 	if feed.Sites.Readable != 1 || feed.Sites.Reported != 1 {
 		t.Errorf("coverage = %+v, want one readable and one reporting site", feed.Sites)

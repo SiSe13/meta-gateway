@@ -106,3 +106,26 @@ func TestBoardURLEligibility(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveAnnouncementExtra(t *testing.T) {
+	site := siteFor("new-api", "https://upstream.example")
+	tests := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"absolute web URL", "https://news.example/post/95", "https://news.example/post/95"},
+		{"site-relative path", "/notice/95", "https://upstream.example/notice/95"},
+		{"dot-relative path", "./notice/95", "https://upstream.example/notice/95"},
+		{"plain announcement title", "又加了两台小鸡，主域名做了随机负载均衡", ""},
+		{"unsafe scheme", "javascript:alert(1)", ""},
+		{"credentialed URL", "https://user:pass@news.example/post/95", ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := resolveAnnouncementExtra(tc.raw, site); got != tc.want {
+				t.Errorf("resolveAnnouncementExtra(%q) = %q, want %q", tc.raw, got, tc.want)
+			}
+		})
+	}
+}

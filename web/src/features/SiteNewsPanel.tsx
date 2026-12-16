@@ -17,6 +17,17 @@ const FETCH_ROWS = 60;
 
 const SEEN_KEY = "balbo.site-news-seen";
 
+function safeAnnouncementURL(value: string): string {
+  try {
+    const url = new URL(value);
+    return (url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password
+      ? url.href
+      : "";
+  } catch {
+    return "";
+  }
+}
+
 /**
  * 上游站点消息：what each upstream site publishes on its own notice board.
  *
@@ -122,6 +133,7 @@ export function SiteNewsPanel() {
         <ul className="site-news-list">
           {items.slice(0, MAX_ROWS).map((item) => {
             const fresh = isNew(item);
+            const extraURL = safeAnnouncementURL(item.extra ?? "");
             return (
               <li key={item.id} className={`site-news-item${fresh ? " is-new" : ""}`}>
                 <div className="site-news-head">
@@ -138,8 +150,8 @@ export function SiteNewsPanel() {
                 >
                   {item.content}
                 </p>
-                {item.extra ? (
-                  <a className="site-news-link" href={item.extra} target="_blank" rel="noreferrer">
+                {extraURL ? (
+                  <a className="site-news-link" href={extraURL} target="_blank" rel="noreferrer">
                     {t("dashboard.siteNews.details")}
                   </a>
                 ) : null}
