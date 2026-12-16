@@ -3,12 +3,12 @@ package httpapi
 import "testing"
 
 func TestParseCostAmountRejectsNonFiniteAndOutOfRangeValues(t *testing.T) {
-	for _, raw := range []string{"NaN", "Inf", "-Inf", "1e309", "-1", "1001k"} {
+	for _, raw := range []string{"NaN", "Inf", "-Inf", "1e309", "-1", "1000001m"} {
 		if got, err := parseCostAmount(raw); err == nil {
 			t.Errorf("parseCostAmount(%q) = %v, want an error", raw, got)
 		}
 	}
-	for raw, want := range map[string]float64{"0": 0, "12.5": 12.5, "1.5k": 1500, "1m": teamQuotaMaxCost} {
+	for raw, want := range map[string]float64{"0": 0, "12.5": 12.5, "1.5k": 1500, "1m": 1_000_000} {
 		got, err := parseCostAmount(raw)
 		if err != nil || got != want {
 			t.Errorf("parseCostAmount(%q) = %v, %v; want %v, nil", raw, got, err, want)

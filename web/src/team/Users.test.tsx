@@ -221,7 +221,7 @@ describe("user management module", () => {
     });
   });
 
-  it("sets token and spend limits for selected members in one bulk request", async () => {
+  it("adds token and spend quota for selected members in one bulk request", async () => {
     const calls = renderUsers();
     await screen.findByText("Alice");
     fireEvent.click(screen.getByRole("checkbox", { name: "Select Alice" }));
@@ -231,10 +231,12 @@ describe("user management module", () => {
     fireEvent.click(within(bulkBar).getByRole("button", { name: "Adjust quotas" }));
 
     const dialog = await screen.findByRole("dialog", { name: /Adjust quotas/ });
-    fireEvent.change(screen.getByLabelText("Token credit (tokens)"), {
+    fireEvent.change(screen.getByLabelText("Add tokens"), {
       target: { value: "5000" },
     });
-    fireEvent.change(screen.getByLabelText("Spend allowance"), { target: { value: "25" } });
+    fireEvent.change(screen.getByLabelText("Add spend allowance"), {
+      target: { value: "1000001" },
+    });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
     await waitFor(() => {
@@ -244,9 +246,8 @@ describe("user management module", () => {
       expect(request?.body).toMatchObject({
         ids: [2],
         action: "quota",
-        quota_total_tokens: 5000,
-        quota_total_cost: 25,
-        quota_reset: false,
+        quota_add_tokens: 5000,
+        quota_add_cost: 1000001,
       });
     });
   });
@@ -413,20 +414,20 @@ describe("user management module", () => {
     expect(screen.queryByText("Tokens")).not.toBeInTheDocument();
   });
 
-  it("saves both budgets from the member's own page", async () => {
+  it("tops up both budgets from the member list", async () => {
     const calls = renderUsers();
     fireEvent.click(await screen.findByRole("button", { name: "Adjust credit" }));
-    const tokens = await screen.findByLabelText("Token credit (tokens)");
-    const spend = screen.getByLabelText("Spend allowance");
+    const tokens = await screen.findByLabelText("Add tokens");
+    const spend = screen.getByLabelText("Add spend allowance");
     fireEvent.change(tokens, { target: { value: "5000" } });
-    fireEvent.change(spend, { target: { value: "25" } });
+    fireEvent.change(spend, { target: { value: "1000001" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => {
       const patch = calls.find((c) => c.method === "PATCH");
       expect(patch?.path).toBe("/admin/team/users/2");
       expect(patch?.body).toMatchObject({
-        quota_total_tokens: 5000,
-        quota_total_cost: 25,
+        quota_add_tokens: 5000,
+        quota_add_cost: 1000001,
       });
     });
   });

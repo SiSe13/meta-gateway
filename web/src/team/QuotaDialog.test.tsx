@@ -25,7 +25,7 @@ const user: TeamUser = {
   quota_total_cost: 10,
   quota_used_cost: 2,
 };
-it("rejects invalid quotas, treats blank as unlimited and prevents duplicate writes", async () => {
+it("validates top-up amounts and prevents duplicate writes", async () => {
   let finish!: (value: unknown) => void;
   const request = vi.fn(
     (_path: string, _init?: RequestInit) =>
@@ -51,18 +51,17 @@ it("rejects invalid quotas, treats blank as unlimited and prevents duplicate wri
   expect(save).toBeDisabled();
   fireEvent.change(inputs[0]!, { target: { value: "-1" } });
   expect(save).toBeDisabled();
-  fireEvent.change(inputs[0]!, { target: { value: "" } });
-  fireEvent.change(inputs[1]!, { target: { value: "1000001" } });
+  fireEvent.change(inputs[0]!, { target: { value: "500" } });
+  fireEvent.change(inputs[1]!, { target: { value: "1000000000001" } });
   expect(save).toBeDisabled();
-  fireEvent.change(inputs[1]!, { target: { value: "" } });
+  fireEvent.change(inputs[1]!, { target: { value: "1000001" } });
   expect(save).toBeEnabled();
   fireEvent.click(save);
   fireEvent.click(save);
   expect(request).toHaveBeenCalledTimes(1);
   expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body))).toEqual({
-    quota_total_tokens: 0,
-    quota_total_cost: 0,
-    quota_reset: false,
+    quota_add_tokens: 500,
+    quota_add_cost: 1000001,
   });
   await act(async () => {
     finish({});

@@ -466,24 +466,18 @@ export function QuotaDialog({
   const submitting = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [total, setTotal] = useState(String(user.quota_total_tokens));
-  const [costTotal, setCostTotal] = useState(
-    user.quota_total_cost > 0 ? String(user.quota_total_cost) : "",
-  );
-  const [reset, setReset] = useState(false);
-
-  // Blank explicitly means unlimited, matching existing quota semantics.
-  // Invalid numeric input must not become null in JSON and silently preserve
-  // the previous limit while telling the operator the save succeeded.
-  const tokenLimit = total.trim() === "" ? 0 : Number(total);
-  const moneyLimit = costTotal.trim() === "" ? 0 : Number(costTotal);
+  const [tokens, setTokens] = useState("");
+  const [cost, setCost] = useState("");
+  const tokenGrant = tokens.trim() === "" ? 0 : Number(tokens);
+  const costGrant = cost.trim() === "" ? 0 : Number(cost);
   const valid =
-    Number.isSafeInteger(tokenLimit) &&
-    tokenLimit >= 0 &&
-    tokenLimit <= 1_000_000_000_000 &&
-    Number.isFinite(moneyLimit) &&
-    moneyLimit >= 0 &&
-    moneyLimit <= 1_000_000;
+    Number.isSafeInteger(tokenGrant) &&
+    tokenGrant >= 0 &&
+    tokenGrant <= 1_000_000_000_000 &&
+    Number.isFinite(costGrant) &&
+    costGrant >= 0 &&
+    costGrant <= 1_000_000_000_000 &&
+    (tokenGrant > 0 || costGrant > 0);
   async function save() {
     if (!valid || submitting.current) return;
     submitting.current = true;
@@ -493,9 +487,8 @@ export function QuotaDialog({
       await request(`/admin/team/users/${user.id}`, {
         method: "PATCH",
         body: JSON.stringify({
-          quota_total_tokens: tokenLimit,
-          quota_total_cost: moneyLimit,
-          quota_reset: reset,
+          quota_add_tokens: tokenGrant,
+          quota_add_cost: costGrant,
         }),
       });
       onSaved();
@@ -538,46 +531,37 @@ export function QuotaDialog({
           : ""}
       </p>
       <div className="team-grid team-quota-grid">
-        <Field label={t("quotaUnit")}>
+        <Field label={t("quotaAddTokens")}>
           <HeroInput
             type="number"
             min={0}
             step={1}
             max={1_000_000_000_000}
             aria-invalid={
-              !Number.isSafeInteger(tokenLimit) || tokenLimit < 0 || tokenLimit > 1_000_000_000_000
+              !Number.isSafeInteger(tokenGrant) || tokenGrant < 0 || tokenGrant > 1_000_000_000_000
             }
-            value={total}
-            onChange={(e) => setTotal(e.target.value)}
+            value={tokens}
+            onChange={(e) => setTokens(e.target.value)}
+            placeholder="0"
           />
         </Field>
-        <Field label={t("quotaCostTotal")}>
+        <Field label={t("quotaAddCost")}>
           <HeroInput
             type="number"
             min={0}
             step="0.01"
-            max={1_000_000}
-            aria-invalid={!Number.isFinite(moneyLimit) || moneyLimit < 0 || moneyLimit > 1_000_000}
-            value={costTotal}
-            onChange={(e) => setCostTotal(e.target.value)}
+            max={1_000_000_000_000}
+            aria-invalid={
+              !Number.isFinite(costGrant) || costGrant < 0 || costGrant > 1_000_000_000_000
+            }
+            value={cost}
+            onChange={(e) => setCost(e.target.value)}
             placeholder="0"
           />
         </Field>
-        <div className="team-quota-reset">
-          <CheckboxControl
-            checked={reset}
-            onChange={(e) => setReset(e.target.checked)}
-            aria-label={t("quotaResetLabel")}
-          />
-          <span className="team-quota-reset__copy">
-            <strong>{t("quotaReset")}</strong>
-            <small>{t("quotaResetLabel")}</small>
-          </span>
-        </div>
       </div>
       <div className="team-quota-guidance">
-        <p className="team-muted">{t("quotaHint")}</p>
-        <p className="team-muted">{t("quotaEditSemantics")}</p>
+        <p className="team-muted">{t("quotaAddHint")}</p>
       </div>
       {error ? (
         <div className="team-error" role="alert">
@@ -611,16 +595,16 @@ export function BulkQuotaDialog({
   const [error, setError] = useState<unknown>(null);
   const [tokens, setTokens] = useState("");
   const [cost, setCost] = useState("");
-  const [reset, setReset] = useState(false);
-  const tokenLimit = tokens.trim() === "" ? 0 : Number(tokens);
-  const costLimit = cost.trim() === "" ? 0 : Number(cost);
+  const tokenGrant = tokens.trim() === "" ? 0 : Number(tokens);
+  const costGrant = cost.trim() === "" ? 0 : Number(cost);
   const valid =
-    Number.isSafeInteger(tokenLimit) &&
-    tokenLimit >= 0 &&
-    tokenLimit <= 1_000_000_000_000 &&
-    Number.isFinite(costLimit) &&
-    costLimit >= 0 &&
-    costLimit <= 1_000_000;
+    Number.isSafeInteger(tokenGrant) &&
+    tokenGrant >= 0 &&
+    tokenGrant <= 1_000_000_000_000 &&
+    Number.isFinite(costGrant) &&
+    costGrant >= 0 &&
+    costGrant <= 1_000_000_000_000 &&
+    (tokenGrant > 0 || costGrant > 0);
 
   async function save() {
     if (!valid || submitting.current || ids.length === 0) return;
@@ -633,9 +617,8 @@ export function BulkQuotaDialog({
         body: JSON.stringify({
           ids,
           action: "quota",
-          quota_total_tokens: tokenLimit,
-          quota_total_cost: costLimit,
-          quota_reset: reset,
+          quota_add_tokens: tokenGrant,
+          quota_add_cost: costGrant,
         }),
       });
       onSaved();
@@ -668,46 +651,37 @@ export function BulkQuotaDialog({
     >
       <p className="team-muted team-quota-current">{t("bulkQuotaDescription", { count })}</p>
       <div className="team-grid team-quota-grid">
-        <Field label={t("quotaUnit")} hint={t("quotaEditSemantics")}>
+        <Field label={t("quotaAddTokens")}>
           <HeroInput
             type="number"
             min={0}
             step={1}
             max={1_000_000_000_000}
             aria-invalid={
-              !Number.isSafeInteger(tokenLimit) || tokenLimit < 0 || tokenLimit > 1_000_000_000_000
+              !Number.isSafeInteger(tokenGrant) || tokenGrant < 0 || tokenGrant > 1_000_000_000_000
             }
             value={tokens}
             onChange={(event) => setTokens(event.target.value)}
             placeholder="0"
           />
         </Field>
-        <Field label={t("quotaCostTotal")}>
+        <Field label={t("quotaAddCost")}>
           <HeroInput
             type="number"
             min={0}
             step="0.01"
-            max={1_000_000}
-            aria-invalid={!Number.isFinite(costLimit) || costLimit < 0 || costLimit > 1_000_000}
+            max={1_000_000_000_000}
+            aria-invalid={
+              !Number.isFinite(costGrant) || costGrant < 0 || costGrant > 1_000_000_000_000
+            }
             value={cost}
             onChange={(event) => setCost(event.target.value)}
             placeholder="0"
           />
         </Field>
-        <div className="team-quota-reset">
-          <CheckboxControl
-            checked={reset}
-            onChange={(event) => setReset(event.target.checked)}
-            aria-label={t("bulkQuotaResetLabel")}
-          />
-          <span className="team-quota-reset__copy">
-            <strong>{t("quotaReset")}</strong>
-            <small>{t("bulkQuotaResetLabel")}</small>
-          </span>
-        </div>
       </div>
       <div className="team-quota-guidance">
-        <p className="team-muted">{t("quotaHint")}</p>
+        <p className="team-muted">{t("quotaAddHint")}</p>
         {error ? (
           <div className="team-error" role="alert">
             {teamError(error, locale)}

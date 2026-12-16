@@ -588,6 +588,71 @@ func TestBulkTeamUserQuotaUpdate(t *testing.T) {
 	}
 }
 
+// 追加额度按当前已用量之后的剩余值累加，且不重置历史用量。
+func TestBulkTeamUserQuotaTopUpPreservesUsage(t *testing.T) {
+	e := newTeamTestEnv(t)
+	e.enable()
+	first := e.member("topup-first", "member")
+	second := e.member("topup-second", "member")
+	for _, userID := range []int64{first.userID, second.userID} {
+		if _, err := e.db.Exec(`UPDATE team_users SET quota_total_tokens=1000,quota_used_tokens=800,quota_total_cost=1000000,quota_used_cost=999000 WHERE id=?`, userID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.admin("POST", "/admin/team/users/bulk", map[string]any{
+		"ids":              []int64{first.userID, second.userID},
+		"action":           "quota",
+		"quota_add_tokens": 500,
+		"quota_add_cost":   2.5,
+	}, 200)
+	for _, userID := range []int64{first.userID, second.userID} {
+		user := userByID(t, e, userID)
+		if user == nil || user.QuotaTotalTokens != 1500 || user.QuotaUsedTokens != 800 ||
+			user.QuotaTotalCost != 1000002.5 || user.QuotaUsedCost != 999000 {
+			t.Fatalf("bulk top-up for user %d = %#v", userID, user)
+		}
+	}
+}
+
+// 批量充值任一成员会超出额度范围时应整体拒绝，不留下部分成功。
+func TestBulkTeamUserQuotaTopUpIsAtomicAtLimit(t *testing.T) {
+	e := newTeamTestEnv(t)
+	e.enable()
+	first := e.member("topup-limit", "member")
+	second := e.member("topup-safe", "member")
+	if _, err := e.db.Exec(`UPDATE team_users SET quota_total_tokens=?,quota_total_cost=? WHERE id=?`, teamQuotaMaxTokens, teamQuotaMaxCost, first.userID); err != nil {
+		t.Fatal(err)
+	}
+	e.admin("POST", "/admin/team/users/bulk", map[string]any{
+		"ids":              []int64{first.userID, second.userID},
+		"action":           "quota",
+		"quota_add_tokens": 1,
+		"quota_add_cost":   0.01,
+	}, 400)
+	if user := userByID(t, e, second.userID); user == nil || user.QuotaTotalTokens != 0 || user.QuotaTotalCost != 0 {
+		t.Fatalf("eligible member was partially topped up: %#v", user)
+	}
+}
+
+// 从不限额账户充值，并验证累计金额超过旧上限后仍可成功。
+func TestTeamUserQuotaTopUpFromUnlimitedAndAbovePreviousCap(t *testing.T) {
+	e := newTeamTestEnv(t)
+	e.enable()
+	alice := e.member("topup-unlimited", "member")
+	if _, err := e.db.Exec(`UPDATE team_users SET quota_used_tokens=120,quota_total_cost=1000000,quota_used_cost=999999 WHERE id=?`, alice.userID); err != nil {
+		t.Fatal(err)
+	}
+	e.admin("PATCH", "/admin/team/users/"+teamItoa(alice.userID), map[string]any{
+		"quota_add_tokens": 500,
+		"quota_add_cost":   2.5,
+	}, 200)
+	user := userByID(t, e, alice.userID)
+	if user == nil || user.QuotaTotalTokens != 620 || user.QuotaUsedTokens != 120 ||
+		user.QuotaTotalCost != 1000002.5 || user.QuotaUsedCost != 999999 {
+		t.Fatalf("unlimited account top-up = %#v", user)
+	}
+}
+
 func usersID(t *testing.T, e *teamTestEnv, username string) int64 {
 	t.Helper()
 	for _, item := range teamUserRows(t, e) {
@@ -643,15 +708,14 @@ func TestTeamAccountQuotaBlocksRelay(t *testing.T) {
 	if got := call(); got != http.StatusPaymentRequired {
 		t.Fatalf("spent account call = %d, want 402", got)
 	}
-	// Raising the cap and resetting the counter is the "top this person up"
-	// write the console offers; both fields land in one request.
-	e.admin("PATCH", "/admin/team/users/"+strconv.FormatInt(alice.userID, 10), map[string]any{"quota_total_tokens": 1000, "quota_reset": true}, 200)
+	// Adding a grant preserves usage and replenishes the actual remaining balance.
+	e.admin("PATCH", "/admin/team/users/"+strconv.FormatInt(alice.userID, 10), map[string]any{"quota_add_tokens": 1000}, 200)
 	if got := call(); got != 200 {
 		t.Fatalf("topped-up account call = %d", got)
 	}
 	item := userByID(t, e, alice.userID)
-	if item == nil || item.QuotaUsedTokens != 3 {
-		t.Fatalf("account usage after the top-up call = %+v, want the 3 booked tokens", item)
+	if item == nil || item.QuotaUsedTokens != 6 || item.QuotaTotalTokens != 1003 {
+		t.Fatalf("account after the top-up call = %+v, want total 1003 with 6 used tokens", item)
 	}
 }
 

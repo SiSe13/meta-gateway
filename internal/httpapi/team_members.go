@@ -20,8 +20,8 @@ const (
 	teamImportMaxLines = 500
 	teamImportMaxBytes = 64 << 10
 	teamQuotaMaxTokens = 1_000_000_000_000
-	// The money budget's ceiling, in the ledger's unit.
-	teamQuotaMaxCost = 1_000_000.0
+	// 金额额度最高为万亿账本单位，保留 float64 在该数量级的分币精度。
+	teamQuotaMaxCost = 1_000_000_000_000.0
 )
 
 var errTeamConcurrencyLimit = errors.New("team concurrency limit exceeded")
@@ -367,6 +367,8 @@ func (h *TeamHandler) bulkUsers(w http.ResponseWriter, r *http.Request) {
 		PolicyIDs         []int64  `json:"policy_ids"`
 		QuotaTotalTokens  *int64   `json:"quota_total_tokens"`
 		QuotaTotalCost    *float64 `json:"quota_total_cost"`
+		QuotaAddTokens    *int64   `json:"quota_add_tokens"`
+		QuotaAddCost      *float64 `json:"quota_add_cost"`
 		QuotaReset        bool     `json:"quota_reset"`
 		Concurrency       int      `json:"concurrency"`
 		GrantValidityDays int      `json:"grant_validity_days"`
@@ -476,6 +478,79 @@ func (h *TeamHandler) bulkUsers(w http.ResponseWriter, r *http.Request) {
 	case "quota":
 		if !owner {
 			teamFail(w, 403, "owner_required")
+			return
+		}
+		if (req.QuotaAddTokens != nil && req.QuotaTotalTokens != nil) ||
+			(req.QuotaAddCost != nil && req.QuotaTotalCost != nil) {
+			teamFail(w, 400, "invalid_quota")
+			return
+		}
+		if req.QuotaAddTokens != nil || req.QuotaAddCost != nil {
+			if req.QuotaReset ||
+				(req.QuotaAddTokens != nil && (*req.QuotaAddTokens < 0 || *req.QuotaAddTokens > teamQuotaMaxTokens)) ||
+				(req.QuotaAddCost != nil && (*req.QuotaAddCost < 0 || *req.QuotaAddCost > teamQuotaMaxCost)) {
+				teamFail(w, 400, "invalid_quota")
+				return
+			}
+			addTokens, addCost := int64(0), float64(0)
+			if req.QuotaAddTokens != nil {
+				addTokens = *req.QuotaAddTokens
+			}
+			if req.QuotaAddCost != nil {
+				addCost = *req.QuotaAddCost
+			}
+			if addTokens == 0 && addCost == 0 {
+				teamFail(w, 400, "invalid_quota")
+				return
+			}
+			tx, err := h.db.Begin()
+			if err != nil {
+				teamFail(w, 500, "save_failed")
+				return
+			}
+			defer tx.Rollback()
+			checks := []string{}
+			checkArgs := append([]any{}, args...)
+			if addTokens > 0 {
+				checks = append(checks, `MAX(quota_total_tokens,quota_used_tokens)>?`)
+				checkArgs = append(checkArgs, teamQuotaMaxTokens-addTokens)
+			}
+			if addCost > 0 {
+				checks = append(checks, `MAX(quota_total_cost,quota_used_cost)>?`)
+				checkArgs = append(checkArgs, teamQuotaMaxCost-addCost)
+			}
+			var overLimit int
+			err = tx.QueryRow(`SELECT COUNT(*) FROM team_users WHERE id IN (`+inList+`)`+scope+` AND (`+strings.Join(checks, ` OR `)+`)`, checkArgs...).Scan(&overLimit)
+			if err != nil {
+				teamFail(w, 500, "save_failed")
+				return
+			}
+			if overLimit > 0 {
+				teamFail(w, 400, "quota_limit_exceeded")
+				return
+			}
+			sets := []string{}
+			updateArgs := []any{}
+			if addTokens > 0 {
+				sets = append(sets, `quota_total_tokens=MAX(quota_total_tokens,quota_used_tokens)+?`)
+				updateArgs = append(updateArgs, addTokens)
+			}
+			if addCost > 0 {
+				sets = append(sets, `quota_total_cost=MAX(quota_total_cost,quota_used_cost)+?`)
+				updateArgs = append(updateArgs, addCost)
+			}
+			result, err := tx.Exec(`UPDATE team_users SET `+strings.Join(sets, ",")+` WHERE id IN (`+inList+`)`+scope,
+				append(updateArgs, args...)...)
+			if err == nil {
+				err = tx.Commit()
+			}
+			if err != nil {
+				teamFail(w, 500, "save_failed")
+				return
+			}
+			updated, _ := result.RowsAffected()
+			h.auditEach(r, "team.users.quota", targets)
+			teamJSON(w, 200, map[string]any{"updated": updated})
 			return
 		}
 		if req.QuotaTotalTokens == nil || req.QuotaTotalCost == nil ||

@@ -363,6 +363,10 @@ const zh = {
   quotaUsed: "已用 {used}，总额 {total}",
   quotaEditSemantics:
     "留空或 0 表示不限额；Token 上限必须为整数，金额按 USD 账本单位填写。降低上限不会清零已用量，只有勾选重置才会清零。",
+  quotaAddTokens: "本次增加 Token",
+  quotaAddCost: "本次增加金额",
+  quotaAddHint:
+    "填写本次增加的额度，系统会累加到现有剩余额度，不会清零已用量；填 0 表示不增加该项。",
   quotaTotal: "Token 额度上限",
   quotaCostTotal: "金额额度",
   quotaCostHint: "按站点货币计价；与 Token 额度同时生效，先用尽者拒绝请求。",
@@ -452,7 +456,7 @@ const zh = {
   bulkActions: "批量操作",
   bulkSelected: "已选 {n} 名成员",
   bulkQuota: "调整额度",
-  bulkQuotaDescription: "将统一设置这 {count} 名成员的 Token 和金额额度。留空或填 0 表示不限。",
+  bulkQuotaDescription: "为选中的 {count} 名成员分别增加相同的 Token 和金额额度。",
   bulkQuotaResetLabel: "把选中成员已用额度清零",
   adjustConcurrency: "调整并发",
   concurrencyAction: "调整并发",
@@ -907,6 +911,10 @@ const en: Record<keyof typeof zh, string> = {
   quotaUsed: "Used {used} of {total}",
   quotaEditSemantics:
     "Blank or 0 means unlimited. Token limits must be integers; money limits use ledger USD. Lowering a limit does not clear usage; only Reset clears counters.",
+  quotaAddTokens: "Add tokens",
+  quotaAddCost: "Add spend allowance",
+  quotaAddHint:
+    "Enter the amount to add to the current remaining quota. Usage is preserved; 0 leaves that allowance unchanged.",
   quotaTotal: "Token credit limit",
   quotaCostTotal: "Spend allowance",
   quotaCostHint:
@@ -1007,7 +1015,7 @@ const en: Record<keyof typeof zh, string> = {
   bulkSelected: "{n} members selected",
   bulkQuota: "Adjust quotas",
   bulkQuotaDescription:
-    "Set the same token and spend limits for {count} selected members. Blank or 0 means unlimited.",
+    "Add the same token and spend allowance to each of the {count} selected members.",
   bulkQuotaResetLabel: "Reset usage for selected members",
   adjustConcurrency: "Adjust concurrency",
   concurrencyAction: "Adjust concurrency",
@@ -1136,6 +1144,14 @@ export const teamError = (error: unknown, locale: string) => {
     user_changed: [
       "账户已发生变更，请刷新后重试",
       "The account has changed. Refresh and try again.",
+    ],
+    quota_changed: [
+      "额度已变化或增加后超出上限，请刷新核对后重试",
+      "The quota changed or the top-up would exceed the limit. Refresh and try again.",
+    ],
+    quota_limit_exceeded: [
+      "至少一名成员增加后会超出额度上限，本次未修改任何成员",
+      "At least one member would exceed the quota limit. No members were changed.",
     ],
     invitation_invalid: [
       "邀请或恢复链接已失效、被撤销或已使用",

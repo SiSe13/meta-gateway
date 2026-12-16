@@ -374,11 +374,12 @@ func (h *TeamHandler) updateUser(w http.ResponseWriter, r *http.Request) {
 		AllowRouting            *bool    `json:"allow_routing"`
 		AllowRequestPreferences *bool    `json:"allow_request_preferences"`
 		Role                    *string  `json:"role"`
-		// The account credit pool. quota_reset zeroes the spend counters in the
-		// same write, which is what "top this person up" means in practice.
-		QuotaTotal *int64   `json:"quota_total_tokens"`
-		QuotaCost  *float64 `json:"quota_total_cost"`
-		QuotaReset bool     `json:"quota_reset"`
+		// 兼容旧控制台设置总额和显式重置；新额度弹窗使用原子追加字段。
+		QuotaTotal     *int64   `json:"quota_total_tokens"`
+		QuotaCost      *float64 `json:"quota_total_cost"`
+		QuotaAddTokens *int64   `json:"quota_add_tokens"`
+		QuotaAddCost   *float64 `json:"quota_add_cost"`
+		QuotaReset     bool     `json:"quota_reset"`
 	}
 	if !teamRead(w, r, &req) {
 		return
@@ -386,8 +387,30 @@ func (h *TeamHandler) updateUser(w http.ResponseWriter, r *http.Request) {
 	// 额度与批量接口保持一致：仅 owner 可改；表单会原样回传额度，只有值变化才校验。
 	quotaChanged := req.QuotaReset ||
 		(req.QuotaTotal != nil && *req.QuotaTotal != u.QuotaTotalTokens) ||
-		(req.QuotaCost != nil && *req.QuotaCost != u.QuotaTotalCost)
+		(req.QuotaCost != nil && *req.QuotaCost != u.QuotaTotalCost) ||
+		(req.QuotaAddTokens != nil && *req.QuotaAddTokens > 0) ||
+		(req.QuotaAddCost != nil && *req.QuotaAddCost > 0)
 	if quotaChanged && !teamOwner(w, r) {
+		return
+	}
+	if req.QuotaAddTokens != nil && req.QuotaTotal != nil {
+		teamFail(w, 400, "invalid_quota")
+		return
+	}
+	if req.QuotaAddCost != nil && req.QuotaCost != nil {
+		teamFail(w, 400, "invalid_quota")
+		return
+	}
+	if req.QuotaReset && (req.QuotaAddTokens != nil || req.QuotaAddCost != nil) {
+		teamFail(w, 400, "invalid_quota")
+		return
+	}
+	if req.QuotaAddTokens != nil && (*req.QuotaAddTokens < 0 || *req.QuotaAddTokens > teamQuotaMaxTokens) {
+		teamFail(w, 400, "invalid_quota")
+		return
+	}
+	if req.QuotaAddCost != nil && (*req.QuotaAddCost < 0 || *req.QuotaAddCost > teamQuotaMaxCost) {
+		teamFail(w, 400, "invalid_quota")
 		return
 	}
 	if req.QuotaTotal != nil {
@@ -549,6 +572,20 @@ func (h *TeamHandler) updateUser(w http.ResponseWriter, r *http.Request) {
 		expected = append(expected, "quota_total_cost=?")
 		whereArgs = append(whereArgs, previousQuotaCost)
 	}
+	addQuotaTokens := req.QuotaAddTokens != nil && *req.QuotaAddTokens > 0
+	addQuotaCost := req.QuotaAddCost != nil && *req.QuotaAddCost > 0
+	if addQuotaTokens {
+		sets = append(sets, `quota_total_tokens=MAX(quota_total_tokens,quota_used_tokens)+?`)
+		args = append(args, *req.QuotaAddTokens)
+		expected = append(expected, `MAX(quota_total_tokens,quota_used_tokens)<=?`)
+		whereArgs = append(whereArgs, teamQuotaMaxTokens-*req.QuotaAddTokens)
+	}
+	if addQuotaCost {
+		sets = append(sets, `quota_total_cost=MAX(quota_total_cost,quota_used_cost)+?`)
+		args = append(args, *req.QuotaAddCost)
+		expected = append(expected, `MAX(quota_total_cost,quota_used_cost)<=?`)
+		whereArgs = append(whereArgs, teamQuotaMaxCost-*req.QuotaAddCost)
+	}
 	// 角色和状态会随编辑表单原样提交；只有实际变更才撤销登录。
 	revokeSessions := u.Role != previousRole || u.Status != previousStatus
 	if revokeSessions {
@@ -562,7 +599,11 @@ func (h *TeamHandler) updateUser(w http.ResponseWriter, r *http.Request) {
 		query := `UPDATE team_users SET ` + strings.Join(sets, ",") + ` WHERE ` + strings.Join(expected, " AND ") + ` RETURNING id`
 		var updatedID int64
 		if err = tx.QueryRow(query, append(args, whereArgs...)...).Scan(&updatedID); errors.Is(err, sql.ErrNoRows) {
-			teamFail(w, 409, "user_changed")
+			if addQuotaTokens || addQuotaCost {
+				teamFail(w, 409, "quota_changed")
+			} else {
+				teamFail(w, 409, "user_changed")
+			}
 			return
 		}
 	}

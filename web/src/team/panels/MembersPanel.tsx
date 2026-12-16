@@ -924,6 +924,7 @@ function MemberDetail({
                   type="number"
                   min={0}
                   step="0.01"
+                  max={1_000_000_000_000}
                   value={quotaCost}
                   onChange={(e) => setQuotaCost(e.target.value)}
                 />
