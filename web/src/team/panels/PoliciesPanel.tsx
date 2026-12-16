@@ -14,6 +14,7 @@ import {
   TextInput,
   CheckboxControl,
 } from "../../components/ui";
+import { autoModelGroup, MODEL_GROUP_ORDER } from "../../lib/modelGroups";
 import { useTeamMutation } from "../useTeamMutation";
 import { useUsers } from "../UsersContext";
 import type { Candidate, Policy } from "../types";
@@ -45,6 +46,8 @@ export function PoliciesPanel() {
     | null
   >(null);
   const [expandedModels, setExpandedModels] = useState<Set<string>>(() => new Set());
+  const [expandedModelGroups, setExpandedModelGroups] = useState<Set<string>>(() => new Set());
+  const [modelSearch, setModelSearch] = useState("");
   const policies = useQuery({
     queryKey: ["team", "policies"],
     queryFn: ({ signal }) => request<Policy[]>("/admin/team/policies", { signal }),
@@ -63,6 +66,36 @@ export function PoliciesPanel() {
   )
     .filter(Boolean)
     .sort((a, b) => a.localeCompare(b));
+  const normalizedModelSearch = modelSearch.trim().toLocaleLowerCase();
+  const filteredModels = modelOptions
+    .filter((model) => model.toLocaleLowerCase().includes(normalizedModelSearch))
+    .sort(
+      (a, b) =>
+        Number(editing?.models.includes(b) ?? false) -
+          Number(editing?.models.includes(a) ?? false) || a.localeCompare(b),
+    );
+  const modelBuckets = new Map<string, string[]>();
+  for (const model of modelOptions) {
+    const group = autoModelGroup(model);
+    const bucket = modelBuckets.get(group);
+    if (bucket) bucket.push(model);
+    else modelBuckets.set(group, [model]);
+  }
+  const visibleModelSet = new Set(filteredModels);
+  const modelGroups = MODEL_GROUP_ORDER.flatMap((group) => {
+    const models = modelBuckets.get(group);
+    if (!models) return [];
+    const visibleModels = models
+      .filter((model) => visibleModelSet.has(model))
+      .sort(
+        (a, b) =>
+          Number(editing?.models.includes(b) ?? false) -
+            Number(editing?.models.includes(a) ?? false) || a.localeCompare(b),
+      );
+    return visibleModels.length ? [{ group, models, visibleModels }] : [];
+  });
+  const searchActive = normalizedModelSearch.length > 0;
+  const selectedModelCount = modelOptions.filter((model) => editing?.models.includes(model)).length;
   const channelCounts = new Map<string, number>();
   for (const candidate of candidates.data ?? []) {
     channelCounts.set(candidate.model, (channelCounts.get(candidate.model) ?? 0) + 1);
@@ -83,7 +116,16 @@ export function PoliciesPanel() {
       <Panel
         title={t("policies")}
         titleHelp={t("policiesHint")}
-        actions={<Button onClick={() => setEditing({ ...EMPTY_POLICY })}>{t("newPolicy")}</Button>}
+        actions={
+          <Button
+            onClick={() => {
+              setModelSearch("");
+              setEditing({ ...EMPTY_POLICY });
+            }}
+          >
+            {t("newPolicy")}
+          </Button>
+        }
       >
         <DataTable
           headers={[t("name"), t("modelScope"), t("routeGrants"), t("assignedUsers"), ""]}
@@ -101,7 +143,10 @@ export function PoliciesPanel() {
                 <Button
                   variant="quiet"
                   className="policy-edit-button"
-                  onClick={() => setEditing(structuredClone(p))}
+                  onClick={() => {
+                    setModelSearch("");
+                    setEditing(structuredClone(p));
+                  }}
                 >
                   {t("edit")}
                 </Button>
@@ -174,47 +219,138 @@ export function PoliciesPanel() {
             {!editing.all_models && (
               <fieldset className="policy-model-picker">
                 <legend>{t("modelList")}</legend>
+                <div className="policy-model-toolbar">
+                  <TextInput
+                    type="search"
+                    aria-label={t("policySearchModels")}
+                    placeholder={t("policySearchModels")}
+                    value={modelSearch}
+                    onChange={(e) => setModelSearch(e.target.value)}
+                  />
+                  <small aria-live="polite">
+                    {candidates.isLoading
+                      ? t("loadingModelsCount", { selected: selectedModelCount })
+                      : t("selectedModelsCount", {
+                          selected: selectedModelCount,
+                          total: modelOptions.length,
+                        })}
+                  </small>
+                </div>
                 <div className="policy-model-options">
                   {candidates.isLoading ? (
                     <p className="panel-hint">{t("load")}</p>
                   ) : modelOptions.length ? (
-                    modelOptions.map((model) => {
-                      const selected = editing.models.includes(model);
-                      return (
-                        <label className="check marginless" key={model}>
-                          <CheckboxControl
-                            checked={selected}
-                            onChange={(e) => {
-                              const nextModels = e.target.checked
-                                ? [...editing.models, model]
-                                : editing.models.filter((item) => item !== model);
-                              const allowedMemberIds = new Set(
-                                (candidates.data ?? [])
-                                  .filter((candidate) => nextModels.includes(candidate.model))
-                                  .map((candidate) => candidate.id),
-                              );
-                              const allModelsSelected =
-                                modelOptions.length > 0 &&
-                                modelOptions.every((item) => nextModels.includes(item));
-                              setEditing({
-                                ...editing,
-                                all_models: allModelsSelected,
-                                models: nextModels,
-                                member_ids: editing.member_ids.filter((id) =>
-                                  allowedMemberIds.has(id),
-                                ),
-                              });
-                            }}
-                          />
-                          <span>
-                            {model}{" "}
-                            <small>
-                              {t("modelChannelCount", { count: channelCounts.get(model) ?? 0 })}
-                            </small>
-                          </span>
-                        </label>
-                      );
-                    })
+                    filteredModels.length ? (
+                      modelGroups.map(({ group, models, visibleModels }) => {
+                        const isCollapsed = !searchActive && !expandedModelGroups.has(group);
+                        const selectedCount = models.filter((model) =>
+                          editing.models.includes(model),
+                        ).length;
+                        const allSelected = selectedCount === models.length;
+                        const toggleVendorModels = (checked: boolean) => {
+                          const nextModels = checked
+                            ? Array.from(new Set([...editing.models, ...models]))
+                            : editing.models.filter((model) => !models.includes(model));
+                          const allowedMemberIds = new Set(
+                            (candidates.data ?? [])
+                              .filter((candidate) => nextModels.includes(candidate.model))
+                              .map((candidate) => candidate.id),
+                          );
+                          setEditing({
+                            ...editing,
+                            all_models:
+                              modelOptions.length > 0 &&
+                              modelOptions.every((model) => nextModels.includes(model)),
+                            models: nextModels,
+                            member_ids: editing.member_ids.filter((id) => allowedMemberIds.has(id)),
+                          });
+                        };
+                        return (
+                          <section className="policy-model-group" key={group}>
+                            <div className="policy-model-group-heading">
+                              <CheckboxControl
+                                aria-label={t("selectVendorModels", { group })}
+                                checked={allSelected}
+                                onChange={(e) => toggleVendorModels(e.target.checked)}
+                              />
+                              <Button
+                                type="button"
+                                className="policy-model-group-toggle"
+                                aria-expanded={!isCollapsed}
+                                disabled={searchActive}
+                                onClick={() =>
+                                  setExpandedModelGroups((current) => {
+                                    const next = new Set(current);
+                                    if (next.has(group)) next.delete(group);
+                                    else next.add(group);
+                                    return next;
+                                  })
+                                }
+                              >
+                                {!isCollapsed ? (
+                                  <ChevronDown size={14} aria-hidden="true" />
+                                ) : (
+                                  <ChevronRight size={14} aria-hidden="true" />
+                                )}
+                                <span>{group}</span>
+                                <small>
+                                  {selectedCount
+                                    ? `${selectedCount} / ${models.length}`
+                                    : models.length}
+                                </small>
+                              </Button>
+                            </div>
+                            {!isCollapsed ? (
+                              <div className="policy-model-group-items">
+                                {visibleModels.map((model) => {
+                                  const selected = editing.models.includes(model);
+                                  return (
+                                    <label className="check marginless" key={model}>
+                                      <CheckboxControl
+                                        checked={selected}
+                                        onChange={(e) => {
+                                          const nextModels = e.target.checked
+                                            ? [...editing.models, model]
+                                            : editing.models.filter((item) => item !== model);
+                                          const allowedMemberIds = new Set(
+                                            (candidates.data ?? [])
+                                              .filter((candidate) =>
+                                                nextModels.includes(candidate.model),
+                                              )
+                                              .map((candidate) => candidate.id),
+                                          );
+                                          const allModelsSelected =
+                                            modelOptions.length > 0 &&
+                                            modelOptions.every((item) => nextModels.includes(item));
+                                          setEditing({
+                                            ...editing,
+                                            all_models: allModelsSelected,
+                                            models: nextModels,
+                                            member_ids: editing.member_ids.filter((id) =>
+                                              allowedMemberIds.has(id),
+                                            ),
+                                          });
+                                        }}
+                                      />
+                                      <span>
+                                        {model}{" "}
+                                        <small>
+                                          {t("modelChannelCount", {
+                                            count: channelCounts.get(model) ?? 0,
+                                          })}
+                                        </small>
+                                      </span>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            ) : null}
+                          </section>
+                        );
+                      })
+                    ) : (
+                      <p className="panel-hint">{t("noModelsMatch")}</p>
+                    )
                   ) : (
                     <p className="panel-hint">{t("noCandidates")}</p>
                   )}

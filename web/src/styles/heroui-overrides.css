@@ -256,8 +256,8 @@
 }
 
 :root[data-appearance="metapi"] .dialog.policy-editor-dialog {
-  width: min(840px, calc(100vw - 48px));
-  max-width: min(840px, calc(100vw - 48px));
+  width: min(1040px, calc(100vw - 48px));
+  max-width: min(1040px, calc(100vw - 48px));
 }
 
 :root[data-appearance="metapi"] .dialog.member-edit-dialog {

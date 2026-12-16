@@ -316,6 +316,7 @@ describe("user management module", () => {
     expect(saveButton).toHaveAttribute("form", "policy-editor-form");
     expect(saveButton.closest('[data-slot="modal-footer"]')).not.toBeNull();
 
+    fireEvent.click(await screen.findByRole("button", { name: "Gemini 1" }));
     const gemini = await screen.findByRole("checkbox", { name: /gemini-2\.5/ });
     expect(screen.queryByRole("textbox", { name: /callable models/i })).not.toBeInTheDocument();
     expect(screen.queryByText("OpenAI primary")).not.toBeInTheDocument();

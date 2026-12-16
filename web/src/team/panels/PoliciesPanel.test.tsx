@@ -89,6 +89,7 @@ describe("authorization groups", () => {
     expect(screen.getByText("1 users")).toBeInTheDocument();
 
     fireEvent.click(await screen.findByRole("button", { name: "New authorization group" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Other 2" }));
     fireEvent.click(await screen.findByRole("checkbox", { name: /model-a 2 channels/ }));
     const selectModelChannels = await screen.findByRole("checkbox", {
       name: "Select all channels for model-a",
@@ -120,6 +121,61 @@ describe("authorization groups", () => {
         all_models: true,
       });
     });
+  });
+
+  it("filters a large model list without losing existing selections", async () => {
+    const manyCandidates = [
+      ...candidates,
+      ...Array.from({ length: 70 }, (_, index) => ({
+        id: 100 + index,
+        model: `model-${index + 1}`,
+        name: `Channel ${index + 1}`,
+        enabled: true,
+      })),
+    ];
+    const request: TeamRequest = async <T,>(path: string) => {
+      if (path === "/admin/team/policies") return [policy] as T;
+      if (path === "/admin/team/candidates") return manyCandidates as T;
+      return undefined as T;
+    };
+    renderPoliciesPanel(request);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    expect(await screen.findByText("2 / 72 selected")).toBeInTheDocument();
+    const search = screen.getByRole("searchbox", { name: "Search models in this group" });
+    fireEvent.change(search, { target: { value: "MODEL-70" } });
+
+    expect(screen.getByRole("checkbox", { name: /model-70 1 channels/ })).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /model-1 1 channels/ })).not.toBeInTheDocument();
+    expect(screen.getByText("2 / 72 selected")).toBeInTheDocument();
+  });
+
+  it("selects and clears every model in a vendor group", async () => {
+    const vendorCandidates = [
+      { id: 21, model: "gpt-4.1", name: "GPT Channel A", enabled: true },
+      { id: 22, model: "gpt-4o", name: "GPT Channel B", enabled: true },
+      { id: 23, model: "claude-sonnet-4", name: "Claude Channel", enabled: true },
+    ];
+    const request: TeamRequest = async <T,>(path: string) => {
+      if (path === "/admin/team/policies") return [{ ...policy, models: [], member_ids: [] }] as T;
+      if (path === "/admin/team/candidates") return vendorCandidates as T;
+      return undefined as T;
+    };
+    renderPoliciesPanel(request);
+
+    fireEvent.click(await screen.findByRole("button", { name: "New authorization group" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search models in this group" }), {
+      target: { value: "gpt-4.1" },
+    });
+    const selectGPT = await screen.findByRole("checkbox", { name: "Select all GPT models" });
+    fireEvent.click(selectGPT);
+    expect(selectGPT).toBeChecked();
+    expect(screen.getByText("2 / 3 selected")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Allow every model" })).not.toBeChecked();
+
+    fireEvent.click(selectGPT);
+    expect(selectGPT).not.toBeChecked();
+    expect(screen.getByText("0 / 3 selected")).toBeInTheDocument();
   });
 
   it("uses the UI confirmation dialog before deleting an authorization group", async () => {
