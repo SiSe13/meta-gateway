@@ -23,6 +23,7 @@ const maxResponsesGuardFrameBytes = 256 * 1024
 var (
 	errResponsesStreamNoProgress = errors.New("upstream Responses stream made no semantic progress")
 	errResponsesStreamEmpty      = errors.New("upstream Responses stream completed without usable output")
+	errResponsesStreamFailed     = errors.New("upstream Responses stream reported failure")
 	errResponsesStreamNoTerminal = errors.New("upstream Responses stream ended without a terminal event")
 )
 
@@ -227,7 +228,11 @@ func (g *responsesStreamGuard) consumeFrame(frame []byte) []byte {
 			return g.failureFrameFromEvent(event, "upstream_empty_response", "upstream completed without a usable output item")
 		}
 		g.stopProgressTimer()
-	case "response.incomplete", "response.failed", "error":
+	case "response.failed":
+		g.terminalSeen = true
+		g.readErr = errResponsesStreamFailed
+		g.stopProgressTimer()
+	case "response.incomplete", "error":
 		g.terminalSeen = true
 		g.stopProgressTimer()
 	default:

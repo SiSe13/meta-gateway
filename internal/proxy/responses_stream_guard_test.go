@@ -177,6 +177,24 @@ func TestResponsesStreamGuardRejectsEOFWithoutTerminal(t *testing.T) {
 	}
 }
 
+func TestResponsesStreamGuardReportsUpstreamFailure(t *testing.T) {
+	const failure = "event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"id\":\"resp_failed\",\"status\":\"failed\",\"error\":{\"code\":\"api_error\",\"message\":\"upstream failed\"}}}\n\n"
+	guard := &responsesStreamGuard{
+		ReadCloser: io.NopCloser(strings.NewReader(
+			"event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_failed\",\"output\":[]}}\n\n" +
+				failure)),
+		timeout: time.Minute,
+	}
+
+	body, err := readResponsesGuardWithin(t, guard, time.Second)
+	if !errors.Is(err, errResponsesStreamFailed) {
+		t.Fatalf("err=%v, want upstream Responses failure", err)
+	}
+	if !strings.Contains(body, failure) {
+		t.Fatalf("upstream failure event was not preserved:\n%s", body)
+	}
+}
+
 func TestResponsesStreamGuardRejectsEmptyCompletedResponse(t *testing.T) {
 	guard := &responsesStreamGuard{
 		ReadCloser: io.NopCloser(strings.NewReader(
