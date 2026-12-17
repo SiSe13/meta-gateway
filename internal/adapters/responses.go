@@ -65,7 +65,23 @@ type ResponsesReasoning struct {
 }
 
 type ResponsesReasoningExperimental struct {
-	Persistent *struct{} `json:"persistent"`
+	Persistent json.RawMessage `json:"persistent"`
+}
+
+// PersistentEnabled 判断实验字段是否明确启用了持续模式。
+func (r ResponsesReasoningExperimental) PersistentEnabled() bool {
+	var marker any
+	if len(r.Persistent) == 0 || json.Unmarshal(r.Persistent, &marker) != nil {
+		return false
+	}
+	switch value := marker.(type) {
+	case map[string]any:
+		return true
+	case bool:
+		return value
+	default:
+		return false
+	}
 }
 
 // responsesRequest is the subset of the Responses request document the
@@ -152,7 +168,7 @@ func ResponsesToChatReport(body []byte) ([]byte, []string, error) {
 	if req.PreviousResponseID != "" || req.Background || (len(req.Conversation) > 0 && string(req.Conversation) != "null") {
 		return nil, nil, fmt.Errorf("%w: stored conversation and background execution require a native Responses upstream", ErrUnsupportedFeature)
 	}
-	if req.Reasoning != nil && req.Reasoning.Experimental.Persistent != nil {
+	if req.Reasoning != nil && req.Reasoning.Experimental.PersistentEnabled() {
 		return nil, nil, fmt.Errorf("%w: persistent reasoning requires a native Responses upstream", ErrUnsupportedFeature)
 	}
 	// Keep the function tools; note the rest. A forced tool_choice naming a

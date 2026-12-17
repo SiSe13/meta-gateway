@@ -216,7 +216,7 @@ func normalizeStatelessResponsesItemIDs(body []byte) ([]byte, bool) {
 		Reasoning          adapters.ResponsesReasoning `json:"reasoning"`
 	}
 	if json.Unmarshal(body, &state) != nil ||
-		state.PreviousResponseID != "" || nonNull(state.Conversation) || state.Background || state.Reasoning.Experimental.Persistent != nil {
+		state.PreviousResponseID != "" || nonNull(state.Conversation) || state.Background || state.Reasoning.Experimental.PersistentEnabled() {
 		return nil, false
 	}
 	input, hasInput := document["input"]

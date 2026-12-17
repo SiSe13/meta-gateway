@@ -31,6 +31,7 @@ func TestRequestReplayRiskMatrix(t *testing.T) {
 		{"stored conversation", "responses", `{"conversation":"conv_1","input":"next"}`, accountRequest},
 		{"responses compaction", "responses/compact", `{"model":"m","input":[]}`, accountRequest},
 		{"background response", "responses", `{"background":true,"input":"next"}`, accountRequest},
+		{"persistent response marker", "responses", `{"reasoning":{"experimental":{"persistent":true}}}`, accountRequest},
 		{"stored item reference", "responses", `{"input":[{"type":"item_reference","id":"msg_1"}]}`, accountRequest},
 		{"stored file", "responses", `{"input":[{"type":"input_file","file_id":"file_1"}]}`, accountRequest},
 		{"malformed stateful protocol body", "responses", `not-json`, accountRequest},

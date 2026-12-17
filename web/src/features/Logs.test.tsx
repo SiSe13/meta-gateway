@@ -573,20 +573,30 @@ describe("log row drill-down", () => {
     );
     await screen.findByText("model-1");
     expect(screen.getByText("已关闭 (disabled)")).toBeInTheDocument();
-    expect(screen.getAllByText("持续 (persistent)")).toHaveLength(2);
-    expect(screen.getByText("极高 (xhigh) · 持续")).toBeInTheDocument();
+    expect(screen.getByText("已关闭 (disabled) · 持续 (persistent)")).toBeInTheDocument();
+    expect(screen.getByText("持续 (persistent)")).toBeInTheDocument();
+    expect(screen.getByText("极高 (xhigh) · 持续 (persistent)")).toBeInTheDocument();
     const expectedDetails = [
-      "已关闭 (disabled)",
-      "持续 (persistent)",
-      "持续 (persistent)",
-      "极高 (xhigh) · 持续 → 高 (high)",
+      { effort: "已关闭 (disabled)" },
+      { effort: "已关闭 (disabled)", persistent: true },
+      { persistent: true },
+      { effort: "极高 (xhigh) → 高 (high)", persistent: true },
     ];
     for (const [id, expected] of expectedDetails.entries()) {
       fireEvent.click(screen.getByText(`model-${id}`));
       const details = within(document.querySelector(".log-details") as HTMLElement);
-      expect(details.getByText("推理强度")).toBeInTheDocument();
-      expect(details.getByText(expected)).toBeInTheDocument();
-      expect(details.queryByText("持续模式")).not.toBeInTheDocument();
+      if (expected.effort) {
+        expect(details.getByText("推理强度")).toBeInTheDocument();
+        expect(details.getByText(expected.effort)).toBeInTheDocument();
+      } else {
+        expect(details.queryByText("推理强度")).not.toBeInTheDocument();
+      }
+      if (expected.persistent) {
+        expect(details.getByText("持续模式")).toBeInTheDocument();
+        expect(details.getByText("持续 (persistent)")).toBeInTheDocument();
+      } else {
+        expect(details.queryByText("持续模式")).not.toBeInTheDocument();
+      }
     }
   });
 

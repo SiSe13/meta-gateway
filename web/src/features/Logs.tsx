@@ -76,10 +76,10 @@ function reasoningEffortLabel(value: string, t: (key: string) => string): string
 
 function reasoningSummary(log: ProxyLog, t: (key: string) => string): string {
   const effort = log.reasoning_effort?.trim();
-  if (!log.reasoning_persistent) return effort ? reasoningEffortLabel(effort, t) : "";
-  const mode = t("logsPage.reasoning.persistent");
-  if (!effort || effort.toLowerCase() === "disabled") return `${mode} (persistent)`;
-  return `${reasoningEffortLabel(effort, t)} · ${mode}`;
+  const labels: string[] = [];
+  if (effort) labels.push(reasoningEffortLabel(effort, t));
+  if (log.reasoning_persistent) labels.push(`${t("logsPage.reasoning.persistent")} (persistent)`);
+  return labels.join(" · ");
 }
 
 /** Buckets from index 6 up are >= 5s (the slow threshold). */
@@ -902,18 +902,24 @@ function LogDetails({ log }: { log: ProxyLog }) {
       value: <code>{log.upstream_request_id}</code>,
     });
   }
-  const reasoning = reasoningSummary(log, t);
-  if (reasoning) {
+  const effort = log.reasoning_effort?.trim();
+  if (effort) {
     items.push({
       label: t("logsPage.reasoningEffort"),
       value: (
         <code>
-          {reasoning}
+          {reasoningEffortLabel(effort, t)}
           {log.mapped_reasoning_effort
             ? ` → ${reasoningEffortLabel(log.mapped_reasoning_effort, t)}`
             : ""}
         </code>
       ),
+    });
+  }
+  if (log.reasoning_persistent) {
+    items.push({
+      label: t("logsPage.persistentMode"),
+      value: <code>{t("logsPage.reasoning.persistent")} (persistent)</code>,
     });
   }
   if (log.session_id) {

@@ -863,7 +863,7 @@ func (h *RelayHandler) forwardModelRequest(w http.ResponseWriter, r *http.Reques
 			// 仅提取日志标记，未知实验字段格式仍交给上游处理。
 			if raw := request.Reasoning.Experimental; len(raw) > 0 {
 				var experimental adapters.ResponsesReasoningExperimental
-				reasoningPersistent = json.Unmarshal(raw, &experimental) == nil && experimental.Persistent != nil
+				reasoningPersistent = json.Unmarshal(raw, &experimental) == nil && experimental.PersistentEnabled()
 			}
 		}
 	} else {

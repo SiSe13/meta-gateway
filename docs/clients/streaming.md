@@ -52,7 +52,7 @@ flush_interval -1
 
 重试策略按请求是否依赖上游状态、以及失败时能否确认上游尚未执行来区分。图像、音频、视频、音乐等独立产物请求和有状态 Responses 默认不盲目重放；普通无状态文本请求为提高可用性会沿用重试预算，但若上游已接受请求后才超时或报错，重放仍可能增加上游费用。网关无法为这些上游请求提供 exactly-once 保证。
 
-`xhigh`、`max`、Responses `reasoning.experimental.persistent` 和 `background: true` 使用「服务与网络」中的长推理等待时间（`OUTBOUND_REASONING_TIMEOUT_SECONDS`，默认 300 秒）。响应头、流式首字节、空闲、语义停滞、非流式总时限分别取原值和长推理等待时间的较大值。流式请求没有固定总时长。普通 `high` 沿用原值。
+`xhigh`、`max`、Responses `reasoning.experimental.persistent`（对象或 `true`）和 `background: true` 使用「服务与网络」中的长推理等待时间（`OUTBOUND_REASONING_TIMEOUT_SECONDS`，默认 300 秒）。响应头、流式首字节、空闲、语义停滞、非流式总时限分别取原值和长推理等待时间的较大值。流式请求没有固定总时长。普通 `high` 沿用原值。
 
 单独设置 `xhigh` 或 `max` 不改变重试策略。持续推理与后台任务需要原生 Responses 上游，超时后不自动重放，也不降级为 Chat。网关停止等待时，上游任务可能仍在运行。
 

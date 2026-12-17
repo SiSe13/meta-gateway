@@ -22,9 +22,12 @@ func TestResponsesLogPersistentReasoning(t *testing.T) {
 		persistent bool
 	}{
 		{`{"experimental":{"persistent":{"deadline":1900000000}}}`, "", true},
+		{`{"experimental":{"persistent":true}}`, "", true},
 		{`{"effort":"disabled","experimental":{"persistent":{}}}`, "disabled", true},
+		{`{"effort":"disabled","experimental":{"persistent":true}}`, "disabled", true},
 		{`{"effort":"xhigh","experimental":{"persistent":{}}}`, "xhigh", true},
 		{`{"effort":"disabled","experimental":{"persistent":null}}`, "disabled", false},
+		{`{"effort":"disabled","experimental":{"persistent":false}}`, "disabled", false},
 		{`{"effort":"xhigh"}`, "xhigh", false},
 		{`{"effort":"high","experimental":{"persistent":false}}`, "high", false},
 	} {

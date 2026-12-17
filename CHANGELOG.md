@@ -6,6 +6,10 @@ Docker image (`sise13/meta-gateway:<version>`).
 
 ## [Unreleased]
 
+### Fixed
+
+- Codex Responses 持续模式标记兼容对象与 `true` 两种形式；请求日志分别展示推理强度和持续模式，持续请求仍使用长推理等待时间且不自动重放。
+
 ## [v1.3.1] - 2026-12-16
 
 ### Improved

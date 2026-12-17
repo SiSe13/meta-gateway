@@ -49,7 +49,7 @@ func longReasoningRequest(path string, body []byte) bool {
 		return false
 	}
 	if path == "responses" {
-		if doc.Background || doc.Reasoning.Experimental.Persistent != nil {
+		if doc.Background || doc.Reasoning.Experimental.PersistentEnabled() {
 			return true
 		}
 		if doc.Reasoning.Effort != "" {
@@ -97,7 +97,7 @@ func requestReplayRisk(path string, body []byte) replayRisk {
 	}
 	if path == "responses" && nonNull(doc.Reasoning) {
 		var settings adapters.ResponsesReasoning
-		if json.Unmarshal(doc.Reasoning, &settings) == nil && settings.Experimental.Persistent != nil {
+		if json.Unmarshal(doc.Reasoning, &settings) == nil && settings.Experimental.PersistentEnabled() {
 			return accountRequest
 		}
 	}

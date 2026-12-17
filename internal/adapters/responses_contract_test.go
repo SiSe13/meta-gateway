@@ -76,6 +76,7 @@ func TestResponsesUnsupportedStateDoesNotProduceLossyChat(t *testing.T) {
 		`{"model":"m","input":"next","conversation":"conv-old"}`,
 		`{"model":"m","input":"next","background":true}`,
 		`{"model":"m","input":"next","reasoning":{"experimental":{"persistent":{"deadline":1900000000}}}}`,
+		`{"model":"m","input":"next","reasoning":{"experimental":{"persistent":true}}}`,
 		`{"model":"m","input":[{"role":"user","content":[{"type":"input_file","file_id":"file-1"}]}]}`,
 		`{"model":"m","input":[{"type":"function_call_output","call_id":"c","output":[{"type":"input_image","image_url":"https://example.test/result.png"}]}]}`,
 	} {

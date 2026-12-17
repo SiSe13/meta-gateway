@@ -117,6 +117,7 @@ func TestLongReasoningRelay(t *testing.T) {
 		{"responses", `{"input":"xhigh","reasoning":{"effort":"high"}}`, false},
 		{"responses", `{"input":"hi","reasoning":{"effort":"xhigh"}}`, true},
 		{"responses", `{"input":"hi","reasoning":{"experimental":{"persistent":{"deadline":1900000000}}},"tools":[{"type":"clock"}]}`, true},
+		{"responses", `{"input":"hi","reasoning":{"experimental":{"persistent":true}}}`, true},
 		{"responses", `{"input":"hi","background":true}`, true},
 		{"chat/completions", `{"messages":[],"reasoning_effort":"max"}`, true},
 	} {
