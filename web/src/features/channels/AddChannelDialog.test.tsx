@@ -93,6 +93,32 @@ describe("AddChannelDialog endpoint preview", () => {
     vi.unstubAllGlobals();
   });
 
+  it.each([
+    [undefined, 5],
+    ["", 5],
+    ["0", 0],
+    ["12", 12],
+  ] as const)("saves the new site concurrency limit for input %s", async (input, limit) => {
+    stubPreview();
+    const onSave = vi.fn();
+    renderDialog({ onSave });
+    fireEvent.change(screen.getByPlaceholderText("https://api.example.com"), {
+      target: { value: "https://api.example.com" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "Secret" }), {
+      target: { value: "sk-test" },
+    });
+    if (input !== undefined) {
+      fireEvent.click(screen.getByRole("button", { name: /^Show advanced/ }));
+      const field = screen.getByRole("spinbutton", { name: /Max concurrent/ });
+      expect(field).toHaveValue(5);
+      fireEvent.change(field, { target: { value: input } });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Save & verify" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+    expect(onSave.mock.calls[0]?.[0].advanced.max_concurrent).toBe(limit);
+  });
+
   it("detects a provider from the base URL and keeps the type directly below it", async () => {
     stubPreview("deepseek");
     renderDialog();

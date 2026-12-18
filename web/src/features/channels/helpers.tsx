@@ -106,9 +106,7 @@ export type CreateConnectionInput = {
   /** The models this channel serves. Omitted when the dialog never fetched a
    *  list, which is different from "fetched and picked none". */
   models_csv?: string;
-  /** Per-channel behaviour the dialog can set up front. Only the keys the
-   *  operator actually touched are present, so an untouched field keeps the
-   *  backend default instead of pinning whatever the form rendered. */
+  /** 新站点的默认并发和用户修改过的高级设置。 */
   advanced?: ConnectionAdvancedPatch;
 };
 

@@ -34,6 +34,8 @@ import {
 } from "./helpers";
 import { SyncModePicker, type ModelSyncMode } from "./SyncModePicker";
 
+const DEFAULT_MAX_CONCURRENT = 5;
+
 /** What the gateway will really call for a base URL + channel type. */
 type EndpointPreview = {
   protocol?: string;
@@ -119,9 +121,7 @@ export function AddChannelDialog({
     setModelsError(null);
     setModelsPartialFailures(0);
   };
-  // Only fields the operator touched. An empty patch means "whatever the
-  // backend defaults to", which is why the values start undefined instead of
-  // being pre-filled with what the form happens to render.
+  // 只记录改动过的字段，避免把新站点的默认并发计入高级设置的改动数。
   const [advanced, setAdvanced] = useState<ConnectionAdvancedPatch>({});
   const setAdvancedField = <K extends keyof ConnectionAdvancedPatch>(
     key: K,
@@ -258,7 +258,10 @@ export function AddChannelDialog({
         // Omitted when nothing was fetched: "never fetched" is not the same
         // statement as "fetched and picked none".
         ...(upstreamModels && syncMode === "manual" ? { models_csv: picked.join(",") } : {}),
-        ...(Object.keys(advanced).length > 0 ? { advanced } : {}),
+        advanced: {
+          ...advanced,
+          max_concurrent: advanced.max_concurrent ?? DEFAULT_MAX_CONCURRENT,
+        },
       },
       options,
     );
@@ -542,8 +545,6 @@ export function AddChannelDialog({
       {showAdvanced ? (
         <div className="advanced-fields">
           <div className="form-grid">
-            {/* Only touched fields are sent (see ConnectionAdvancedPatch): the
-                empty box means "backend default", not "zero". */}
             <Field label={t("common.priority")} hint={t("channels.priorityHint")}>
               <TextInput
                 type="number"
@@ -599,8 +600,12 @@ export function AddChannelDialog({
                 type="number"
                 min={0}
                 max={10000}
-                value={advanced.max_concurrent ?? ""}
-                placeholder="0"
+                value={
+                  "max_concurrent" in advanced
+                    ? (advanced.max_concurrent ?? "")
+                    : DEFAULT_MAX_CONCURRENT
+                }
+                placeholder={String(DEFAULT_MAX_CONCURRENT)}
                 onChange={(event) =>
                   setAdvancedField(
                     "max_concurrent",
