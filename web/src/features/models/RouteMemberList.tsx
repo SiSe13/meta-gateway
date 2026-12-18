@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Button as HeroButton, Checkbox as HeroCheckbox } from "@heroui/react";
 import { BillingRuleDialog } from "./BillingRulePanel";
 import { nativeAmount } from "./pricingTypes";
-import { GripVertical, Power, RotateCcw, Shield, Target } from "lucide-react";
+import { GripVertical, Network, Power, RotateCcw, Shield, Target } from "lucide-react";
 import type { FinanceItem, Route, RoutingCandidate } from "../../api/types";
 import { useAvailability } from "../../hooks/useAvailability";
 import { AvailabilityIndicator } from "../../components/AvailabilityIndicator";
@@ -428,20 +428,33 @@ export function RouteMemberList(props: RouteMemberListProps) {
                       label: t("billing.open"),
                       onSelect: () => setBilling(candidate),
                     },
-                    ...(["auto", "responses", "chat", "messages"] as const).map((protocol) => ({
-                      key: `upstreamProtocol-${protocol}`,
-                      label: `${t("routing.upstreamProtocolLabel")}: ${t(`routing.upstreamProtocol.${protocol}`)}`,
+                    {
+                      key: "upstreamProtocol",
+                      icon: <Network size={14} />,
+                      label: t("routing.upstreamProtocolChoose"),
                       description: origin || selectedModel,
-                      disabled:
-                        !candidate.upstream_protocol ||
-                        candidate.upstream_protocol === protocol ||
-                        mutations.upstreamProtocol.isPending,
+                      options: (["auto", "responses", "chat", "messages"] as const).map(
+                        (protocol) => ({
+                          label: t(`routing.upstreamProtocol.${protocol}`),
+                          value: protocol,
+                          current: candidate.upstream_protocol === protocol,
+                          disabled:
+                            !candidate.upstream_protocol ||
+                            candidate.upstream_protocol === protocol ||
+                            mutations.upstreamProtocol.isPending,
+                          disabledReason: !candidate.upstream_protocol
+                            ? t("routing.upstreamProtocolUnavailable")
+                            : undefined,
+                          onSelect: () =>
+                            mutations.upstreamProtocol.mutate({ ids: [entry.id], protocol }),
+                        }),
+                      ),
+                      disabled: !candidate.upstream_protocol,
                       disabledReason: !candidate.upstream_protocol
                         ? t("routing.upstreamProtocolUnavailable")
                         : undefined,
-                      onSelect: () =>
-                        mutations.upstreamProtocol.mutate({ ids: [entry.id], protocol }),
-                    })),
+                      onSelect: () => {},
+                    },
                     ...memberActions(entry, {
                       t,
                       route,

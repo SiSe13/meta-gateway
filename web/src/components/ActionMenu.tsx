@@ -16,6 +16,15 @@ export type ActionMenuItem = {
   label: string;
   icon?: ReactNode;
   description?: string;
+  /** 在菜单项下方显示的紧凑选项组，并标出当前值。 */
+  options?: {
+    label: string;
+    value: string;
+    current?: boolean;
+    disabled?: boolean;
+    disabledReason?: string;
+    onSelect: () => void;
+  }[];
   group?: string;
   danger?: boolean;
   disabled?: boolean;
@@ -261,6 +270,34 @@ export function ActionMenu({
                               <Description>{item.description}</Description>
                             ) : null}
                             {hint ? <Description>{hint}</Description> : null}
+                            {item.options?.length ? (
+                              <span
+                                className="action-menu-options"
+                                role="group"
+                                aria-label={item.label}
+                              >
+                                {item.options.map((option) => (
+                                  <button
+                                    key={option.value}
+                                    type="button"
+                                    className={`action-menu-option${option.current ? " is-current" : ""}`}
+                                    aria-pressed={option.current}
+                                    aria-label={option.label}
+                                    title={option.disabledReason}
+                                    disabled={inactive || option.disabled}
+                                    onClick={(event) => {
+                                      event.preventDefault();
+                                      event.stopPropagation();
+                                      if (inactive || option.disabled) return;
+                                      close();
+                                      option.onSelect();
+                                    }}
+                                  >
+                                    {option.label}
+                                  </button>
+                                ))}
+                              </span>
+                            ) : null}
                           </span>
                         </Dropdown.Item>
                       );

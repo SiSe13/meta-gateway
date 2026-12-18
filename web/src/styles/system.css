@@ -473,6 +473,12 @@ summary:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--primary-soft)
 .action-menu-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 16px; opacity: .8; }
 .action-menu-copy { display: grid; gap: 3px; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .action-menu-copy small { color: var(--muted); font: var(--text-xs)/1.5 var(--font); }
+.action-menu-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; width: min(260px, calc(100vw - 56px)); margin-top: 7px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-subtle); }
+.action-menu-option { min-width: 0; height: 27px; padding: 0 6px; overflow: hidden; border: 0; border-radius: 5px; background: transparent; color: var(--muted-dark); text-overflow: ellipsis; white-space: nowrap; font: 550 11px/1 var(--font); cursor: pointer; }
+.action-menu-option:hover:not(:disabled), .action-menu-option:focus-visible { outline: none; background: var(--surface); box-shadow: 0 1px 3px var(--line); color: var(--ink); }
+.action-menu-option.is-current { background: var(--surface); box-shadow: 0 1px 3px var(--line); color: var(--primary); }
+.action-menu-option:disabled { opacity: .48; cursor: default; }
+.action-menu-option.is-current:disabled { opacity: 1; }
 .action-menu-title { padding: 10px 11px 12px; color: var(--ink); font-size: 11px; font-weight: 600; overflow-wrap: anywhere; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
 .action-menu-group-label { padding: 7px 10px 3px; color: var(--muted); font-size: var(--text-xs); font-weight: 400; }
 .action-menu-separator { height: 1px; margin: 5px; background: var(--line); }

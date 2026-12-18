@@ -70,7 +70,12 @@ it("sets the upstream protocol per member and in bulk only for the visible group
   const rows = () => container.querySelectorAll<HTMLElement>(".member-row");
   await waitFor(() => expect(rows()).toHaveLength(2));
   fireEvent.click(within(rows().item(0)).getByRole("button", { name: "More actions" }));
-  fireEvent.click(await screen.findByText("Upstream protocol: Chat"));
+  const protocolGroup = await screen.findByRole("group", { name: "Choose upstream protocol" });
+  expect(within(protocolGroup).getByRole("button", { name: "Automatic" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  fireEvent.click(within(protocolGroup).getByRole("button", { name: "Chat" }));
   await waitFor(() =>
     expect(changes).toEqual([{ member_ids: [1], protocol: "chat", group_name: "default" }]),
   );
