@@ -73,6 +73,7 @@ func TestExchangeImportAdoptsOnlyDedicatedLegacyAsset(t *testing.T) {
 	}
 }
 
+// 替换导入需同时清理旧连接的路由和独立站点的公告。
 func TestExchangeReplaceRemovesRoutesFromDeletedConnections(t *testing.T) {
 	db := openTestDB(t)
 	first, err := db.Exchange.Import(t.Context(), []store.ExchangeImportItem{exchangeItem("old", "route-old")})
@@ -86,6 +87,13 @@ func TestExchangeReplaceRemovesRoutesFromDeletedConnections(t *testing.T) {
 	if _, err := db.RouteMember.Create(&domain.RouteMember{RouteID: routeID, ChannelID: first.CreatedChannelIDs[0], Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
+	standalone := newsFixture(t, db, "standalone")
+	if _, err := db.Exec(`INSERT INTO site_announcements
+		(site_id, upstream_id, content, published_at, first_seen_at, fetched_at)
+		VALUES (?, 'old-notice', 'old site notice', '2026-01-01', '2026-01-01', '2026-01-01')`,
+		standalone); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.Exchange.ImportReplacing(t.Context(), []store.ExchangeImportItem{exchangeItem("new", "route-new")}, true); err != nil {
 		t.Fatal(err)
 	}
@@ -94,6 +102,13 @@ func TestExchangeReplaceRemovesRoutesFromDeletedConnections(t *testing.T) {
 	_ = db.QueryRow(`SELECT COUNT(*) FROM route_members`).Scan(&members)
 	if routes != 0 || members != 0 {
 		t.Fatalf("ghost routes after replace: routes=%d members=%d", routes, members)
+	}
+	var notices int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM site_announcements`).Scan(&notices); err != nil {
+		t.Fatal(err)
+	}
+	if notices != 0 {
+		t.Fatalf("ghost site announcements after replace: %d", notices)
 	}
 }
 

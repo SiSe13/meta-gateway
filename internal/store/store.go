@@ -107,7 +107,7 @@ func openWithMaxConns(dataDir string, maxOpenConns int, migrate bool) (*DB, erro
 		DB:              sqldb,
 		Site:            siteStore,
 		Credential:      credentialStore,
-		Channel:         &ChannelStore{db: sqldb, onCredentialsChanged: credentialStore.ClearCache},
+		Channel:         &ChannelStore{db: sqldb, onSiteDeleted: siteStore.deleted},
 		DiscoveredModel: &DiscoveredModelStore{db: sqldb, credential: credentialStore},
 		Route:           &RouteStore{db: sqldb},
 		RouteMember:     &RouteMemberStore{db: sqldb},

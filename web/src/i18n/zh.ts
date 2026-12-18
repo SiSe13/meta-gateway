@@ -1257,7 +1257,7 @@ export const zh: Dict = {
   "channels.detailKicker": "上游连接",
   "channels.deleteTitle": "删除连接",
   "channels.deleteMsg":
-    "删除 {name}？其模型也会从网关移除。若这是该站点的最后一条连接，自动签到会同时关闭（签到历史保留）。",
+    "删除 {name}？其模型也会从网关移除。若这是该站点的最后一条连接，站点、全部凭据、签到记录、公告和探测数据也将永久删除。",
   "channels.createdAndSynced": "已保存 {name} 并拉取 {models} 个模型。",
   "channels.refreshResult": "{name}：拉取了 {models} 个模型。",
   "channels.probeResult": "{name}：测试通过，{models} 个模型，{latency} 毫秒。",
@@ -2102,7 +2102,11 @@ export const zh: Dict = {
   "modelsPage.siteProbe.catalogImporting": "正在导入并采集…",
   "modelsPage.siteProbe.catalogDone":
     "已匹配并启用 {matched} 个站点（其中 {skipped} 个已有自定义源，跳过）；首轮采集成功 {collected} 个、失败 {failed} 个（失败多为站点未公开探针数据，下轮重试）。目录中另有 {unmatched} 个站点你还没有渠道，未导入。",
-  "modelsPage.siteProbe.prune": "清理无渠道站点",
+  "modelsPage.siteProbe.prune": "批量清理空站点",
+  "observation.disconnectedSites": "无连接站点",
+  "observation.deleteSite": "删除站点 {name}",
+  "observation.deleteSiteConfirm":
+    "确定永久删除 {url} 及其全部凭据、签到记录、公告和探测数据？此操作无法撤销。",
   "modelsPage.siteProbe.pruned": "已清理 {removed} 个",
   "modelsPage.siteProbe.pruneHint":
     "只删除既没有渠道、也没有凭据的站点（导入目录时留下的空壳）；有渠道的站点永远不动。",

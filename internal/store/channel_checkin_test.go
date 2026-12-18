@@ -1,7 +1,6 @@
 package store_test
 
 import (
-	"bytes"
 	"testing"
 
 	"github.com/lan/balbo/internal/domain"
@@ -54,15 +53,8 @@ func checkinEnabled(t *testing.T, db *store.DB, credentialID int64) bool {
 	return credential.CheckinEnabled
 }
 
-// Deleting the site's last connection must turn its check-in schedule off: the
-// schedule belongs to the connection, and the credential it runs with outlives
-// the channel row. Before this, the daily job kept calling an upstream the
-// operator had just removed and the check-in page filled with transport errors.
-//
-// The site, the credential and the log history must survive — re-adding a
-// connection to the same base URL reuses them, and the history is the only
-// record of what the deleted connection did.
-func TestChannelDeleteTurnsOffLastSiteCheckin(t *testing.T) {
+// 删除最后一条连接后，数据库和缓存中都不应留有站点、凭据和签到记录。
+func TestChannelDeleteRemovesLastSiteAndCheckin(t *testing.T) {
 	db := openTestDB(t)
 	siteID, credentialID := checkinFixture(t, db, "new-api")
 	channelID := createChannel(t, db, siteID, credentialID)
@@ -83,12 +75,9 @@ func TestChannelDeleteTurnsOffLastSiteCheckin(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if checkinEnabled(t, db, credentialID) {
-		t.Fatal("check-in schedule survived the last connection")
-	}
 	retained, err := db.Credential.GetByID(credentialID)
-	if err != nil || retained == nil || !bytes.Equal(retained.SecretEnc, credential.SecretEnc) {
-		t.Fatalf("stored credential changed on delete: %+v err=%v", retained, err)
+	if err != nil || retained != nil {
+		t.Fatalf("credential survived deletion, err=%v", err)
 	}
 	enabled, err := db.Credential.ListCheckinEnabled()
 	if err != nil {
@@ -97,22 +86,16 @@ func TestChannelDeleteTurnsOffLastSiteCheckin(t *testing.T) {
 	if len(enabled) != 0 {
 		t.Fatalf("scheduler still lists the orphaned credential: %+v", enabled)
 	}
-	// Reversible, not destructive: the site and its stored token are still
-	// there for a connection re-added to the same base URL.
-	if site, err := db.Site.GetByID(siteID); err != nil || site == nil {
-		t.Fatalf("site removed with the connection: %+v err=%v", site, err)
+	if site, err := db.Site.GetByID(siteID); err != nil || site != nil {
+		t.Fatalf("site survived deletion: %+v err=%v", site, err)
 	}
 	logs, err := db.CheckinLog.List(store.CheckinLogFilter{SiteID: &siteID})
-	if err != nil || len(logs) != 1 {
-		t.Fatalf("check-in history lost: %+v err=%v", logs, err)
-	}
-	createChannel(t, db, siteID, credentialID)
-	if checkinEnabled(t, db, credentialID) {
-		t.Fatal("re-adding a connection unexpectedly re-enabled check-in")
+	if err != nil || len(logs) != 0 {
+		t.Fatalf("check-in history survived: %+v err=%v", logs, err)
 	}
 }
 
-func TestChannelDeleteDisablesAllSiteCheckinCredentials(t *testing.T) {
+func TestChannelDeleteRemovesAllSiteCredentials(t *testing.T) {
 	db := openTestDB(t)
 	siteID, credentialID := checkinFixture(t, db, "new-api")
 	channelID := createChannel(t, db, siteID, credentialID)
@@ -134,8 +117,8 @@ func TestChannelDeleteDisablesAllSiteCheckinCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []int64{credentialID, otherID} {
-		if checkinEnabled(t, db, id) {
-			t.Fatalf("credential %d schedule survived the last connection", id)
+		if credential, err := db.Credential.GetByID(id); err != nil || credential != nil {
+			t.Fatalf("credential %d survived the last connection, err=%v", id, err)
 		}
 	}
 }
@@ -144,7 +127,7 @@ func TestChannelDeleteRollsBackCheckinCleanupOnFailure(t *testing.T) {
 	db := openTestDB(t)
 	siteID, credentialID := checkinFixture(t, db, "new-api")
 	channelID := createChannel(t, db, siteID, credentialID)
-	if _, err := db.Exec(`CREATE TRIGGER reject_checkin_cleanup BEFORE UPDATE OF checkin_enabled ON credentials
+	if _, err := db.Exec(`CREATE TRIGGER reject_checkin_cleanup BEFORE DELETE ON credentials
 		BEGIN SELECT RAISE(ABORT, 'checkin cleanup failed'); END`); err != nil {
 		t.Fatal(err)
 	}
@@ -195,6 +178,9 @@ func TestChannelDeleteKeepsExternalCheckinSchedule(t *testing.T) {
 
 	if !checkinEnabled(t, db, credentialID) {
 		t.Fatal("external check-in schedule was turned off with the connection")
+	}
+	if deleted, err := db.DeleteDisconnectedSite(siteID); err != nil || deleted {
+		t.Fatalf("external check-in cleanup deleted=%v err=%v", deleted, err)
 	}
 }
 

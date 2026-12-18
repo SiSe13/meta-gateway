@@ -673,6 +673,20 @@ func TestSiteProbeCatalogPruneKeepsSitesInUse(t *testing.T) {
 	if len(sites) != 2 {
 		t.Fatalf("sites after prune = %v, want the two that hold data", names)
 	}
+	// 逐站确认允许删除仅有凭据的历史站点，但必须在删除时复查渠道。
+	if status := deleteStatus(t, server.URL+"/admin/sites/"+itoa(inUse.ID)+"/disconnected"); status != http.StatusConflict {
+		t.Fatalf("connected site cleanup status = %d", status)
+	}
+	if status := deleteStatus(t, server.URL+"/admin/sites/"+itoa(credOnly.ID)+"/disconnected"); status != http.StatusOK {
+		t.Fatalf("disconnected site cleanup status = %d", status)
+	}
+	var remaining int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM credentials WHERE site_id = ?`, credOnly.ID).Scan(&remaining); err != nil || remaining != 0 {
+		t.Fatalf("remaining credentials = %d, err=%v", remaining, err)
+	}
+	if current, err := db.Site.GetByID(inUse.ID); err != nil || current == nil {
+		t.Fatalf("connected site lost, err=%v", err)
+	}
 }
 
 // An auto site needs no URL: the platform derives the source, and the collector

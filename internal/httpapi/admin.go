@@ -124,6 +124,7 @@ func (h *AdminHandler) Register(r chi.Router) {
 	r.Get("/sites/{id}", h.getSite)
 	r.Put("/sites/{id}", h.updateSite)
 	r.Delete("/sites/{id}", h.deleteSite)
+	r.Delete("/sites/{id}/disconnected", h.deleteDisconnectedSite)
 	// Site-type detection (AAH chain) for the connection editor.
 	r.Get("/site-type", h.detectSiteType)
 	// Endpoint preview: what URL this base would actually call, shown in the

@@ -372,28 +372,26 @@ func (db *DB) ListUnusedSites() ([]domain.Site, error) {
 // between the listing and the delete would otherwise be silently cascaded away
 // (the site_id foreign keys are ON DELETE CASCADE).
 func (db *DB) DeleteUnusedSite(siteID int64) (bool, error) {
+	return db.deleteDisconnectedSite(siteID, false)
+}
+
+// DeleteDisconnectedSite 仅供逐站确认后清理历史遗留的站点及凭据。
+func (db *DB) DeleteDisconnectedSite(siteID int64) (bool, error) {
+	return db.deleteDisconnectedSite(siteID, true)
+}
+
+func (db *DB) deleteDisconnectedSite(siteID int64, includeCredentials bool) (bool, error) {
 	tx, err := db.Begin()
 	if err != nil {
 		return false, fmt.Errorf("site probe: delete unused begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var existing int64
-	err = tx.QueryRow(`SELECT id FROM sites WHERE id = ?
-		AND NOT EXISTS (SELECT 1 FROM channels WHERE site_id = ?)
-		AND NOT EXISTS (SELECT 1 FROM credentials WHERE site_id = ?)`, siteID, siteID, siteID).Scan(&existing)
-	if err == sql.ErrNoRows {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("site probe: check unused site: %w", err)
-	}
-	if err := deleteSiteOwnedRecords(tx, siteID); err != nil {
-		return false, fmt.Errorf("site probe: delete unused records: %w", err)
-	}
-	res, err := tx.Exec(`DELETE FROM sites WHERE id = ?
-		AND NOT EXISTS (SELECT 1 FROM channels WHERE site_id = ?)
-		AND NOT EXISTS (SELECT 1 FROM credentials WHERE site_id = ?)`, siteID, siteID, siteID)
+	// 先用带条件的删除锁定目标，再按站点 ID 清理无外键记录。批量清理始终跳过有凭据的站点。
+	res, err := tx.Exec(`DELETE FROM sites WHERE id = ? AND platform <> ?
+		AND NOT EXISTS (SELECT 1 FROM channels WHERE site_id = sites.id)
+		AND (? OR NOT EXISTS (SELECT 1 FROM credentials WHERE site_id = sites.id))`,
+		siteID, externalCheckinPlatform, includeCredentials)
 	if err != nil {
 		return false, fmt.Errorf("site probe: delete unused site: %w", err)
 	}
@@ -404,13 +402,13 @@ func (db *DB) DeleteUnusedSite(siteID int64) (bool, error) {
 	if affected == 0 {
 		return false, nil
 	}
+	if err := deleteSiteOwnedRecords(tx, siteID); err != nil {
+		return false, fmt.Errorf("site probe: delete unused records: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return false, fmt.Errorf("site probe: delete unused commit: %w", err)
 	}
-	db.Site.invalidate(siteID)
-	if db.Site.onDelete != nil {
-		db.Site.onDelete()
-	}
+	db.Site.deleted(siteID)
 	return true, nil
 }
 

@@ -13,6 +13,12 @@ import (
 
 // TestSiteDeleteRemovesUnlinkedSiteAndChannelData 验证无外键数据清理且不会影响其他站点。
 func TestSiteDeleteRemovesUnlinkedSiteAndChannelData(t *testing.T) {
+	t.Run("site", func(t *testing.T) { testSiteDeleteRecords(t, false) })
+	t.Run("last channel", func(t *testing.T) { testSiteDeleteRecords(t, true) })
+}
+
+func testSiteDeleteRecords(t *testing.T, byChannel bool) {
+	t.Helper()
 	db := openTestDB(t)
 	deletedSiteID := createSiteWithChannel(t, db, "deleted")
 	otherSiteID := createSiteWithChannel(t, db, "other")
@@ -28,7 +34,15 @@ func TestSiteDeleteRemovesUnlinkedSiteAndChannelData(t *testing.T) {
 		t.Fatalf("insert global external history: %v", err)
 	}
 
-	if err := db.Site.Delete(deletedSiteID); err != nil {
+	if byChannel {
+		var channelID int64
+		if err := db.QueryRow(`SELECT id FROM channels WHERE site_id = ?`, deletedSiteID).Scan(&channelID); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Channel.Delete(channelID); err != nil {
+			t.Fatal(err)
+		}
+	} else if err := db.Site.Delete(deletedSiteID); err != nil {
 		t.Fatalf("delete site: %v", err)
 	}
 

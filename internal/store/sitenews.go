@@ -55,6 +55,15 @@ func (db *DB) UpsertSiteAnnouncements(siteID int64, items []SiteAnnouncement, no
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// 请求发出后可能删掉了最后一条连接，入库前在同一事务内复查。
+	var readable bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM site_news_sources WHERE id = ?)`, siteID).Scan(&readable); err != nil {
+		return 0, fmt.Errorf("site news: check source: %w", err)
+	}
+	if !readable {
+		return 0, nil
+	}
+
 	known := make(map[string]bool, len(items))
 	rows, err := tx.Query(`SELECT upstream_id FROM site_announcements WHERE site_id=?`, siteID)
 	if err != nil {
@@ -113,15 +122,13 @@ func (db *DB) UpsertSiteAnnouncements(siteID int64, items []SiteAnnouncement, no
 	return added, nil
 }
 
-// SiteAnnouncements lists the feed, newest published first. A site that
-// republishes an old announcement keeps its original published_at, so the order
-// stays the order a reader expects.
+// SiteAnnouncements 按上游发布时间倒序列出仍在采集范围内的公告。
 func (db *DB) SiteAnnouncements(limit int) ([]SiteAnnouncement, error) {
 	if limit <= 0 {
 		limit = 30
 	}
 	rows, err := db.Query(`SELECT `+siteAnnouncementColumns+`
-		FROM site_announcements a LEFT JOIN sites s ON s.id = a.site_id
+		FROM site_announcements a JOIN site_news_sources s ON s.id = a.site_id
 		ORDER BY a.published_at DESC, a.id DESC
 		LIMIT ?`, limit)
 	if err != nil {
@@ -139,11 +146,10 @@ func (db *DB) SiteAnnouncements(limit int) ([]SiteAnnouncement, error) {
 	return out, rows.Err()
 }
 
-// SiteNewsStatus reports what the feed can cover: how many sites publish a
-// notice board the gateway can read, how many of them have said something, and
-// when the gateway last read any of them.
+// SiteNewsStatus 按公告列表的范围统计站点数和最近采集时间。
 func (db *DB) SiteNewsStatus() (reported int, lastFetched string, err error) {
-	row := db.QueryRow(`SELECT COUNT(DISTINCT site_id), COALESCE(MAX(fetched_at),'') FROM site_announcements`)
+	row := db.QueryRow(`SELECT COUNT(DISTINCT a.site_id), COALESCE(MAX(a.fetched_at),'')
+		FROM site_announcements a JOIN site_news_sources s ON s.id = a.site_id`)
 	if err := row.Scan(&reported, &lastFetched); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return 0, "", fmt.Errorf("site news: status: %w", err)
 	}

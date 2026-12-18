@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Download, RefreshCw, Search, Settings2 } from "lucide-react";
+import { Download, RefreshCw, Search, Settings2, Trash2 } from "lucide-react";
 import {
   Button as HeroButton,
   Checkbox as HeroCheckbox,
@@ -10,6 +10,7 @@ import {
 } from "@heroui/react";
 import { ApiError, api } from "../../api/client";
 import type {
+  ChannelOverview,
   SiteObservation,
   SiteProbeAction,
   SiteProbePolicy,
@@ -70,9 +71,11 @@ export function formatObservedPrice(price: SiteObservation["price"]) {
 }
 
 export function SiteObservationWorkspace({
+  channels,
   initialSiteId,
   initialModel = "",
 }: {
+  channels?: ChannelOverview[];
   initialSiteId?: number;
   initialModel?: string;
 }) {
@@ -92,12 +95,20 @@ export function SiteObservationWorkspace({
     applied: boolean;
   } | null>(null);
   const [pruneOpen, setPruneOpen] = useState(false);
+  const [removeSite, setRemoveSite] = useState<Site | null>(null);
   const observations = useQuery({
     queryKey: ["site-observations", hours],
     queryFn: ({ signal }) => service.siteObservations(hours, signal),
     refetchInterval: 60_000,
   });
   const sites = useQuery({ queryKey: ["sites"], queryFn: ({ signal }) => service.sites(signal) });
+  const disconnected = useMemo(() => {
+    if (!channels || !sites.data) return [];
+    const connected = new Set(channels.map(({ channel }) => channel.site_id));
+    return sites.data.filter(
+      (site) => site.platform !== "external-checkin" && !connected.has(site.id),
+    );
+  }, [channels, sites.data]);
   const runtime = useQuery({
     queryKey: ["runtime-settings"],
     queryFn: ({ signal }) => service.runtimeSettings(signal),
@@ -320,8 +331,20 @@ export function SiteObservationWorkspace({
   });
   const prune = useAdminMutation({
     mutationFn: () => service.siteProbeCatalogPrune(),
-    invalidateKeys: INVALIDATE,
+    invalidateKeys: [...INVALIDATE, ["site-news"]],
     onSuccess: () => setPruneOpen(false),
+  });
+  const remove = useAdminMutation({
+    mutationFn: (id: number) => service.deleteDisconnectedSite(id),
+    invalidateKeys: [
+      ...INVALIDATE,
+      ["channel-overviews"],
+      ["credentials"],
+      ["checkin-logs"],
+      ["site-news"],
+    ],
+    toastOnError: false,
+    onSuccess: () => setRemoveSite(null),
   });
   const toggle = useAdminMutation({
     mutationFn: ({ site, automatic }: { site: SiteProbeSiteStatus; automatic: boolean }) => {
@@ -791,6 +814,32 @@ export function SiteObservationWorkspace({
       )}
       <details className="observation-maintenance">
         <summary>{t("modelsPage.siteProbe.maintenance")}</summary>
+        {disconnected.length > 0 ? (
+          <>
+            <p>{t("observation.disconnectedSites")}</p>
+            {disconnected.map((site) => {
+              const label = t("observation.deleteSite", { name: site.name });
+              return (
+                <div className="observation-disconnected" key={site.id}>
+                  <span>
+                    <strong>{site.name}</strong> {site.base_url}
+                  </span>
+                  <Button
+                    variant="quiet"
+                    icon={<Trash2 size={15} />}
+                    title={label}
+                    aria-label={label}
+                    disabled={busy || remove.isPending || prune.isPending}
+                    onClick={() => {
+                      remove.reset();
+                      setRemoveSite(site);
+                    }}
+                  />
+                </div>
+              );
+            })}
+          </>
+        ) : null}
         <Button variant="danger" disabled={busy} onClick={() => setPruneOpen(true)}>
           {t("modelsPage.siteProbe.prune")}
         </Button>
@@ -823,6 +872,16 @@ export function SiteObservationWorkspace({
           <p className="field-hint">{t("observation.importHint")}</p>
           {importCatalog.error ? <ErrorState error={importCatalog.error} /> : null}
         </Dialog>
+      ) : null}
+      {removeSite ? (
+        <ConfirmDialog
+          title={t("observation.deleteSite", { name: removeSite.name })}
+          message={t("observation.deleteSiteConfirm", { url: removeSite.base_url })}
+          pending={remove.isPending}
+          error={remove.error}
+          onConfirm={() => remove.mutate(removeSite.id)}
+          onClose={() => setRemoveSite(null)}
+        />
       ) : null}
       {pruneOpen ? (
         <ConfirmDialog

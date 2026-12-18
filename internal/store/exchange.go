@@ -194,12 +194,17 @@ func (s *ExchangeStore) ImportReplacing(ctx context.Context, items []ExchangeImp
 	return result, nil
 }
 
+// replaceExchangeAssets 在导入事务内清理旧连接及其关联数据。
 func replaceExchangeAssets(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM channels`); err != nil {
 		return fmt.Errorf("exchange replace channels: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM credentials`); err != nil {
 		return fmt.Errorf("exchange replace credentials: %w", err)
+	}
+	// 独立站点没有渠道，删除渠道不会清理它们的公告。
+	if _, err := tx.ExecContext(ctx, `DELETE FROM site_announcements`); err != nil {
+		return fmt.Errorf("exchange replace site announcements: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM sites`); err != nil {
 		return fmt.Errorf("exchange replace sites: %w", err)

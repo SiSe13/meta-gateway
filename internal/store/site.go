@@ -90,7 +90,17 @@ func scanSite(scanner interface {
 }
 
 func (s *SiteStore) List() ([]domain.Site, error) {
-	rows, err := s.db.Query(`SELECT ` + siteSelectColumns + ` FROM sites ORDER BY id`)
+	return s.list(`SELECT ` + siteSelectColumns + ` FROM sites ORDER BY id`)
+}
+
+// ListNewsSources 只返回允许采集公告的站点，不影响探测、签到等其他站点列表。
+func (s *SiteStore) ListNewsSources() ([]domain.Site, error) {
+	return s.list(`SELECT ` + siteSelectColumns + ` FROM site_news_sources ORDER BY id`)
+}
+
+// list 读取使用统一站点投影的查询结果。
+func (s *SiteStore) list(query string) ([]domain.Site, error) {
+	rows, err := s.db.Query(query)
 	if err != nil {
 		return nil, fmt.Errorf("site list: %w", err)
 	}
@@ -210,12 +220,31 @@ func (s *SiteStore) UpdateFields(id int64, name, baseURL, platform, status *stri
 
 // Delete 删除站点及其自有数据，目标不存在时返回 sql.ErrNoRows。
 func (s *SiteStore) Delete(id int64) error {
-	// 站点与渠道的部分历史表没有外键，必须在级联删除渠道前主动清理。
 	tx, err := s.db.Begin()
 	if err != nil {
 		return fmt.Errorf("site delete begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := deleteSiteTx(tx, id); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("site delete commit: %w", err)
+	}
+	s.deleted(id)
+	return nil
+}
+
+// deleted 在事务提交后同步清除站点和级联删除的凭据缓存。
+func (s *SiteStore) deleted(id int64) {
+	s.invalidate(id)
+	if s.onDelete != nil {
+		s.onDelete()
+	}
+}
+
+// deleteSiteTx 在级联删除渠道前，用原渠道 ID 清理没有外键的历史表。
+func deleteSiteTx(tx *sql.Tx, id int64) error {
 	routeIDs, err := routeIDsForChannels(tx, `SELECT DISTINCT rm.route_id
 		FROM route_members rm JOIN channels c ON c.id = rm.channel_id
 		WHERE c.site_id = ?`, id)
@@ -263,13 +292,6 @@ func (s *SiteStore) Delete(id int64) error {
 	}
 	if err := deleteRoutesIfEmpty(tx, routeIDs); err != nil {
 		return fmt.Errorf("site delete empty routes: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("site delete commit: %w", err)
-	}
-	s.invalidate(id)
-	if s.onDelete != nil {
-		s.onDelete()
 	}
 	return nil
 }

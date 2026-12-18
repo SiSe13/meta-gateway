@@ -310,6 +310,24 @@ func (h *AdminHandler) updateSite(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, updated)
 }
 
+// deleteDisconnectedSite 清理指定的历史站点，拒绝级联删除新接入的连接。
+func (h *AdminHandler) deleteDisconnectedSite(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	deleted, err := h.db.DeleteDisconnectedSite(id)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	if !deleted {
+		writeError(w, http.StatusConflict, "site is no longer eligible for cleanup")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
 func (h *AdminHandler) deleteSite(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
 	if !ok {

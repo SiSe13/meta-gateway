@@ -10,9 +10,7 @@ import (
 	"github.com/lan/balbo/internal/domain"
 )
 
-// externalCheckinPlatform marks the site family the check-in page creates for
-// generic external check-in entries. Those sites never have a channel, so the
-// "last channel deleted ⇒ schedule off" rule must leave them alone.
+// 外部签到站点独立于渠道，删除连接时保留。
 const externalCheckinPlatform = "external-checkin"
 
 // ErrChannelSiteDisabled 表示所属站点停用时尝试启用渠道。
@@ -20,11 +18,8 @@ var ErrChannelSiteDisabled = errors.New("cannot enable a channel while its site 
 
 // ChannelStore provides CRUD operations for channels.
 type ChannelStore struct {
-	db *sql.DB
-	// onCredentialsChanged is wired by DB: a channel delete can turn off a
-	// site's check-in schedule with a direct UPDATE, which the credential cache
-	// would otherwise keep serving as still enabled.
-	onCredentialsChanged func()
+	db            *sql.DB
+	onSiteDeleted func(int64)
 }
 
 // channelSelectColumns is the one projection of a channel row: exactly the
@@ -683,35 +678,38 @@ func (s *ChannelStore) MoveGroupToDefault(name string) (int64, error) {
 	return moved, nil
 }
 
-// Delete removes a channel, and with it the site's check-in schedule when this
-// was the site's last channel.
-//
-// The credential a check-in runs with (and its cookie/token) lives on the site,
-// not on the channel, so deleting a connection used to leave checkin_enabled=1
-// behind: the daily job kept calling an upstream the operator had just removed
-// and the check-in page grew one transport failure per day, forever. A schedule
-// belongs to the connection, so the last channel leaving turns it off.
-//
-// Nothing else is deleted. The site, its credentials and its check-in history
-// stay, so re-adding a connection to the same base URL reuses them (site lookup
-// is by base URL) and the operator can switch the schedule back on from the
-// drawer — with the token still in place.
+// Delete 删除连接。普通站点的最后一条连接连同站点及全部凭据一起删除。
 func (s *ChannelStore) Delete(id int64) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return fmt.Errorf("channel delete begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	// 同一事务内判断是否仍有其他连接，停用的连接也需要保留共享数据。
+	var siteID int64
+	err = tx.QueryRow(`SELECT s.id FROM channels c JOIN sites s ON s.id = c.site_id
+		WHERE c.id = ? AND s.platform <> ?
+		AND NOT EXISTS (SELECT 1 FROM channels other WHERE other.site_id = s.id AND other.id <> c.id)`,
+		id, externalCheckinPlatform).Scan(&siteID)
+	if err == nil {
+		if err := deleteSiteTx(tx, siteID); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("channel delete site commit: %w", err)
+		}
+		if s.onSiteDeleted != nil {
+			s.onSiteDeleted(siteID)
+		}
+		return nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("channel delete site: %w", err)
+	}
 	routeIDs, err := routeIDsForChannels(tx,
 		`SELECT DISTINCT route_id FROM route_members WHERE channel_id = ?`, id)
 	if err != nil {
 		return fmt.Errorf("channel delete routes: %w", err)
-	}
-	// Resolve the site before the row is gone: the check-in cleanup below is an
-	// UPDATE over that site's credentials.
-	var siteID sql.NullInt64
-	if err := tx.QueryRow(`SELECT site_id FROM channels WHERE id = ?`, id).Scan(&siteID); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("channel delete site: %w", err)
 	}
 	// Discovered models + route_members cascade via FK.
 	result, err := tx.Exec(`DELETE FROM channels WHERE id = ?`, id)
@@ -725,27 +723,11 @@ func (s *ChannelStore) Delete(id int64) error {
 	if affected == 0 {
 		return sql.ErrNoRows
 	}
-	if siteID.Valid {
-		// Only when no channel remains (other channels keep the site's account
-		// in use) and never for the external check-in family, which has no
-		// channels by design. Reversible: checkin_enabled is a flag, and the
-		// credential itself is untouched.
-		if _, err := tx.Exec(`UPDATE credentials SET checkin_enabled = 0, updated_at = datetime('now')
-			WHERE site_id = ? AND checkin_enabled = 1
-			  AND NOT EXISTS (SELECT 1 FROM channels WHERE site_id = ?)
-			  AND EXISTS (SELECT 1 FROM sites WHERE id = ? AND platform <> ?)`,
-			siteID.Int64, siteID.Int64, siteID.Int64, externalCheckinPlatform); err != nil {
-			return fmt.Errorf("channel delete checkin cleanup: %w", err)
-		}
-	}
 	if err := deleteRoutesIfEmpty(tx, routeIDs); err != nil {
 		return fmt.Errorf("channel delete empty routes: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("channel delete commit: %w", err)
-	}
-	if siteID.Valid && s.onCredentialsChanged != nil {
-		s.onCredentialsChanged()
 	}
 	return nil
 }

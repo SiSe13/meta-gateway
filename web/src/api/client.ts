@@ -356,6 +356,7 @@ export const api = (client: ApiClient) => ({
   setChannelModelAlias: (id: number, model: string, alias: string) =>
     client.post<{ route_id: number }>(`/admin/channels/${id}/model-alias`, { model, alias }),
   sites: (signal?: AbortSignal) => client.getList<Site>("/admin/sites", signal),
+  deleteDisconnectedSite: (id: number) => client.delete(`/admin/sites/${id}/disconnected`),
   createSite: (body: Partial<Site>) => client.post<Site>("/admin/sites", body),
   detectSiteType: (url: string, signal?: AbortSignal) =>
     client.get<{

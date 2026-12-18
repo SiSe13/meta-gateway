@@ -145,6 +145,62 @@ func TestRefreshReadsNewAPISites(t *testing.T) {
 	}
 }
 
+// 同站连接共享公告，删除最后一条连接后停止读取，重新接入后恢复。
+func TestSiteNewsStopsAfterLastChannelDeletion(t *testing.T) {
+	db := openNewsDB(t)
+	var hits atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		_, _ = w.Write([]byte(`{"data":{"announcements":[{"id":1,"content":"notice"}]}}`))
+	}))
+	defer server.Close()
+	siteID := newAPISite(t, db, "luckyg", server.URL, "new-api")
+	addChannel := func(name string) int64 {
+		t.Helper()
+		id, err := db.Channel.Create(&domain.Channel{SiteID: &siteID, Name: name, Status: domain.StatusEnabled})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	first, last := addChannel("first"), addChannel("last")
+	service := sitenews.NewService(db, nil, siteNewsTestClient(t))
+	check := func(wantSites int, wantHits int64) {
+		t.Helper()
+		result, err := service.Refresh(t.Context())
+		if err != nil || result.Sites != wantSites || result.Fetched != wantSites || hits.Load() != wantHits {
+			t.Fatalf("refresh=%+v hits=%d, want sites=%d hits=%d, err=%v", result, hits.Load(), wantSites, wantHits, err)
+		}
+		feed, err := service.Feed(10)
+		if err != nil || len(feed.Items) != wantSites || feed.Sites.Readable != wantSites || feed.Sites.Reported != wantSites || (feed.LastFetched == "") != (wantSites == 0) {
+			t.Fatalf("feed=%+v, want sites=%d, err=%v", feed, wantSites, err)
+		}
+	}
+	check(1, 1)
+	if err := db.Channel.Delete(first); err != nil {
+		t.Fatal(err)
+	}
+	check(1, 2)
+	if err := db.Channel.Delete(last); err != nil {
+		t.Fatal(err)
+	}
+	// 模拟删除前发出的请求晚到，重新接入时不能读到旧缓存或晚到的公告。
+	if added, err := db.UpsertSiteAnnouncements(siteID, []store.SiteAnnouncement{{UpstreamID: "late", Content: "late"}}, time.Now()); err != nil || added != 0 {
+		t.Fatalf("late write added=%d err=%v", added, err)
+	}
+	check(0, 2)
+	oldID := siteID
+	siteID = newAPISite(t, db, "luckyg", server.URL, "new-api")
+	if siteID == oldID {
+		t.Fatal("reconnected site reused the deleted ID")
+	}
+	addChannel("reconnected")
+	if feed, err := service.Feed(10); err != nil || len(feed.Items) != 0 {
+		t.Fatalf("stale feed after reconnect=%+v err=%v", feed, err)
+	}
+	check(1, 3)
+}
+
 func TestSiteNewsRepairsMisdecodedChinese(t *testing.T) {
 	db := openNewsDB(t)
 	const link = "https://example.org/notice/7"

@@ -481,6 +481,19 @@
   font-size: 12px;
   font-weight: 650;
 }
+.observation-disconnected {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.observation-disconnected > .button {
+  flex-shrink: 0;
+  color: var(--danger);
+}
 .site-observation-workspace .observation-maintenance > .button {
   min-height: 30px;
   height: 30px;

@@ -108,7 +108,7 @@ type RefreshResult struct {
 	At      string   `json:"at"`
 }
 
-// Feed returns the stored announcements, newest published first.
+// Feed 返回公告列表，并按同一批可读站点解析链接和统计覆盖范围。
 func (s *Service) Feed(limit int) (Feed, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 200
@@ -117,7 +117,7 @@ func (s *Service) Feed(limit int) (Feed, error) {
 	if err != nil {
 		return Feed{}, err
 	}
-	sites, err := s.db.Site.List()
+	sites, err := s.readableSites()
 	if err != nil {
 		return Feed{}, err
 	}
@@ -134,13 +134,9 @@ func (s *Service) Feed(limit int) (Feed, error) {
 	if err != nil {
 		return Feed{}, err
 	}
-	readable, err := s.readableSites()
-	if err != nil {
-		return Feed{}, err
-	}
 	return Feed{
 		Items:       items,
-		Sites:       SiteCoverage{Readable: len(readable), Reported: reported},
+		Sites:       SiteCoverage{Readable: len(sites), Reported: reported},
 		LastFetched: last,
 	}, nil
 }
@@ -185,11 +181,9 @@ func resolveAnnouncementExtra(raw string, site domain.Site) string {
 	return resolved.String()
 }
 
-// readableSites lists the configured sites whose notice board this gateway can
-// read. The platform decides, exactly as it does for the probe sources: an
-// operator should not have to type /api/status anywhere.
+// readableSites 从当前公告来源中筛选支持公开公告接口的平台。
 func (s *Service) readableSites() ([]domain.Site, error) {
-	sites, err := s.db.Site.List()
+	sites, err := s.db.Site.ListNewsSources()
 	if err != nil {
 		return nil, err
 	}

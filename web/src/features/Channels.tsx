@@ -582,7 +582,15 @@ export function Channels() {
 
   const del = useAdminMutation({
     mutationFn: (id: number) => service.deleteChannel(id),
-    invalidateKeys: [...INVALIDATE],
+    invalidateKeys: [
+      ...INVALIDATE,
+      ["credentials"],
+      ["checkin-logs"],
+      ["site-news"],
+      ["site-probe"],
+      ["site-observations"],
+      ["availability"],
+    ],
     pendingIdOf: (id) => id,
     toastOnError: false,
     onSuccess: (_data, id) => {
@@ -862,6 +870,7 @@ export function Channels() {
     >
       {observationView ? (
         <SiteObservationWorkspace
+          channels={overviews.data}
           initialSiteId={Number(params.get("site")) || undefined}
           initialModel={params.get("model") || ""}
         />

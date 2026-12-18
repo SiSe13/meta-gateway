@@ -7,7 +7,7 @@
 鉴权：`Authorization: Bearer <session_token>`，由 `POST /admin/session` 换取。`/admin/session` 本身与少数公开入口除外。
 除特别说明外，请求与响应都是 JSON；请求体上限由 `MAX_ADMIN_BODY_BYTES` 约束。
 
-共 **276** 条注册、**222** 个路径、Delete、Get、Patch、Post、Put 方法。
+共 **277** 条注册、**223** 个路径、Delete、Get、Patch、Post、Put 方法。
 
 ## /admin/(root) · 1 条
 
@@ -549,7 +549,7 @@
 | --- | --- | --- |
 | `Get` | `/admin/sitemap.xml` | handleSitemap |
 
-## /admin/sites · 8 条
+## /admin/sites · 9 条
 
 | 方法 | 路径 | handler |
 | --- | --- | --- |
@@ -558,6 +558,7 @@
 | `Delete` | `/admin/sites/{id}` | deleteSite |
 | `Get` | `/admin/sites/{id}` | getSite |
 | `Put` | `/admin/sites/{id}` | updateSite |
+| `Delete` | `/admin/sites/{id}/disconnected` | deleteDisconnectedSite |
 | `Get` | `/admin/sites/{siteId}/credentials` | listCredentials |
 | `Post` | `/admin/sites/{siteId}/credentials` | createCredential |
 | `Post` | `/admin/sites/{siteId}/credentials/{id}/reveal` | revealCredentialSecret |

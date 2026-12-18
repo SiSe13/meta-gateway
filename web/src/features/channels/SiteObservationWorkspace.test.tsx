@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { SiteObservations, SiteProbeSiteStatus } from "../../api/types";
+import type { ChannelOverview, SiteObservations, SiteProbeSiteStatus } from "../../api/types";
 import { I18nProvider } from "../../i18n";
 import { SessionProvider } from "../../session";
 import { ToastProvider } from "../../toast";
@@ -93,6 +93,7 @@ function backend({
     third_party: thirdParty,
   };
   const save = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => json({ id: 1 }));
+  const remove = vi.fn(async () => json({ status: "deleted" }));
   const collect = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
     json(collectResult),
   );
@@ -129,6 +130,7 @@ function backend({
       const path = new URL(String(input), "http://localhost").pathname;
       if (path === "/admin/site-probe/observations")
         return failure ? json({ error: "read failed" }, 500) : json(data);
+      if (path === "/admin/sites/2/disconnected" && init?.method === "DELETE") return remove();
       if (path === "/admin/sites")
         return json([
           {
@@ -138,6 +140,8 @@ function backend({
             probe_auto: true,
             probe_source_enabled: false,
           },
+          { id: 2, name: "luckyg", platform: "new-api", base_url: "https://closed.example" },
+          { id: 3, name: "External", platform: "external-checkin" },
         ]);
       if (path === "/admin/runtime-settings")
         return json({ editable: { site_probe_interval_seconds: 900 } });
@@ -150,7 +154,7 @@ function backend({
       return json({});
     }),
   );
-  return { save, collect, apply, report, createRoute, modelChannels };
+  return { save, collect, apply, report, createRoute, modelChannels, remove };
 }
 function json(value: unknown, status = 200) {
   return new Response(JSON.stringify(value), {
@@ -158,7 +162,7 @@ function json(value: unknown, status = 200) {
     headers: { "Content-Type": "application/json" },
   });
 }
-function mount() {
+function mount(channels?: ChannelOverview[]) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -169,7 +173,7 @@ function mount() {
         <ToastProvider>
           <SessionProvider>
             <MemoryRouter>
-              <SiteObservationWorkspace />
+              <SiteObservationWorkspace channels={channels} />
             </MemoryRouter>
           </SessionProvider>
         </ToastProvider>
@@ -188,6 +192,20 @@ afterEach(() => {
   clients.forEach((client) => client.clear());
   clients.length = 0;
   vi.unstubAllGlobals();
+});
+it("confirms only the selected disconnected site and protects disabled connections", async () => {
+  const { remove } = backend();
+  mount([{ channel: { site_id: 1, status: "disabled" } } as ChannelOverview]);
+  fireEvent.click(document.querySelector(".observation-maintenance summary")!);
+  const button = await screen.findByRole("button", { name: "Delete site luckyg" });
+  expect(screen.getAllByRole("button", { name: /^Delete site / })).toHaveLength(1);
+  fireEvent.click(button);
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("https://closed.example");
+  expect(dialog).toHaveTextContent("all its credentials");
+  expect(remove).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+  await waitFor(() => expect(remove).toHaveBeenCalledTimes(1));
 });
 it("lists every collected record independently of local route rows", async () => {
   const actions = backend();

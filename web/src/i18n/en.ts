@@ -1349,7 +1349,7 @@ export const en: Dict = {
   "channels.detailKicker": "Upstream connection",
   "channels.deleteTitle": "Delete connection",
   "channels.deleteMsg":
-    "Delete {name}? Its models will be removed from the gateway. If this is the site's last connection, scheduled check-in is turned off too (its history is kept).",
+    "Delete {name}? Its models will be removed from the gateway. If this is the site's last connection, the site, all credentials, check-in history, announcements and probe data will also be permanently deleted.",
   "channels.createdAndSynced": "{name} saved and fetched {models} models.",
   "channels.refreshResult": "{name}: fetched {models} models.",
   "channels.probeResult": "{name}: test ok, {models} models, {latency} ms.",
@@ -1874,7 +1874,11 @@ export const en: Dict = {
   "modelsPage.siteProbe.catalogImporting": "Importing and collecting…",
   "modelsPage.siteProbe.catalogDone":
     "Matched and enabled {matched} of your sites ({skipped} already had a custom source and were skipped); the first collection succeeded for {collected} and failed for {failed} (failures are usually sites without public probe data; the next round retries). {unmatched} directory entries have no channel on this gateway and were not imported.",
-  "modelsPage.siteProbe.prune": "Remove sites with no channel",
+  "modelsPage.siteProbe.prune": "Remove all empty sites",
+  "observation.disconnectedSites": "Sites without connections",
+  "observation.deleteSite": "Delete site {name}",
+  "observation.deleteSiteConfirm":
+    "Permanently delete {url} and all its credentials, check-in history, announcements and probe data? This cannot be undone.",
   "modelsPage.siteProbe.pruned": "removed {removed}",
   "modelsPage.siteProbe.pruneHint":
     "Only sites with neither a channel nor a credential are deleted (the empty shells a directory import can leave behind); a site you route through is never touched.",

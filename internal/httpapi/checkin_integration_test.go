@@ -231,8 +231,12 @@ func TestCheckinAdminWorkflow(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("logs after delete status=%d body=%s", status, raw)
 	}
-	if err := json.Unmarshal(raw, &logs); err != nil || len(logs) != 2 {
-		t.Fatalf("history changed after deleted connection batch: %s err=%v", raw, err)
+	if err := json.Unmarshal(raw, &logs); err != nil || len(logs) != 0 {
+		t.Fatalf("history survived last connection deletion: %s err=%v", raw, err)
+	}
+	status, _ = requestJSON(http.MethodPost, fmt.Sprintf("/admin/checkin/credentials/%d/run", credentialID), nil, true)
+	if status != http.StatusNotFound {
+		t.Fatalf("deleted credential check-in status=%d", status)
 	}
 }
 

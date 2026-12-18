@@ -141,3 +141,77 @@ func TestSiteAnnouncementsSkipUnusableRows(t *testing.T) {
 		t.Fatalf("status = (%d, %q), want one reported site and a fetch stamp", reported, last)
 	}
 }
+
+// 旧版删除路径可能只移除站点，孤立公告不能占用列表和统计名额。
+func TestSiteAnnouncementsIgnoreRowsForDeletedSites(t *testing.T) {
+	db := openTestDB(t)
+	siteID := newsFixture(t, db, "deleted-site")
+	if _, err := db.Exec(`INSERT INTO site_announcements
+		(site_id, upstream_id, content, published_at, first_seen_at, fetched_at)
+		VALUES (?, 'old', 'stale notice', '2026-10-01', '2026-10-01', '2026-10-01')`,
+		siteID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`DELETE FROM sites WHERE id = ?`, siteID); err != nil {
+		t.Fatal(err)
+	}
+
+	feed, err := db.SiteAnnouncements(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(feed) != 0 {
+		t.Fatalf("feed = %+v, want no rows for a deleted site", feed)
+	}
+	reported, last, err := db.SiteNewsStatus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reported != 0 || last != "" {
+		t.Fatalf("status = (%d, %q), want no deleted-site coverage", reported, last)
+	}
+}
+
+// 验证旧库升级只暂停无连接的账号站点，保留正常来源与存量公告。
+func TestSiteNewsUpgrade(t *testing.T) {
+	db, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`DROP VIEW site_news_sources;
+		ALTER TABLE sites DROP COLUMN news_requires_channel;
+		DELETE FROM schema_migrations WHERE name='167_prune_orphaned_site_news.sql'`); err != nil {
+		t.Fatal(err)
+	}
+	detached, credential := checkinFixture(t, db, "new-api")
+	connected := createSiteWithChannel(t, db, "connected")
+	standalone := newsFixture(t, db, "standalone")
+	deleted := newsFixture(t, db, "deleted")
+	if _, err := db.Exec(`INSERT INTO site_announcements
+		(site_id, upstream_id, content, published_at, first_seen_at, fetched_at)
+		SELECT id, '1', 'notice', '2026-01-01', '2026-01-01', '2026-01-01' FROM sites`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`DELETE FROM sites WHERE id=?`, deleted); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Migrate(db.DB); err != nil {
+		t.Fatal(err)
+	}
+	sources, err := db.Site.ListNewsSources()
+	if err != nil || len(sources) != 2 || sources[0].ID != connected || sources[1].ID != standalone {
+		t.Fatalf("sources=%v err=%v", sources, err)
+	}
+	if reported, _, err := db.SiteNewsStatus(); err != nil || reported != 2 {
+		t.Fatalf("reported=%d err=%v", reported, err)
+	}
+	createChannel(t, db, detached, credential)
+	if reported, _, err := db.SiteNewsStatus(); err != nil || reported != 3 {
+		t.Fatalf("reported after reconnect=%d err=%v", reported, err)
+	}
+	var count int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM site_announcements`).Scan(&count); err != nil || count != 3 {
+		t.Fatalf("stored notices=%d err=%v", count, err)
+	}
+}
