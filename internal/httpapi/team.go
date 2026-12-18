@@ -116,8 +116,9 @@ type TeamHandler struct {
 	globalLoginLimiter *ratelimit.Limiter
 	userLimiter        *groupRateLimiter
 	// keyInFlight 返回令牌当前正在处理的请求数。
-	keyInFlight     func(int64) int
-	requestDefaults func() TeamRequestDefaults
+	keyInFlight            func(int64) int
+	refreshUserConcurrency func(int64)
+	requestDefaults        func() TeamRequestDefaults
 	// outboundProxy reports the operator's outbound proxy. Empty means direct.
 	outboundProxy func() string
 	// deploymentAdmin reports the configured deployment administrator — the
@@ -134,6 +135,14 @@ type TeamHandler struct {
 // SetKeyInFlightProvider 设置个人令牌并发数的数据源。
 func (h *TeamHandler) SetKeyInFlightProvider(provider func(int64) int) {
 	h.keyInFlight = provider
+}
+
+func (h *TeamHandler) concurrencyChanged(userIDs ...int64) {
+	if h.refreshUserConcurrency != nil {
+		for _, id := range userIDs {
+			h.refreshUserConcurrency(id)
+		}
+	}
 }
 
 func NewTeamHandler(db *store.DB, enc *crypto.Encrypter) *TeamHandler {

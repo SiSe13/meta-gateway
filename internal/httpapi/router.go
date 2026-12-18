@@ -405,6 +405,7 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 	adminHandler.SetKeyInFlightProvider(proxyService.KeyInFlight)
 	adminHandler.keyActivity = proxyService.ActiveKeys
 	teamHandler.SetKeyInFlightProvider(proxyService.KeyInFlight)
+	teamHandler.refreshUserConcurrency = proxyService.RefreshUserConcurrency
 	adminHandler.SetGCService(gcService)
 	// Global outbound proxy (runtime setting proxy_url, hot-swappable): the
 	// transport's proxy hook resolves per-request channel overrides first.

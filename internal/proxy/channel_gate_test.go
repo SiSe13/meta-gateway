@@ -121,6 +121,40 @@ func TestChannelGateLimitIncreaseWakesExistingWaiter(t *testing.T) {
 	g.Release(3, third)
 }
 
+func TestChannelGateStaleSnapshotCannotUndoUserConcurrencyChange(t *testing.T) {
+	g := NewChannelGate()
+	limit := 1
+	g.loadLimit = func(context.Context, int64) (int, error) { return limit, nil }
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	first, err := g.Acquire(ctx, 7, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Release(7, first)
+	limit = 2
+	if err := g.refreshLimit(ctx, 7); err != nil {
+		t.Fatal(err)
+	}
+	second, err := g.Acquire(ctx, 7, 1)
+	if err != nil {
+		t.Fatalf("old snapshot undid the increase: %v", err)
+	}
+	limit = 1
+	if err := g.refreshLimit(ctx, 7); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.InFlight(7); got != 2 {
+		t.Fatalf("decrease interrupted existing requests: in flight = %d", got)
+	}
+	g.Release(7, second)
+	wait, stop := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer stop()
+	if _, err := g.Acquire(wait, 7, 2); err != context.DeadlineExceeded {
+		t.Fatalf("old snapshot undid the decrease: %v", err)
+	}
+}
+
 func TestChannelGateLimitDecreaseWaitsForExistingHolders(t *testing.T) {
 	g := NewChannelGate()
 	first, _ := g.Acquire(context.Background(), 8, 2)

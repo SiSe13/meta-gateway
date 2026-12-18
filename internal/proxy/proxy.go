@@ -4,6 +4,7 @@ package proxy
 import (
 	"context"
 	"errors"
+	"log"
 	"maps"
 	"net/http"
 	"strings"
@@ -445,7 +446,17 @@ func New(selector Selector, upstream Relay, db *store.DB, enc *crypto.Encrypter,
 	service.cooldownNs.Store(int64(cooldown))
 	service.gate = NewChannelGate()
 	service.userGate = NewChannelGate()
+	if db != nil {
+		service.userGate.loadLimit = db.DownstreamKey.TeamConcurrencyLimit
+	}
 	return service
+}
+
+// RefreshUserConcurrency 在调额事务提交后重新检查现有队列，无需等待下一次请求。
+func (s *Service) RefreshUserConcurrency(userID int64) {
+	if err := s.userGate.refreshLimit(context.Background(), userID); err != nil {
+		log.Printf("proxy: refresh concurrency user_id=%d: %v", userID, err)
+	}
 }
 
 // SetAutoDisableThreshold enables channel auto-disable after N consecutive

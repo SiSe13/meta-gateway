@@ -504,6 +504,9 @@ func (h *TeamHandler) redeemCredit(w http.ResponseWriter, r *http.Request) {
 		teamFail(w, 500, "save_failed")
 		return
 	}
+	if quotaConcurrent > 0 {
+		h.concurrencyChanged(p.User.ID)
+	}
 	h.audit(r, "team.code.redeem", codeID)
 	var total, used int64
 	var costTotal, costUsed float64

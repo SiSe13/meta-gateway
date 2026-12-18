@@ -1,12 +1,20 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"time"
 
 	"github.com/lan/balbo/internal/domain"
 )
+
+// TeamConcurrencyLimit 读取已提交的账户上限，用于校验可能过期的鉴权快照。
+func (s *DownstreamKeyStore) TeamConcurrencyLimit(ctx context.Context, userID int64) (int, error) {
+	var limit int
+	err := s.db.QueryRowContext(ctx, `SELECT max_concurrent FROM team_users WHERE id=?`, userID).Scan(&limit)
+	return limit, err
+}
 
 // ResolveTeamAccess deliberately bypasses the key cache. Mode, account and
 // grants are checked for every new team request; changes cannot leave stale

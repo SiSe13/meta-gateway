@@ -351,6 +351,7 @@ func (h *TeamHandler) adjustUserConcurrency(w http.ResponseWriter, r *http.Reque
 		teamFail(w, 500, "save_failed")
 		return
 	}
+	h.concurrencyChanged(u.ID)
 	h.audit(r, "team.user.concurrency", u.ID)
 	teamJSON(w, 200, map[string]any{"ok": true})
 }
@@ -627,6 +628,9 @@ func (h *TeamHandler) updateUser(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		teamFail(w, 500, "save_failed")
 		return
+	}
+	if updated.MaxConcurrent != previousMaxConcurrent {
+		h.concurrencyChanged(u.ID)
 	}
 	h.audit(r, "team.user.update", u.ID)
 	teamJSON(w, 200, updated)

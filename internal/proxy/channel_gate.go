@@ -10,9 +10,10 @@ import (
 // stable gate for its entire lifetime so changing the configured limit never
 // abandons holders or waiters from the previous limit.
 type ChannelGate struct {
-	mu    sync.Mutex
-	gates map[int64]*gate
-	gen   uint64
+	mu        sync.Mutex
+	gates     map[int64]*gate
+	gen       uint64
+	loadLimit func(context.Context, int64) (int, error)
 }
 
 type gate struct {
@@ -54,6 +55,15 @@ func (g *ChannelGate) Acquire(ctx context.Context, channelID int64, limit int) (
 
 	gt.mu.Lock()
 	if gt.limit != limit {
+		// 旧请求可能在调额后才完成鉴权。仅在上限不同的时候核对数据库，避免回写旧值。
+		if g.loadLimit != nil {
+			current, err := g.loadLimit(ctx, channelID)
+			if err != nil {
+				gt.mu.Unlock()
+				return 0, err
+			}
+			limit = current
+		}
 		gt.limit = limit
 		gt.dispatchLocked()
 	}
@@ -85,6 +95,25 @@ func (g *ChannelGate) Acquire(ctx context.Context, channelID int64, limit int) (
 		gt.mu.Unlock()
 		return 0, ctx.Err()
 	}
+}
+
+func (g *ChannelGate) refreshLimit(ctx context.Context, id int64) error {
+	g.mu.Lock()
+	gt := g.gates[id]
+	g.mu.Unlock()
+	if gt == nil || g.loadLimit == nil {
+		return nil
+	}
+	// 同一用户的并发调整按锁内读取的最新值生效，避免多次保存的通知乱序。
+	gt.mu.Lock()
+	defer gt.mu.Unlock()
+	limit, err := g.loadLimit(ctx, id)
+	if err != nil {
+		return err
+	}
+	gt.limit = limit
+	gt.dispatchLocked()
+	return nil
 }
 
 func (gt *gate) hasCapacityLocked() bool {

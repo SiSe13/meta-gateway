@@ -636,6 +636,7 @@ func (h *TeamHandler) bulkUsers(w http.ResponseWriter, r *http.Request) {
 			teamFail(w, 500, "save_failed")
 			return
 		}
+		h.concurrencyChanged(eligible...)
 		h.auditEach(r, "team.users.concurrency", eligible)
 		teamJSON(w, 200, map[string]any{"updated": len(eligible)})
 	case "revoke_sessions":

@@ -147,6 +147,79 @@ func (e *teamTestEnv) member(name, role string) *teamTestBrowser {
 	return b
 }
 
+func TestTeamConcurrencyIncreaseWakesQueuedRequests(t *testing.T) {
+	e := newTeamTestEnv(t)
+	e.enable()
+	var arrived atomic.Int32
+	release := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		arrived.Add(1)
+		<-release
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"id":"test","choices":[{"message":{"role":"assistant","content":"ok"}}]}`)
+	}))
+	defer upstream.Close()
+	secret, _ := e.enc.Encrypt([]byte("upstream-secret"))
+	site, _ := e.db.Site.Create(&domain.Site{Name: "Upstream", Status: domain.StatusEnabled})
+	cred, _ := e.db.Credential.Create(&domain.Credential{SiteID: site, Kind: "api_key", SecretEnc: []byte(secret), Status: domain.StatusEnabled})
+	channel, err := e.db.Channel.Create(&domain.Channel{SiteID: &site, CredentialID: &cred, Name: "up", BaseURL: upstream.URL, TypeHint: "openai", MaxConcurrent: 12, Status: domain.StatusEnabled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	route, _ := e.db.Route.Create(&domain.Route{ModelPattern: "team-model", Enabled: true})
+	member, _ := e.db.RouteMember.Create(&domain.RouteMember{RouteID: route, ChannelID: channel, Weight: 100, Enabled: true})
+	e.admin("PUT", "/admin/team/policies/1", TeamPolicy{ID: 1, Name: "Granted", Models: []string{"team-model"}, MemberIDs: []int64{member}}, 200)
+	alice := e.member("alice", "member")
+	_, token := alice.key("app")
+	var requests sync.WaitGroup
+	defer requests.Wait()
+	defer close(release)
+	for range 10 {
+		req, err := http.NewRequest("POST", e.server.URL+"/v1/chat/completions", strings.NewReader(`{"model":"team-model","messages":[{"role":"user","content":"hi"}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		requests.Go(func() {
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Errorf("relay status = %d", resp.StatusCode)
+			}
+		})
+	}
+	// 令牌计数包含排队中的请求。等十个请求都进入网关后再扩容，避免新请求触发刷新。
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var keys []struct {
+			Count int `json:"current_concurrent"`
+		}
+		if err := json.Unmarshal(alice.request("GET", "/me/keys", nil, 200), &keys); err != nil {
+			t.Fatal(err)
+		}
+		if len(keys) == 1 && keys[0].Count == 10 && arrived.Load() == 5 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("before increase: keys=%v upstream=%d, want 10 and 5", keys, arrived.Load())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	e.admin("POST", fmt.Sprintf("/admin/team/users/%d/concurrency", alice.userID), map[string]int{"amount": 5}, 200)
+	deadline = time.Now().Add(3 * time.Second)
+	for arrived.Load() < 10 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := arrived.Load(); got != 10 {
+		t.Fatalf("after increase: upstream=%d, want 10 before any request completes", got)
+	}
+}
+
 func TestTeamAccountQuotaErrorPrecedesUserRateLimit(t *testing.T) {
 	e := newTeamTestEnv(t)
 	e.enable()
