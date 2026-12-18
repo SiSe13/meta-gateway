@@ -75,6 +75,9 @@ func channelProjectionFixture(t *testing.T, db *store.DB) (routeID, channelID in
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.Exec(`UPDATE channels SET upstream_protocol_models=? WHERE id=?`, `{"model-projection":"messages"}`, channelID); err != nil {
+		t.Fatal(err)
+	}
 	routeID, err = db.Route.Create(&domain.Route{
 		ModelPattern: "model-projection", Enabled: true, RoutingMode: domain.RoutingModeAuto,
 	})
@@ -111,6 +114,7 @@ func assertProjectedChannel(t *testing.T, label string, ch domain.Channel) {
 		{"payload_rules", ch.PayloadRules, `[{"name":"cap","match":{},"actions":[]}]`},
 		{"stream_policy", ch.StreamPolicy, "buffer"},
 		{"responses_to_chat_models", ch.ResponsesToChatModels, "model-projection,second"},
+		{"upstream_protocol_models", ch.UpstreamProtocolModels, `{"model-projection":"messages"}`},
 		{"proxy_url", ch.ProxyURL, "http://127.0.0.1:7897"},
 		{"header_override", ch.HeaderOverride, `{"x-tenant":"acme"}`},
 		{"system_prompt", ch.SystemPrompt, "be terse"},

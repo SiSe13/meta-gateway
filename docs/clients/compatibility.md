@@ -11,14 +11,17 @@
 | 输入协议 | 上游协议与路径 | 输出协议 | 已实现的转换与主要边界 |
 | --- | --- | --- | --- |
 | OpenAI Chat | OpenAI 兼容渠道：原路径与正文透传 | OpenAI Chat | 网关不重塑 Chat 正文或响应。上游路径、模型别名等仍受路由配置影响。 |
+| OpenAI Chat | 指定 Responses | OpenAI Chat | 将消息转换为 Responses 输入，将文本、函数调用、用量及流式事件映回 Chat。 |
 | OpenAI Chat | Anthropic Messages：`/v1/messages` | OpenAI Chat | 映射常用采样参数、文本、function 工具声明、工具调用与工具结果；Anthropic 的文本块会被合并为文本，图像等非文本内容不完整保留。 |
 | OpenAI Chat | Gemini `generateContent` | OpenAI Chat | 转换文本消息、系统指令、温度、top-p、最大输出 token、停止序列；另支持 OpenAI 形态的 embeddings 请求。Chat 工具声明与工具结果不支持；多模态内容不会完整映射。流式只覆盖 Chat。 |
 | Anthropic Messages | OpenAI Chat Completions | Anthropic Messages | 将文本和 function 工具声明、`tool_use`、`tool_result` 转为 Chat 形态，再把回答和流式事件映回 Messages。图像、思考签名、引用等没有完整的 Chat 对应语义。 |
 | Anthropic Messages | Anthropic Messages：原生路径 | Anthropic Messages | 正文、响应和事件流透传；原生 `messages/count_tokens` 请求交给上游处理，不做本地 token 计数。 |
-| Responses | OpenAI Responses：原生端点可用时优先 | Responses | 原生端点优先透传。若上游明确不提供该端点，网关可改走 Chat 转换路径。 |
+| Anthropic Messages | 指定 Responses | Anthropic Messages | 经 Chat 中间格式转换文本、函数工具及事件流，受两段转换的共同限制。 |
+| Responses | OpenAI Responses | Responses | 原生端点优先透传。仅在自动模式下，上游明确不提供该端点时才可回退到 Chat。 |
 | Responses | OpenAI Chat Completions | Responses | 将文本、URL 图片、function 工具及文本工具结果映射到 Chat，并把回答、function 调用和流式事件映回 Responses。 |
-| Responses | Anthropic Messages | Responses | 经 Chat 中间格式转换，再由 Anthropic 适配器映射；保留文本和 function 工具主路径，不具备原生 Responses 的存储状态语义。 |
-| Responses | Gemini `generateContent` | Responses | 经 Chat 中间格式转换；实际可用范围受 Gemini 适配器限制，当前不支持工具调用，内容按文本转换。 |
+| Responses | 指定 Messages | Responses | 经 Chat 中间格式转换，再由 Anthropic 适配器映射，保留文本和 function 工具主路径，不具备原生 Responses 的存储状态语义。 |
+
+自动模式下，Responses 请求仅支持 OpenAI 兼容渠道。对于只提供 `/v1/messages` 的模型，请在路由成员上指定 Messages。
 
 `POST /v1/responses/compact` 仅做原生 Responses 透传：网关将原始请求发给同一路由的上游 `/v1/responses/compact`，并保留上游成功响应或错误状态与正文。该接口不转换为 Chat，也不做跨渠道重试，因为压缩依赖该上游的 Responses 会话语义。
 
@@ -43,4 +46,4 @@ Responses 的原生端点探测和回退行为、以及带状态输入的拒绝�
 
 协议注册表只为已登记的协议对提供专用正文、响应和 SSE 转换。未登记对在注册表回退中只尝试改写 JSON 正文里的 `model` 字段；其余正文、路径、响应和流都原样透传。**这不是协议转换保证**，请求仍可能被上游拒绝。
 
-部分请求会由运行时组合下游协议段与上游适配器，而不是直接调用同名注册表项。组合路径的能力是各段能力的交集；例如 Anthropic 或 Responses 输入经 Gemini 时，仍会受 Chat 中间格式和 Gemini 适配器的限制。增加或修改协议能力时，应同时更新注册表、适配器边界测试和本文矩阵。
+部分请求会由运行时组合下游协议段与上游适配器。组合路径的能力是各段能力的交集，例如 Anthropic 输入经 Gemini 时，仍会受 Chat 中间格式和 Gemini 适配器的限制。增加或修改协议能力时，应同时更新注册表、适配器边界测试和本文矩阵。

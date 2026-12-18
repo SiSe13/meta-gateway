@@ -1195,8 +1195,6 @@ export const en: Dict = {
   "channels.surface.client.responses": "Responses",
   "channels.surface.client.messages": "Anthropic",
   "channels.surface.translated": "{clients} clients → rewritten to {target}",
-  "channels.surface.modelChat":
-    "{clients} clients → selected models use {target} directly, others try native Responses first",
   "channels.surface.nativeFallback":
     "{clients} clients → sent in the native Responses shape first, rewritten to {target} on 404/405",
   "channels.namePlaceholder": "Optional display name",
@@ -1398,12 +1396,6 @@ export const en: Dict = {
   "channels.payloadRules": "Payload rules (body rewrite)",
   "channels.maxConcurrent": "Max concurrent",
   "channels.streamPolicy": "Stream policy",
-  "channels.responsesToChat": "Direct Chat models for Responses",
-  "channels.responsesToChatPick": "Choose models ({n} selected)",
-  "channels.responsesToChatPlaceholder":
-    "Comma-separated upstream model names, empty for automatic selection",
-  "channels.responsesToChatHint":
-    "Matches exact upstream model names after alias mapping on this OpenAI-compatible channel. Other models try native Responses first. Stored conversations and server-side tools require native Responses.",
   "channels.streamPolicyHint":
     "Overrides the client's stream choice for this channel. Effective for OpenAI-shaped chat exchanges only (native Anthropic passthrough and the Responses API are exempt). Force stream: non-streaming clients receive an aggregated completion; force non-stream: streaming clients receive a one-shot synthesized SSE replay. Default follows the client.",
   "channels.streamPolicyDefault": "Follow client",
@@ -3231,14 +3223,16 @@ export const en: Dict = {
   "routing.singleModeRestore": "Restore auto",
   "routing.pinChip": "PINNED",
   "routing.bulkSelect": "Bulk select",
-  "routing.chatMode": "Send Responses as Chat",
-  "routing.autoMode": "Restore automatic Responses",
-  "routing.chatBadge": "Direct Chat",
-  "routing.chatHint":
-    "Aliases and groups sharing this channel and upstream model share this setting.",
-  "routing.chatUnavailable": "Select OpenAI-compatible channels with exact upstream model names.",
-  "routing.chatSaved": "Set Responses to Chat for {n} members",
-  "routing.autoSaved": "Restored automatic Responses for {n} members",
+  "routing.upstreamProtocolUnavailable": "An exact upstream model name is required.",
+  "routing.upstreamProtocolLabel": "Upstream protocol",
+  "routing.upstreamProtocolChoose": "Choose upstream protocol",
+  "routing.upstreamProtocolHint":
+    "Applies to upstream requests only. Aliases and groups sharing this channel and upstream model share this setting.",
+  "routing.upstreamProtocol.auto": "Automatic",
+  "routing.upstreamProtocol.responses": "Responses",
+  "routing.upstreamProtocol.chat": "Chat",
+  "routing.upstreamProtocol.messages": "Messages",
+  "routing.upstreamProtocolSaved": "Set upstream protocol to {protocol} for {n} members",
   "routing.bulkSelected": "{count} selected",
   "routing.bulkEnable": "Enable selected channels",
   "routing.bulkDisable": "Disable selected channels",

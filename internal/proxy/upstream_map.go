@@ -285,15 +285,19 @@ func (m UpstreamMap) ReshapeResponse(raw []byte, path string, adapter adapters.F
 	if err != nil {
 		return nil, err
 	}
+	return m.mapClientResponse(transformed, path), nil
+}
+
+func (m UpstreamMap) mapClientResponse(transformed []byte, path string) []byte {
 	if len(m.ResponseMap) == 0 {
-		return transformed, nil
+		return transformed
 	}
 	mapped, _, mapErr := m.MapResponse(transformed)
 	if mapErr != nil {
 		// Advisory: a mapping typo must not fail the relay call.
 		log.Printf("proxy: response map path=%s: %v", path, mapErr)
 	}
-	return mapped, nil
+	return mapped
 }
 
 // Raw-frame paths ("[chat/completions]") are rejected by the validator with a

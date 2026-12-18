@@ -80,8 +80,7 @@ func convertSuccessBody(result *relay.Result, in convertInput) *relay.Result {
 			result.Header.Set("Content-Type", "text/event-stream")
 		}
 	}
-	// N×M matrix path: the (anthropic → family) pair's Response/Stream modes
-	// convert upstream output back to the Anthropic contract.
+	// 协议转换完成后，字段映射始终针对客户端收到的文档。
 	//
 	// A failed stream-policy conversion above replaced result with an error that
 	// carries NO body, so the outer body check no longer holds here: every branch
@@ -101,9 +100,10 @@ func convertSuccessBody(result *relay.Result, in convertInput) *relay.Result {
 					StatusCode: adapterErrorStatus(convErr, http.StatusBadGateway),
 					Header:     result.Header,
 					LatencyMs:  result.LatencyMs,
-					Err:        fmt.Errorf("proxy: anthropic response: %w", convErr),
+					Err:        fmt.Errorf("proxy: %s response: %w", in.effectivePath, convErr),
 				}
 			} else {
+				converted = in.channelMap.mapClientResponse(converted, in.effectivePath)
 				result = replaceBody(result, in.effectivePath, in.adapter.Name(), converted)
 			}
 		}

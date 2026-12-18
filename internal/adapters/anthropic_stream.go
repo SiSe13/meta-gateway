@@ -16,12 +16,7 @@ type AnthropicToOpenAIStream struct {
 	streamSource
 	frames sseFrameReader
 
-	// pending holds already-formatted OpenAI SSE bytes ready to return.
-	pending bytes.Buffer
-
-	messageID string
-	model     string
-	created   int64
+	chatStreamWriter
 	roleSent  bool
 	done      bool
 	sourceErr error
@@ -36,9 +31,9 @@ type AnthropicToOpenAIStream struct {
 // NewAnthropicToOpenAIStream wraps an Anthropic SSE body.
 func NewAnthropicToOpenAIStream(source io.ReadCloser) *AnthropicToOpenAIStream {
 	return &AnthropicToOpenAIStream{
-		streamSource: newStreamSource(source),
-		frames:       newSSEFrameReader(source, true),
-		created:      time.Now().Unix(),
+		streamSource:     newStreamSource(source),
+		frames:           newSSEFrameReader(source, true),
+		chatStreamWriter: chatStreamWriter{created: time.Now().Unix()},
 	}
 }
 
@@ -340,7 +335,14 @@ func intFromAny(value any) int {
 	}
 }
 
-func (s *AnthropicToOpenAIStream) writeChunk(delta map[string]any, finishReason any, usage map[string]any) {
+type chatStreamWriter struct {
+	pending   bytes.Buffer
+	messageID string
+	model     string
+	created   int64
+}
+
+func (s *chatStreamWriter) writeChunk(delta map[string]any, finishReason any, usage map[string]any) {
 	if s.messageID == "" {
 		s.messageID = fmt.Sprintf("chatcmpl-%d", time.Now().UnixNano())
 	}
@@ -369,6 +371,6 @@ func (s *AnthropicToOpenAIStream) writeChunk(delta map[string]any, finishReason 
 	s.pending.WriteString("\n\n")
 }
 
-func (s *AnthropicToOpenAIStream) emitDone() {
+func (s *chatStreamWriter) emitDone() {
 	s.pending.WriteString("data: [DONE]\n\n")
 }

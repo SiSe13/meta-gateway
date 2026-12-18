@@ -224,6 +224,10 @@ type Channel struct {
 	StreamPolicy string `json:"stream_policy,omitempty"`
 	// 逗号分隔的上游模型真名。仅列出的模型首次发送时直接转 Chat。
 	ResponsesToChatModels string `json:"responses_to_chat_models,omitempty"`
+	// UpstreamProtocolModels stores per-upstream-model protocol overrides.
+	// Keys are exact upstream model names; values are auto, responses, chat,
+	// or messages.
+	UpstreamProtocolModels string `json:"-"`
 	// ProxyURL is the per-channel outbound HTTP(S) proxy; empty inherits the
 	// global proxy (runtime setting proxy_url).
 	ProxyURL string `json:"proxy_url,omitempty"`
@@ -318,6 +322,40 @@ func (c *Channel) DirectChatFor(model string) bool {
 		}
 	}
 	return false
+}
+
+const (
+	UpstreamProtocolAuto      = "auto"
+	UpstreamProtocolResponses = "responses"
+	UpstreamProtocolChat      = "chat"
+	UpstreamProtocolMessages  = "messages"
+)
+
+func ValidUpstreamProtocol(protocol string) bool {
+	switch strings.ToLower(strings.TrimSpace(protocol)) {
+	case UpstreamProtocolAuto, UpstreamProtocolResponses, UpstreamProtocolChat, UpstreamProtocolMessages:
+		return true
+	default:
+		return false
+	}
+}
+
+// UpstreamProtocolFor returns the configured protocol for an exact upstream
+// model. Legacy direct-chat entries remain effective until explicitly
+// overridden through the new model protocol setting.
+func (c *Channel) UpstreamProtocolFor(model string) string {
+	if model != "" && c.UpstreamProtocolModels != "{}" && strings.TrimSpace(c.UpstreamProtocolModels) != "" {
+		var protocols map[string]string
+		if json.Unmarshal([]byte(c.UpstreamProtocolModels), &protocols) == nil {
+			if protocol, ok := protocols[model]; ok && ValidUpstreamProtocol(protocol) {
+				return strings.ToLower(strings.TrimSpace(protocol))
+			}
+		}
+	}
+	if c.DirectChatFor(model) {
+		return UpstreamProtocolChat
+	}
+	return UpstreamProtocolAuto
 }
 
 // Stream policy values for Channel.StreamPolicy.
@@ -930,8 +968,8 @@ type ModelRatio struct {
 
 // RoutingCandidate contains the persisted facts needed to evaluate one member.
 type RoutingCandidate struct {
-	// 仅管理端路由概览填充。空值表示该成员没有可配置的具体 OpenAI 兼容模型。
-	ResponsesMode string `json:"responses_mode,omitempty"`
+	// Populated in the admin route overview for a concrete upstream model.
+	UpstreamProtocol string `json:"upstream_protocol,omitempty"`
 	// Filled during selection, when the concrete requested name is known.
 	UpstreamModel    string      `json:"upstream_model,omitempty"`
 	Member           RouteMember `json:"member"`

@@ -42,34 +42,16 @@ func (h *AdminHandler) listRouteOverviews(w http.ResponseWriter, r *http.Request
 		for i := range overview.Members {
 			candidate := &overview.Members[i]
 			model := domain.ResolveUpstreamModel(overview.Route.ModelPattern, candidate.Member.MappingJSON, overview.Route.MappingJSON)
-			hint := strings.TrimSpace(candidate.Channel.TypeHint)
-			if hint == "" && candidate.Channel.SiteID != nil {
-				site, err := h.db.Site.GetByID(*candidate.Channel.SiteID)
-				if err != nil {
-					writeStoreError(w, err)
-					return
-				}
-				if site != nil {
-					hint = site.Platform
-				}
-			}
-			if supportsDirectChat(hint, model) {
-				candidate.ResponsesMode = "auto"
-				if candidate.Channel.DirectChatFor(model) {
-					candidate.ResponsesMode = "chat"
-				}
+			candidate.UpstreamProtocol = candidate.Channel.UpstreamProtocolFor(model)
+			if !domain.ValidDirectChatModel(model) {
+				candidate.UpstreamProtocol = ""
 			}
 		}
 	}
 	writeJSON(w, http.StatusOK, routes)
 }
 
-func supportsDirectChat(typeHint, model string) bool {
-	_, family := previewAdapter(typeHint)
-	return family == "openai" && domain.ValidDirectChatModel(model)
-}
-
-func (h *AdminHandler) setMemberResponsesMode(w http.ResponseWriter, r *http.Request) {
+func (h *AdminHandler) setMemberUpstreamProtocol(w http.ResponseWriter, r *http.Request) {
 	routeID, ok := pathID(w, r, "routeId")
 	if !ok {
 		return
@@ -77,14 +59,15 @@ func (h *AdminHandler) setMemberResponsesMode(w http.ResponseWriter, r *http.Req
 	var body struct {
 		MemberIDs []int64 `json:"member_ids"`
 		Group     string  `json:"group_name"`
-		Mode      string  `json:"mode"`
+		Protocol  string  `json:"protocol"`
 	}
-	if err := decodeJSON(w, r, &body, 0, false); err != nil || len(body.MemberIDs) == 0 || len(body.MemberIDs) > 1000 || (body.Mode != "chat" && body.Mode != "auto") {
-		writeError(w, http.StatusBadRequest, "expected 1-1000 route members and mode chat or auto")
+	if err := decodeJSON(w, r, &body, 0, false); err != nil || len(body.MemberIDs) == 0 || len(body.MemberIDs) > 1000 || !domain.ValidUpstreamProtocol(body.Protocol) {
+		writeError(w, http.StatusBadRequest, "expected 1-1000 route members and a valid upstream protocol")
 		return
 	}
-	err := h.db.RouteMember.SetDirectChat(routeID, body.Group, body.MemberIDs, body.Mode == "chat", supportsDirectChat)
-	if errors.Is(err, store.ErrInvalidChatMember) {
+	body.Protocol = strings.ToLower(strings.TrimSpace(body.Protocol))
+	err := h.db.RouteMember.SetUpstreamProtocol(routeID, body.Group, body.MemberIDs, body.Protocol)
+	if errors.Is(err, store.ErrInvalidUpstreamProtocolMember) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -92,7 +75,7 @@ func (h *AdminHandler) setMemberResponsesMode(w http.ResponseWriter, r *http.Req
 		writeStoreError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"mode": body.Mode})
+	writeJSON(w, http.StatusOK, map[string]string{"protocol": body.Protocol})
 }
 
 func (h *AdminHandler) requireRouteExists(w http.ResponseWriter, id int64) bool {

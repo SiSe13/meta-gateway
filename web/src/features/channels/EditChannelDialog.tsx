@@ -38,7 +38,6 @@ import {
 import { SyncModePicker, type ModelSyncMode } from "./SyncModePicker";
 import { ChannelModelTestDialog } from "./ChannelModelTestDialog";
 import { EndpointMapEditor } from "./EndpointMapEditor";
-import { ResponsesToChatField } from "./ResponsesToChatField";
 import { readAdvancedOpen, writeAdvancedOpen } from "./advancedPrefs";
 import { mappingRealName as mappingReal } from "../../lib/alias";
 
@@ -124,7 +123,6 @@ export function EditChannelDialog({
     max_concurrent?: number;
     non_stream_timeout_seconds?: number;
     stream_policy?: "" | "force_stream" | "force_non_stream";
-    responses_to_chat_models?: string;
     priority: number;
     weight: number;
     header_override?: string;
@@ -163,7 +161,6 @@ export function EditChannelDialog({
   const [maxConcurrent, setMaxConcurrent] = useState(value.max_concurrent ?? 0);
   const [nonStreamTimeout, setNonStreamTimeout] = useState(value.non_stream_timeout_seconds ?? 0);
   const [streamPolicy, setStreamPolicy] = useState(value.stream_policy ?? "");
-  const [responsesToChat, setResponsesToChat] = useState(value.responses_to_chat_models ?? "");
   const [callPolicy, setCallPolicy] = useState<"" | "allow_probe" | "real_calls_only">(
     value.call_policy ?? "",
   );
@@ -232,7 +229,6 @@ export function EditChannelDialog({
     maxConcurrent > 0 ? t("channels.maxConcurrent") : "",
     nonStreamTimeout > 0 ? t("channels.nonStreamTimeout") : "",
     streamPolicy ? t("channels.streamPolicy") : "",
-    responsesToChat ? t("channels.responsesToChat") : "",
     callPolicy ? t("channels.callPolicy") : "",
     proxyUrl.trim() ? t("channels.proxyUrl") : "",
     headerOverride.trim() ? t("channels.headerOverride") : "",
@@ -285,7 +281,7 @@ export function EditChannelDialog({
   // falling back to the route) so the count stays correct for renamed models:
   // in manual sync mode M is 0 by design, and a bare zero reads as a bug unless
   // the total is shown next to it.
-  const { testModels, chatModelOptions } = useMemo(() => {
+  const testModels = useMemo(() => {
     const bound = new Set<string>();
     for (const overview of routeOverviews ?? []) {
       const routeReal = mappingReal(overview.route.mapping_json);
@@ -301,13 +297,8 @@ export function EditChannelDialog({
       name: model.model_name,
       adopted: bound.has(model.model_name),
     }));
-    const chatModelOptions = [
-      ...bound,
-      ...testModels.map((model) => model.name),
-      ...(value.models_csv ?? "").split(","),
-    ];
-    return { testModels, chatModelOptions };
-  }, [routeOverviews, discovered.data, value.id, value.models_csv]);
+    return testModels;
+  }, [routeOverviews, discovered.data, value.id]);
   const adoptedCount = useMemo(
     () => testModels.filter((model) => model.adopted).length,
     [testModels],
@@ -343,7 +334,6 @@ export function EditChannelDialog({
                   max_concurrent: maxConcurrent,
                   non_stream_timeout_seconds: nonStreamTimeout,
                   stream_policy: streamPolicy,
-                  responses_to_chat_models: responsesToChat,
                   priority,
                   weight,
                   header_override: headerOverride,
@@ -687,12 +677,6 @@ export function EditChannelDialog({
                     disabled={pending}
                   />
                 </Field>
-                <ResponsesToChatField
-                  models={chatModelOptions}
-                  value={responsesToChat}
-                  onChange={setResponsesToChat}
-                  disabled={pending}
-                />
                 <Field label={t("channels.streamPolicy")} hint={t("channels.streamPolicyHint")}>
                   <SelectControl
                     value={streamPolicy}

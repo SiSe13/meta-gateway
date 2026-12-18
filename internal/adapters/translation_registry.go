@@ -50,6 +50,8 @@ type TranslationRegistry struct {
 //	responses → openai     (Responses API clients pivoted to chat/completions)
 //	responses → anthropic  (Responses API clients pivoted through chat to Messages)
 //	responses → gemini     (Responses API clients pivoted through chat to Gemini)
+//	openai    → responses  (Chat clients served by a native Responses upstream)
+//	anthropic → responses  (Messages clients via Chat)
 func NewTranslationRegistry() *TranslationRegistry {
 	r := &TranslationRegistry{pairs: make(map[ProtocolPair]Translation)}
 	openAI := OpenAIPassthroughAdapter{}
@@ -118,6 +120,45 @@ func NewTranslationRegistry() *TranslationRegistry {
 			return NewChatStreamToResponsesStream(body), nil
 		},
 		CountTokens: nil,
+	})
+
+	r.Register(ProtocolPair{From: "openai", To: "responses"}, Translation{
+		Body: func(_ string, body []byte) (string, []byte, error) {
+			converted, err := ChatToResponsesRequest(body)
+			if err != nil {
+				return "", nil, err
+			}
+			return "responses", converted, nil
+		},
+		Response: func(_ string, body []byte) ([]byte, error) {
+			return ResponsesToChatResponse(body)
+		},
+		Stream: func(_ string, body io.ReadCloser) (io.ReadCloser, error) {
+			return newResponsesChatStream(body), nil
+		},
+	})
+	r.Register(ProtocolPair{From: "anthropic", To: "responses"}, Translation{
+		Body: func(path string, body []byte) (string, []byte, error) {
+			_, chat, err := anthropicDown.ToOpenAI(path, body)
+			if err != nil {
+				return "", nil, err
+			}
+			converted, err := ChatToResponsesRequest(chat)
+			if err != nil {
+				return "", nil, err
+			}
+			return "responses", converted, nil
+		},
+		Response: func(path string, body []byte) ([]byte, error) {
+			chat, err := ResponsesToChatResponse(body)
+			if err != nil {
+				return nil, err
+			}
+			return anthropicDown.FromOpenAI(path, chat)
+		},
+		Stream: func(_ string, body io.ReadCloser) (io.ReadCloser, error) {
+			return anthropicDown.WrapOpenAIStream(newResponsesChatStream(body)), nil
+		},
 	})
 
 	// responses → anthropic / gemini: Responses API clients through the chat

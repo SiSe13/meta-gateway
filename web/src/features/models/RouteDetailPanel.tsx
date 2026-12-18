@@ -3,10 +3,8 @@ import {
   Check,
   ChevronDown,
   ListChecks,
-  MessageSquare,
   Pencil,
   Plus,
-  RotateCcw,
   Target,
   Trash2,
   Wand2,
@@ -120,8 +118,8 @@ export function RouteDetailPanel(props: RouteDetailPanelProps) {
   const canSetMode =
     selectedMembers.length > 0 &&
     selectedMembers.length === selectedMemberIds.size &&
-    selectedMembers.every((item) => item.responses_mode);
-  const responsesMode = list.mutations.responsesMode;
+    selectedMembers.every((item) => item.upstream_protocol);
+  const upstreamProtocol = list.mutations.upstreamProtocol;
   return (
     <>
       <RouteDetailHeader
@@ -208,26 +206,36 @@ export function RouteDetailPanel(props: RouteDetailPanelProps) {
               >
                 {t("routing.bulkDisable")}
               </Button>
-              {(["chat", "auto"] as const).map((mode) => (
-                <Button
-                  key={mode}
-                  variant="secondary"
-                  icon={mode === "chat" ? <MessageSquare size={14} /> : <RotateCcw size={14} />}
-                  title={t(
-                    selectedMemberIds.size && !canSetMode
-                      ? "routing.chatUnavailable"
-                      : "routing.chatHint",
-                  )}
-                  disabled={
-                    !canSetMode ||
-                    responsesMode.isPending ||
-                    selectedMembers.every((item) => item.responses_mode === mode)
-                  }
-                  onClick={() => responsesMode.mutate({ ids: [...selectedMemberIds], mode })}
+              <label className="routing-bulk-protocol">
+                <span>{t("routing.upstreamProtocolLabel")}</span>
+                <select
+                  aria-label={t("routing.upstreamProtocolLabel")}
+                  value=""
+                  disabled={!canSetMode || upstreamProtocol.isPending}
+                  onChange={(event) => {
+                    const protocol = event.target.value as
+                      "auto" | "responses" | "chat" | "messages";
+                    if (protocol) {
+                      upstreamProtocol.mutate({ ids: [...selectedMemberIds], protocol });
+                    }
+                  }}
                 >
-                  {t(mode === "chat" ? "routing.chatMode" : "routing.autoMode")}
-                </Button>
-              ))}
+                  <option value="" disabled>
+                    {t("routing.upstreamProtocolChoose")}
+                  </option>
+                  {(["auto", "responses", "chat", "messages"] as const).map((protocol) => (
+                    <option
+                      key={protocol}
+                      value={protocol}
+                      disabled={selectedMembers.every(
+                        (item) => item.upstream_protocol === protocol,
+                      )}
+                    >
+                      {t(`routing.upstreamProtocol.${protocol}`)}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <Button
                 variant="secondary"
                 icon={<ListChecks size={14} />}

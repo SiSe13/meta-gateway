@@ -31,6 +31,7 @@ type attemptPlan struct {
 	channelMap              UpstreamMap
 	protocol                protocolPlan
 	effectivePath           string
+	upstreamPath            string
 	upstreamStream          bool
 	aggregateUpstreamStream bool
 	synthesizeClientStream  bool
@@ -63,11 +64,18 @@ func (s *Service) prepareAttempt(
 	// channel that does not opt in, so the hot path stays untouched.
 	channelMap := ParseUpstreamMap(candidate.Channel.UpstreamPathOverride, candidate.Channel.UpstreamPathMap, candidate.Channel.UpstreamRequestMap, candidate.Channel.UpstreamResponseMap)
 
-	directChat := req.OpenAIPath == "responses" && candidate.Channel.DirectChatFor(effectiveModel)
-	protocol := s.planProtocol(adapter, *req, candidate.Channel.SystemPrompt, directChat)
+	protocol := s.planProtocol(adapter, *req, candidate.Channel.SystemPrompt, candidate.Channel.UpstreamProtocolFor(effectiveModel))
 	adapter = protocol.adapter
-	downstreamAnthropic, downstreamResponses := protocol.anthropic, protocol.responses
+	downstreamAnthropic := protocol.anthropic
 	registryTranslation := protocol.translation
+	if protocol.unsupported {
+		rejected := &relay.Result{
+			StatusCode: http.StatusBadRequest,
+			Err:        fmt.Errorf("%w: selected upstream protocol does not support this client endpoint", adapters.ErrUnsupportedFeature),
+		}
+		s.recordAttempt(*req, candidate, round, rejected, "translate", "", 0)
+		return nil, rejected
+	}
 
 	// Channel-scoped model aliases: when the matched route or the selected
 	// channel's member carries a mapping_json of {"real":"…"}, clients requested
@@ -91,7 +99,7 @@ func (s *Service) prepareAttempt(
 	upstreamStream := req.Stream
 	aggregateUpstreamStream := false
 	synthesizeClientStream := false
-	if !req.Probe && (effectivePath == "chat/completions" || effectivePath == "completions") {
+	if !req.Probe && registryTranslation == nil && (effectivePath == "chat/completions" || effectivePath == "completions") {
 		nativePassthrough := downstreamAnthropic && adapter.Name() == "anthropic"
 		switch candidate.Channel.StreamPolicy {
 		case domain.StreamPolicyForceStream:
@@ -171,7 +179,11 @@ func (s *Service) prepareAttempt(
 			upstreamStream = req.Stream
 		}
 	}
-	upstreamPath, requestBody, translateErr := adapter.TransformRequest(effectivePath, requestSource)
+	upstreamPath, requestBody := effectivePath, requestSource
+	var translateErr error
+	if registryTranslation == nil {
+		upstreamPath, requestBody, translateErr = adapter.TransformRequest(effectivePath, requestSource)
+	}
 	if translateErr != nil {
 		// Request conversion is local validation, not an upstream health signal.
 		// Return it directly instead of retrying the same malformed request on
@@ -189,36 +201,27 @@ func (s *Service) prepareAttempt(
 	// response/stream conversion happens via the pair's Response/Stream modes in
 	// the caller's conversion block.
 	var droppedTools []string
-	if registryTranslation != nil || protocol.directChat {
-		translateProto := "anthropic"
-		if downstreamResponses {
-			translateProto = "responses"
-		}
+	if registryTranslation != nil {
 		var toPath string
 		var out []byte
 		var trErr error
-		if protocol.directChat {
+		if protocol.translateResponses {
 			toPath = "chat/completions"
-			switch {
-			case registryTranslation == nil || (req.Stream && registryTranslation.Stream == nil):
-				trErr = fmt.Errorf("%w: Responses to Chat translation unavailable", adapters.ErrUnsupportedFeature)
-			case replayRiskForRequest(*req) == accountRequest || requestReplayRisk(effectivePath, requestSource) == accountRequest:
+			if replayRiskForRequest(*req) == accountRequest || requestReplayRisk(effectivePath, requestSource) == accountRequest {
 				trErr = fmt.Errorf("%w: account-bound input requires native Responses", adapters.ErrUnsupportedFeature)
-			default:
+			} else {
 				out, droppedTools, trErr = adapters.ResponsesToChatReport(requestSource)
+				if trErr == nil {
+					toPath, out, trErr = adapter.TransformRequest(toPath, out)
+				}
 			}
-			effectivePath = toPath
 		} else {
 			toPath, out, trErr = registryTranslation.Body(effectivePath, requestSource)
 		}
 		if trErr != nil {
-			status := http.StatusBadRequest
-			if protocol.directChat {
-				status = adapterErrorStatus(trErr, status)
-			}
 			rejected := &relay.Result{
-				StatusCode: status,
-				Err:        fmt.Errorf("proxy: %s translation: %w", translateProto, trErr),
+				StatusCode: adapterErrorStatus(trErr, http.StatusBadRequest),
+				Err:        fmt.Errorf("proxy: %s translation: %w", effectivePath, trErr),
 			}
 			s.recordAttempt(*req, candidate, round, rejected, "translate", "", 0)
 			return nil, rejected
@@ -303,7 +306,7 @@ func (s *Service) prepareAttempt(
 	}
 	// 工具选择器悬空（payload 规则或渠道映射剥掉 tools，客户端也只留了
 	// tool_choice）时，严格上游会以 400 拒掉整单；发送前丢弃这个无效果的字段。
-	if effectivePath == "responses" {
+	if upstreamPath == "responses" {
 		if repaired := dropDanglingResponsesToolChoice(requestBody); repaired != nil {
 			requestBody = repaired
 		}
@@ -313,6 +316,7 @@ func (s *Service) prepareAttempt(
 		channelMap:              channelMap,
 		protocol:                protocol,
 		effectivePath:           effectivePath,
+		upstreamPath:            upstreamPath,
 		upstreamStream:          upstreamStream,
 		aggregateUpstreamStream: aggregateUpstreamStream,
 		synthesizeClientStream:  synthesizeClientStream,

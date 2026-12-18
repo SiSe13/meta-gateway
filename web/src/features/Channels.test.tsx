@@ -1645,19 +1645,14 @@ describe("Channels edit dialog endpoint mapping visibility", () => {
     return dialog;
   }
 
-  it("loads, selects and clears direct Chat models for the current channel", async () => {
+  it("does not expose the retired channel-level Responses-to-Chat setting", async () => {
     const dialog = await openEditAdvanced({
       type_hint: "new-api",
       models_csv: "model-a,model-b",
-      responses_to_chat_models: "model-a",
     });
-    const input = within(dialog).getByRole("textbox", { name: "Direct Chat models for Responses" });
-    expect(input).toHaveValue("model-a");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Choose models (1 selected)" }));
-    fireEvent.click(await within(dialog).findByRole("checkbox", { name: "model-b" }));
-    expect(input).toHaveValue("model-a,model-b");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Clear selection" }));
-    expect(input).toHaveValue("");
+    expect(
+      within(dialog).queryByRole("textbox", { name: /Direct Chat models for Responses/i }),
+    ).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => {
       const update = vi
@@ -1665,9 +1660,9 @@ describe("Channels edit dialog endpoint mapping visibility", () => {
         .mock.calls.find(
           ([path, init]) => String(path) === "/admin/channels/11" && init?.method === "PUT",
         );
-      expect(JSON.parse(String(update?.[1]?.body ?? "{}"))).toHaveProperty(
+      expect(update).toBeDefined();
+      expect(JSON.parse(String(update?.[1]?.body ?? "{}"))).not.toHaveProperty(
         "responses_to_chat_models",
-        "",
       );
     });
   });

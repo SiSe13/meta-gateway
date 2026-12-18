@@ -7,6 +7,98 @@ import (
 	"testing"
 )
 
+func TestResponsesChatStreamToolAndCutoff(t *testing.T) {
+	partial := `data: {"type":"response.output_text.delta","delta":"hello"}
+
+data: {"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","call_id":"call_1","name":"find"}}
+
+data: {"type":"response.function_call_arguments.delta","output_index":1,"delta":"{}"}
+
+data: {"type":"response.function_call_arguments.done","output_index":1,"arguments":"{}"}
+
+`
+	terminal := `data: {"type":"response.completed","response":{"usage":{"input_tokens":5,"output_tokens":2},"output":[{"type":"message","content":[{"type":"output_text","text":"hello"}]},{"type":"function_call","call_id":"call_1","name":"find","arguments":"{}"}]}}
+
+`
+	read := func(events string) (string, error) {
+		stream := newResponsesChatStream(io.NopCloser(strings.NewReader(events)))
+		defer stream.Close()
+		out, err := io.ReadAll(stream)
+		return string(out), err
+	}
+	if out, err := read(partial); err != io.ErrUnexpectedEOF || strings.Contains(out, "[DONE]") {
+		t.Fatalf("unexpected truncated result: %v %s", err, out)
+	}
+	out, err := read(partial + terminal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"hello", `"arguments":"{}"`, `"id":"call_1"`, `"finish_reason":"tool_calls"`, `"prompt_tokens":5`, "[DONE]"} {
+		if strings.Count(out, part) != 1 {
+			t.Errorf("expected %s once: %s", part, out)
+		}
+	}
+}
+
+func TestChatResponsesProtocolConversions(t *testing.T) {
+	request, err := ChatToResponsesRequest([]byte(`{
+		"model":"upstream-model",
+		"messages":[
+			{"role":"system","content":"rules"},
+			{"role":"user","content":"hello"}
+		],
+		"max_tokens":64,
+		"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}]
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var converted map[string]any
+	if err := json.Unmarshal(request, &converted); err != nil {
+		t.Fatal(err)
+	}
+	if converted["model"] != "upstream-model" || converted["max_output_tokens"] != float64(64) {
+		t.Fatalf("unexpected converted request: %s", request)
+	}
+	input := converted["input"].([]any)
+	if len(input) != 2 || input[0].(map[string]any)["role"] != "system" {
+		t.Fatalf("unexpected input mapping: %#v", input)
+	}
+	tools := converted["tools"].([]any)
+	if tools[0].(map[string]any)["name"] != "lookup" {
+		t.Fatalf("unexpected tools mapping: %#v", tools)
+	}
+
+	response, err := ResponsesToChatResponse([]byte(`{
+		"id":"resp_1",
+		"model":"upstream-model",
+		"status":"completed",
+		"output":[{"type":"message","content":[{"type":"output_text","text":"hello back"}]}],
+		"usage":{"input_tokens":3,"output_tokens":2}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var chat struct {
+		ID      string `json:"id"`
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+		Usage struct {
+			Prompt int `json:"prompt_tokens"`
+		} `json:"usage"`
+	}
+	if err := json.Unmarshal(response, &chat); err != nil {
+		t.Fatal(err)
+	}
+	if chat.ID != "resp_1" || len(chat.Choices) != 1 ||
+		chat.Choices[0].Message.Content != "hello back" || chat.Usage.Prompt != 3 {
+		t.Fatalf("unexpected converted response: %s", response)
+	}
+}
+
 func TestResponsesToChatBasic(t *testing.T) {
 	body := []byte(`{
 		"model":"gpt-4o",

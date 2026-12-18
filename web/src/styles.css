@@ -1659,6 +1659,27 @@ td.actions {
   font-size: 12px;
   margin-right: 4px;
 }
+.routing-bulk-protocol {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.routing-bulk-protocol select {
+  min-width: 154px;
+  height: 34px;
+  padding: 0 28px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.routing-bulk-protocol select:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+}
 .member-row.is-dragging {
   opacity: 0.72;
   border-color: var(--accent);

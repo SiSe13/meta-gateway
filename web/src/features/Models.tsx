@@ -494,14 +494,22 @@ function ModelsWorkspace({
       }),
     invalidateKeys: [...ROUTING_INVALIDATE_KEYS],
   });
-  const responsesMode = useAdminMutation({
-    mutationFn: ({ ids, mode }: { ids: number[]; mode: "auto" | "chat" }) =>
-      service.setMemberResponsesMode(selectedRoute!.id, activeGroup, ids, mode),
+  const upstreamProtocol = useAdminMutation({
+    mutationFn: ({
+      ids,
+      protocol,
+    }: {
+      ids: number[];
+      protocol: "auto" | "responses" | "chat" | "messages";
+    }) => service.setMemberUpstreamProtocol(selectedRoute!.id, activeGroup, ids, protocol),
     invalidateKeys: [...ROUTING_INVALIDATE_KEYS, ["channels"]],
-    onSuccess: (_, { ids, mode }) => {
+    onSuccess: (_, { ids, protocol }) => {
       toast.push({
         tone: "success",
-        message: t(mode === "chat" ? "routing.chatSaved" : "routing.autoSaved", { n: ids.length }),
+        message: t("routing.upstreamProtocolSaved", {
+          n: ids.length,
+          protocol: t(`routing.upstreamProtocol.${protocol}`),
+        }),
       });
       setSelectedMemberIds(new Set());
       setBulkSelect(false);
@@ -1021,7 +1029,7 @@ function ModelsWorkspace({
                 toggleMemberSelect,
                 navigate,
                 enableChannel,
-                mutations: { toggleMember, pinMember, clearHealth, saveMember, responsesMode },
+                mutations: { toggleMember, pinMember, clearHealth, saveMember, upstreamProtocol },
                 setMember,
                 setRemoveMember,
               }}

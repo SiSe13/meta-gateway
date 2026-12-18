@@ -543,34 +543,29 @@ func ChatToResponses(chatBody []byte) ([]byte, error) {
 			itemStatus = "incomplete"
 		}
 		message := choice.Message
-		if len(message.ToolCalls) > 0 {
-			for _, call := range message.ToolCalls {
-				call.ID = strings.TrimSpace(call.ID)
-				if call.ID == "" {
-					call.ID = "fc_" + hex.EncodeToString(randomIDBytes(12))
-				}
-				output = append(output, map[string]any{
-					"id":        call.ID,
-					"call_id":   call.ID,
-					"type":      "function_call",
-					"name":      call.Function.Name,
-					"arguments": call.Function.Arguments,
-					"status":    itemStatus,
-				})
-			}
-			continue
+		if len(message.ToolCalls) == 0 || messageContent(message.Content) != "" {
+			output = append(output, map[string]any{
+				"id":     "msg_" + hex.EncodeToString(randomIDBytes(12)),
+				"type":   "message",
+				"status": itemStatus,
+				"role":   "assistant",
+				"content": []any{map[string]any{
+					"type":        "output_text",
+					"text":        messageContent(message.Content),
+					"annotations": []any{},
+				}},
+			})
 		}
-		output = append(output, map[string]any{
-			"id":     "msg_" + hex.EncodeToString(randomIDBytes(12)),
-			"type":   "message",
-			"status": itemStatus,
-			"role":   "assistant",
-			"content": []any{map[string]any{
-				"type":        "output_text",
-				"text":        messageContent(message.Content),
-				"annotations": []any{},
-			}},
-		})
+		for _, call := range message.ToolCalls {
+			call.ID = strings.TrimSpace(call.ID)
+			if call.ID == "" {
+				call.ID = "fc_" + hex.EncodeToString(randomIDBytes(12))
+			}
+			output = append(output, map[string]any{
+				"id": call.ID, "call_id": call.ID, "type": "function_call",
+				"name": call.Function.Name, "arguments": call.Function.Arguments, "status": itemStatus,
+			})
+		}
 	}
 	if len(output) == 0 {
 		output = append(output, map[string]any{
@@ -683,4 +678,250 @@ func stringOrEmpty(value any) (string, bool) {
 	default:
 		return "", false
 	}
+}
+
+// ChatToResponsesRequest converts a non-streaming or streaming Chat request to
+// the native Responses request envelope. Streaming compatibility is decided by
+// the translation matrix, which only enables stream conversion when available.
+func ChatToResponsesRequest(body []byte) ([]byte, error) {
+	var request struct {
+		Model               string            `json:"model"`
+		Messages            []chatConvMessage `json:"messages"`
+		Stream              bool              `json:"stream"`
+		MaxTokens           json.RawMessage   `json:"max_tokens"`
+		MaxCompletionTokens json.RawMessage   `json:"max_completion_tokens"`
+		Effort              string            `json:"reasoning_effort"`
+		ParallelCalls       *bool             `json:"parallel_tool_calls"`
+		N                   *int              `json:"n"`
+		Temperature         json.RawMessage   `json:"temperature"`
+		TopP                json.RawMessage   `json:"top_p"`
+		Tools               []map[string]any  `json:"tools"`
+		ToolChoice          json.RawMessage   `json:"tool_choice"`
+		Format              json.RawMessage   `json:"response_format"`
+	}
+	if err := json.Unmarshal(body, &request); err != nil || strings.TrimSpace(request.Model) == "" || len(request.Messages) == 0 {
+		return nil, fmt.Errorf("responses: invalid Chat request")
+	}
+	if request.N != nil && *request.N != 1 {
+		return nil, fmt.Errorf("%w: Responses requires a single completion", ErrUnsupportedFeature)
+	}
+	input := make([]map[string]any, 0, len(request.Messages))
+	for _, message := range request.Messages {
+		if parts, ok := message.Content.([]any); ok {
+			for _, raw := range parts {
+				part, _ := raw.(map[string]any)
+				switch part["type"] {
+				case "text":
+					part["type"] = "input_text"
+					if message.Role == "assistant" {
+						part["type"] = "output_text"
+					}
+				case "image_url":
+					image, _ := part["image_url"].(map[string]any)
+					url, _ := image["url"].(string)
+					if url == "" {
+						return nil, errors.New("responses: missing image URL")
+					}
+					part["type"], part["image_url"] = "input_image", url
+					if detail := image["detail"]; detail != nil {
+						part["detail"] = detail
+					}
+				default:
+					return nil, fmt.Errorf("%w: unsupported Chat content part", ErrUnsupportedFeature)
+				}
+			}
+		}
+		if message.Role == "tool" {
+			if message.ToolCallID == "" {
+				return nil, errors.New("responses: missing tool_call_id")
+			}
+			input = append(input, map[string]any{"type": "function_call_output", "call_id": message.ToolCallID, "output": message.Content})
+			continue
+		}
+		if len(message.ToolCalls) == 0 || (message.Content != nil && message.Content != "") {
+			input = append(input, map[string]any{"role": message.Role, "content": message.Content})
+		}
+		for _, call := range message.ToolCalls {
+			if call.ID == "" || call.Function.Name == "" {
+				return nil, fmt.Errorf("%w: invalid function call", ErrUnsupportedFeature)
+			}
+			input = append(input, map[string]any{
+				"type": "function_call", "call_id": call.ID, "name": call.Function.Name,
+				"arguments": call.Function.Arguments,
+			})
+		}
+	}
+	out := map[string]any{"model": request.Model, "input": input, "stream": request.Stream}
+	if request.Effort != "" {
+		out["reasoning"] = map[string]string{"effort": request.Effort}
+	}
+	if request.ParallelCalls != nil {
+		out["parallel_tool_calls"] = *request.ParallelCalls
+	}
+	maxTokens := request.MaxCompletionTokens
+	if len(maxTokens) == 0 || string(maxTokens) == "null" {
+		maxTokens = request.MaxTokens
+	}
+	if len(maxTokens) > 0 && string(maxTokens) != "null" {
+		out["max_output_tokens"] = maxTokens
+	}
+	for key, raw := range map[string]json.RawMessage{
+		"temperature": request.Temperature,
+		"top_p":       request.TopP,
+	} {
+		if len(raw) > 0 && string(raw) != "null" {
+			out[key] = raw
+		}
+	}
+	if len(request.Tools) > 0 {
+		tools := make([]map[string]any, 0, len(request.Tools))
+		for _, tool := range request.Tools {
+			if function, ok := tool["function"].(map[string]any); ok && tool["type"] == "function" {
+				entry := map[string]any{"type": "function"}
+				for _, key := range []string{"name", "description", "parameters", "strict"} {
+					if value, exists := function[key]; exists {
+						entry[key] = value
+					}
+				}
+				tools = append(tools, entry)
+			} else {
+				return nil, fmt.Errorf("%w: only function tools can be converted", ErrUnsupportedFeature)
+			}
+		}
+		if len(tools) > 0 {
+			out["tools"] = tools
+		}
+	}
+	if len(request.ToolChoice) > 0 && string(request.ToolChoice) != "null" {
+		var choice any
+		if err := json.Unmarshal(request.ToolChoice, &choice); err != nil {
+			return nil, fmt.Errorf("responses: invalid Chat tool_choice")
+		}
+		if value, ok := choice.(map[string]any); ok {
+			if function, ok := value["function"].(map[string]any); ok {
+				choice = map[string]any{"type": "function", "name": function["name"]}
+			} else {
+				return nil, fmt.Errorf("%w: unsupported tool_choice", ErrUnsupportedFeature)
+			}
+		}
+		out["tool_choice"] = choice
+	}
+	if len(request.Format) > 0 && string(request.Format) != "null" {
+		var format map[string]any
+		if json.Unmarshal(request.Format, &format) == nil {
+			if schema, ok := format["json_schema"].(map[string]any); ok {
+				schema["type"] = "json_schema"
+				out["text"] = map[string]any{"format": schema}
+			} else if format["type"] == "json_object" {
+				out["text"] = map[string]any{"format": map[string]any{"type": "json_object"}}
+			}
+		}
+	}
+	encoded, err := json.Marshal(out)
+	if err != nil {
+		return nil, fmt.Errorf("responses: encode request: %w", err)
+	}
+	return encoded, nil
+}
+
+type responsesOutput struct {
+	Created    int64  `json:"created_at"`
+	ID         string `json:"id"`
+	Model      string `json:"model"`
+	Status     string `json:"status"`
+	Incomplete struct {
+		Reason string `json:"reason"`
+	} `json:"incomplete_details"`
+	Output []responsesOutputItem `json:"output"`
+	Usage  *struct {
+		Input   int `json:"input_tokens"`
+		Output  int `json:"output_tokens"`
+		Details struct {
+			Cached int `json:"cached_tokens"`
+		} `json:"input_tokens_details"`
+	} `json:"usage"`
+	Error json.RawMessage `json:"error"`
+}
+
+type responsesOutputItem struct {
+	Type    string      `json:"type"`
+	Name    string      `json:"name"`
+	CallID  string      `json:"call_id"`
+	Args    string      `json:"arguments"`
+	Content []inputPart `json:"content"`
+}
+
+func (r responsesOutput) chatUsage() map[string]any {
+	if r.Usage == nil {
+		return nil
+	}
+	u := map[string]any{"prompt_tokens": r.Usage.Input, "completion_tokens": r.Usage.Output, "total_tokens": r.Usage.Input + r.Usage.Output}
+	if r.Usage.Details.Cached > 0 {
+		u["prompt_tokens_details"] = map[string]int{"cached_tokens": r.Usage.Details.Cached}
+	}
+	return u
+}
+
+func (r responsesOutput) finishReason(tools bool) string {
+	if r.Status == "incomplete" {
+		if r.Incomplete.Reason == "content_filter" {
+			return "content_filter"
+		}
+		return "length"
+	}
+	if tools {
+		return "tool_calls"
+	}
+	return "stop"
+}
+
+func ResponsesToChatResponse(body []byte) ([]byte, error) {
+	var response responsesOutput
+	if err := json.Unmarshal(body, &response); err != nil {
+		return nil, fmt.Errorf("responses: decode response: %w", err)
+	}
+	if response.Status == "failed" || response.Status == "cancelled" || (len(response.Error) > 0 && string(response.Error) != "null") {
+		return nil, errors.New("responses: upstream generation failed")
+	}
+	var text strings.Builder
+	var calls []chatConvCall
+	for _, item := range response.Output {
+		switch item.Type {
+		case "message":
+			for _, part := range item.Content {
+				if part.Type == "output_text" || part.Type == "text" {
+					text.WriteString(part.Text)
+				} else if part.Type == "refusal" {
+					text.WriteString(part.Refusal)
+				}
+			}
+		case "function_call":
+			call := chatConvCall{ID: item.CallID, Type: "function"}
+			call.Function.Name = item.Name
+			call.Function.Arguments = item.Args
+			calls = append(calls, call)
+		}
+	}
+	if len(calls) == 0 && text.Len() == 0 && response.Status != "incomplete" {
+		return nil, errors.New("responses: missing translatable output")
+	}
+	message := map[string]any{"role": "assistant", "content": text.String()}
+	if len(calls) > 0 {
+		message["tool_calls"] = calls
+		if text.Len() == 0 {
+			message["content"] = nil
+		}
+	}
+	out := map[string]any{
+		"id": response.ID, "object": "chat.completion", "model": response.Model, "created": response.Created,
+		"choices": []any{map[string]any{"index": 0, "message": message, "finish_reason": response.finishReason(len(calls) > 0)}},
+	}
+	if usage := response.chatUsage(); usage != nil {
+		out["usage"] = usage
+	}
+	encoded, err := json.Marshal(out)
+	if err != nil {
+		return nil, fmt.Errorf("responses: encode Chat response: %w", err)
+	}
+	return encoded, nil
 }

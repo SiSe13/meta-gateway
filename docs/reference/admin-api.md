@@ -493,7 +493,7 @@
 | `Delete` | `/admin/routes/{routeId}/groups/{name}` | deleteRouteMemberGroup |
 | `Get` | `/admin/routes/{routeId}/members` | listRouteMembers |
 | `Post` | `/admin/routes/{routeId}/members` | createRouteMember |
-| `Post` | `/admin/routes/{routeId}/members/responses-mode` | setMemberResponsesMode |
+| `Post` | `/admin/routes/{routeId}/members/upstream-protocol` | setMemberUpstreamProtocol |
 
 ## /admin/runtime-settings · 3 条
 

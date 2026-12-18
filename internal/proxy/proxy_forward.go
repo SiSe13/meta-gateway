@@ -510,7 +510,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 		hookHeaders := plan.hookHeaders
 		upstreamStream, aggregateUpstreamStream, synthesizeClientStream := plan.upstreamStream, plan.aggregateUpstreamStream, plan.synthesizeClientStream
 		registryTranslation, responsesPassthroughFallback := plan.protocol.translation, plan.protocol.nativeFallback
-		if plan.protocol.directChat {
+		if plan.protocol.translateResponses {
 			responsesFallbackCategory = "responses_translated"
 			responsesDroppedTools = plan.responsesDroppedTools
 		}
@@ -698,7 +698,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 					knownMiss.ReasonCode = "cached_native_responses_miss"
 					replayDecisions = append(replayDecisions, knownMiss)
 				} else {
-					result = sendUpstream(effectivePath, upstreamURL, requestBody)
+					result = sendUpstream(plan.upstreamPath, upstreamURL, requestBody)
 				}
 				if req.Method == http.MethodPost && !responsesRepairTried && fwdCtx.Err() == nil &&
 					registryTranslation == nil && (effectivePath == "responses" || effectivePath == "responses/compact") {

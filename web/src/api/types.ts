@@ -69,7 +69,6 @@ export interface Channel {
   max_concurrent?: number;
   non_stream_timeout_seconds?: number;
   stream_policy?: "" | "force_stream" | "force_non_stream";
-  responses_to_chat_models?: string;
   proxy_url?: string;
   header_override?: string;
   system_prompt?: string;
@@ -1521,7 +1520,7 @@ export interface RuntimeSettings {
 }
 
 export interface RoutingCandidate {
-  responses_mode?: "auto" | "chat";
+  upstream_protocol?: "auto" | "responses" | "chat" | "messages";
   upstream_model?: string;
   member: RouteMember;
   channel: Channel;

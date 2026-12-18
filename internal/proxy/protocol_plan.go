@@ -5,40 +5,82 @@ import (
 	"strings"
 
 	"github.com/lan/balbo/internal/adapters"
+	"github.com/lan/balbo/internal/domain"
 )
 
 type protocolPlan struct {
-	adapter        adapters.ForwardAdapter
-	translation    *adapters.Translation
-	anthropic      bool
-	responses      bool
-	nativeFallback bool
-	directChat     bool
+	adapter            adapters.ForwardAdapter
+	translation        *adapters.Translation
+	anthropic          bool
+	responses          bool
+	nativeFallback     bool
+	translateResponses bool
+	unsupported        bool
 }
 
 // Protocol selection is independent of retries, billing and request mutation.
 // OpenAI 兼容渠道默认先走原生 Responses，显式指定 Chat 时跳过原生请求。
-func (s *Service) planProtocol(adapter adapters.ForwardAdapter, req Request, prompt string, responsesToChat bool) protocolPlan {
+func (s *Service) planProtocol(adapter adapters.ForwardAdapter, req Request, prompt, upstreamProtocol string) protocolPlan {
 	protocol := strings.ToLower(strings.TrimSpace(req.DownstreamProtocol))
 	plan := protocolPlan{adapter: adapter, anthropic: protocol == "anthropic", responses: protocol == "responses" && req.OpenAIPath == "responses"}
+	if req.Method == http.MethodPost && upstreamProtocol != domain.UpstreamProtocolAuto &&
+		(req.OpenAIPath == "chat/completions" || req.OpenAIPath == "messages" || req.OpenAIPath == "responses") {
+		switch req.OpenAIPath {
+		case "chat/completions":
+			protocol = "openai"
+		case "messages":
+			protocol, plan.anthropic = "anthropic", true
+		case "responses":
+			protocol, plan.responses = "responses", true
+		}
+		target := ""
+		switch upstreamProtocol {
+		case domain.UpstreamProtocolResponses:
+			target = "responses"
+			plan.adapter = adapters.OpenAIPassthroughAdapter{}
+		case domain.UpstreamProtocolChat:
+			target = "openai"
+			plan.adapter = adapters.OpenAIPassthroughAdapter{}
+		case domain.UpstreamProtocolMessages:
+			target = "anthropic"
+			plan.adapter = adapters.AnthropicForwardAdapter{}
+		default:
+			return plan
+		}
+		// 同协议不包装，保留原生请求头、响应映射及流式处理。显式 Responses 不自动回退。
+		if protocol == target {
+			return plan
+		}
+		registry := s.registry
+		if registry == nil || registry.Translations == nil {
+			plan.unsupported = true
+			return plan
+		}
+		translation, ok := registry.Translations.Lookup(protocol, target)
+		plan.unsupported = !ok || translation.Body == nil || translation.Response == nil || (req.Stream && translation.Stream == nil)
+		plan.translation = &translation
+		plan.translateResponses = plan.responses
+		return plan
+	}
 	family := adapters.CanonicalFamily(adapter.Name())
-	if plan.responses && family == "openai" {
-		plan.directChat = responsesToChat && req.Method == http.MethodPost
-		if translation, ok := s.registry.Translations.Lookup("responses", "openai"); ok && translation.Body != nil && translation.Response != nil {
-			if plan.directChat {
-				plan.translation = &translation
-			} else {
+	if plan.responses {
+		// 自动模式保持既有渠道能力边界。
+		plan.unsupported = family != "openai"
+		if !plan.unsupported && s.registry != nil && s.registry.Translations != nil {
+			if translation, ok := s.registry.Translations.Lookup("responses", "openai"); ok && translation.Body != nil && translation.Response != nil {
 				plan.nativeFallback = true
 			}
 		}
 		return plan
 	}
-	if !(plan.anthropic && req.OpenAIPath == "messages" && adapter.Name() != "anthropic") && !plan.responses {
+	if !plan.anthropic || req.OpenAIPath != "messages" || adapter.Name() == "anthropic" {
 		return plan
 	}
-	if translation, ok := s.registry.Translations.Lookup(protocol, family); ok && translation.Body != nil {
-		plan.translation = &translation
-		return plan
+	if s.registry != nil && s.registry.Translations != nil {
+		if translation, ok := s.registry.Translations.Lookup(protocol, family); ok && translation.Body != nil {
+			plan.translation = &translation
+			return plan
+		}
 	}
 	plan.adapter = adapters.ComposeDownstream(adapter, protocol)
 	if composed, ok := plan.adapter.(*adapters.ComposeForwardAdapter); ok {

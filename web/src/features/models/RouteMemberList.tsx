@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Button as HeroButton, Checkbox as HeroCheckbox } from "@heroui/react";
 import { BillingRuleDialog } from "./BillingRulePanel";
 import { nativeAmount } from "./pricingTypes";
-import { GripVertical, MessageSquare, Power, RotateCcw, Shield, Target } from "lucide-react";
+import { GripVertical, Power, RotateCcw, Shield, Target } from "lucide-react";
 import type { FinanceItem, Route, RoutingCandidate } from "../../api/types";
 import { useAvailability } from "../../hooks/useAvailability";
 import { AvailabilityIndicator } from "../../components/AvailabilityIndicator";
@@ -58,9 +58,12 @@ export type RouteMemberListProps = {
   navigate: (to: string) => void;
   enableChannel: { pendingId?: number | string | null; mutate: (id: number) => unknown };
   mutations: {
-    responsesMode: {
+    upstreamProtocol: {
       isPending: boolean;
-      mutate: (input: { ids: number[]; mode: "auto" | "chat" }) => unknown;
+      mutate: (input: {
+        ids: number[];
+        protocol: "auto" | "responses" | "chat" | "messages";
+      }) => unknown;
     };
     toggleMember: {
       pendingId?: number | string | null;
@@ -128,7 +131,7 @@ export function RouteMemberList(props: RouteMemberListProps) {
       <div className="route-member-list">
         {members.map((candidate, rowIndex) => {
           const entry = candidate.member;
-          const directChat = candidate.responses_mode === "chat";
+          const upstreamProtocol = candidate.upstream_protocol ?? "auto";
           const origin = originModelOf(entry, route);
           const financeInfo = financeItems.find((item) => item.channel_id === entry.channel_id);
           const evaluation = explain.data?.candidates.find(
@@ -240,9 +243,9 @@ export function RouteMemberList(props: RouteMemberListProps) {
                       {t("routing.memberOrigin", { model: origin })}
                     </span>
                   ) : null}
-                  {directChat ? (
-                    <span className="member-origin-badge" title={t("routing.chatHint")}>
-                      {t("routing.chatBadge")}
+                  {upstreamProtocol !== "auto" ? (
+                    <span className="member-origin-badge" title={t("routing.upstreamProtocolHint")}>
+                      {t(`routing.upstreamProtocol.${upstreamProtocol}`)}
                     </span>
                   ) : null}
                 </strong>
@@ -425,21 +428,20 @@ export function RouteMemberList(props: RouteMemberListProps) {
                       label: t("billing.open"),
                       onSelect: () => setBilling(candidate),
                     },
-                    {
-                      key: "responsesMode",
-                      label: t(directChat ? "routing.autoMode" : "routing.chatMode"),
-                      icon: directChat ? <RotateCcw size={14} /> : <MessageSquare size={14} />,
+                    ...(["auto", "responses", "chat", "messages"] as const).map((protocol) => ({
+                      key: `upstreamProtocol-${protocol}`,
+                      label: `${t("routing.upstreamProtocolLabel")}: ${t(`routing.upstreamProtocol.${protocol}`)}`,
                       description: origin || selectedModel,
-                      disabled: !candidate.responses_mode || mutations.responsesMode.isPending,
-                      disabledReason: !candidate.responses_mode
-                        ? t("routing.chatUnavailable")
+                      disabled:
+                        !candidate.upstream_protocol ||
+                        candidate.upstream_protocol === protocol ||
+                        mutations.upstreamProtocol.isPending,
+                      disabledReason: !candidate.upstream_protocol
+                        ? t("routing.upstreamProtocolUnavailable")
                         : undefined,
                       onSelect: () =>
-                        mutations.responsesMode.mutate({
-                          ids: [entry.id],
-                          mode: directChat ? "auto" : "chat",
-                        }),
-                    },
+                        mutations.upstreamProtocol.mutate({ ids: [entry.id], protocol }),
+                    })),
                     ...memberActions(entry, {
                       t,
                       route,

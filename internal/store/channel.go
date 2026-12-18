@@ -26,7 +26,7 @@ type ChannelStore struct {
 // columns scanChannel reads. Every query that returns a whole channel selects
 // this constant, so a column added to the table cannot be read by one query and
 // silently stay zero for another.
-const channelSelectColumns = `id, site_id, credential_id, name, base_url, models_csv, group_name, priority, weight, status, type_hint, max_reasoning_effort, payload_rules, max_concurrent, non_stream_timeout_seconds, stream_policy, responses_to_chat_models, proxy_url, header_override, system_prompt, retry_config, consecutive_failures, stable_first, stable_first_requests, model_sync_mode, COALESCE(upstream_path_override, ''), upstream_path_map, upstream_request_map, upstream_response_map, call_policy, keepalive_enabled, keepalive_idle_days, last_real_call_at, usage_limit_cost, usage_limit_tokens, usage_used_cost, usage_used_tokens, usage_limit_hit, usage_limit_hit_at, created_at, updated_at`
+const channelSelectColumns = `id, site_id, credential_id, name, base_url, models_csv, group_name, priority, weight, status, type_hint, max_reasoning_effort, payload_rules, max_concurrent, non_stream_timeout_seconds, stream_policy, responses_to_chat_models, upstream_protocol_models, proxy_url, header_override, system_prompt, retry_config, consecutive_failures, stable_first, stable_first_requests, model_sync_mode, COALESCE(upstream_path_override, ''), upstream_path_map, upstream_request_map, upstream_response_map, call_policy, keepalive_enabled, keepalive_idle_days, last_real_call_at, usage_limit_cost, usage_limit_tokens, usage_used_cost, usage_used_tokens, usage_limit_hit, usage_limit_hit_at, created_at, updated_at`
 
 func scanChannel(scanner interface {
 	Scan(dest ...any) error
@@ -51,6 +51,7 @@ func scanChannel(scanner interface {
 		&r.NonStreamTimeoutSeconds,
 		&r.StreamPolicy,
 		&r.ResponsesToChatModels,
+		&r.UpstreamProtocolModels,
 		&r.ProxyURL,
 		&r.HeaderOverride,
 		&r.SystemPrompt,
@@ -135,7 +136,7 @@ func (s *ChannelStore) ListOverviews(now time.Time) ([]domain.ChannelOverview, e
 		-- Per-channel overrides surfaced by the edit drawer. They must match
 		-- scanChannel(): a column missing here silently round-trips as its
 		-- zero value, so saving the edit form would wipe the stored config.
-		c.model_sync_mode, c.max_reasoning_effort, c.payload_rules, c.max_concurrent, c.non_stream_timeout_seconds, c.stream_policy, c.responses_to_chat_models, c.proxy_url,
+		c.model_sync_mode, c.max_reasoning_effort, c.payload_rules, c.max_concurrent, c.non_stream_timeout_seconds, c.stream_policy, c.responses_to_chat_models, c.upstream_protocol_models, c.proxy_url,
 		COALESCE(c.upstream_path_override, ''), COALESCE(c.upstream_path_map, ''), COALESCE(c.upstream_request_map, ''), COALESCE(c.upstream_response_map, ''),
 		-- The call policy and keepalive window are edited in the connection drawer,
 		-- so they must round-trip here or saving the drawer would blank them.
@@ -275,6 +276,7 @@ func (s *ChannelStore) ListOverviews(now time.Time) ([]domain.ChannelOverview, e
 			&overview.Channel.NonStreamTimeoutSeconds,
 			&overview.Channel.StreamPolicy,
 			&overview.Channel.ResponsesToChatModels,
+			&overview.Channel.UpstreamProtocolModels,
 			&overview.Channel.ProxyURL,
 			&overview.Channel.UpstreamPathOverride,
 			&overview.Channel.UpstreamPathMap,
