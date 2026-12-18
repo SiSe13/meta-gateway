@@ -352,6 +352,9 @@ function ModelsWorkspace({
       ),
     [activeGroup, orderedMembers],
   );
+  useEffect(() => {
+    setSelectedMemberIds(new Set());
+  }, [activeGroup]);
   // `candidateState` reads the wall clock, so without this a member whose
   // cooldown has just elapsed keeps showing 冷却中 / offering 清除冷却 until the
   // 15s poll (or a page switch) lands. Re-render the row at the deadline
@@ -491,10 +494,23 @@ function ModelsWorkspace({
       }),
     invalidateKeys: [...ROUTING_INVALIDATE_KEYS],
   });
+  const responsesMode = useAdminMutation({
+    mutationFn: ({ ids, mode }: { ids: number[]; mode: "auto" | "chat" }) =>
+      service.setMemberResponsesMode(selectedRoute!.id, activeGroup, ids, mode),
+    invalidateKeys: [...ROUTING_INVALIDATE_KEYS, ["channels"]],
+    onSuccess: (_, { ids, mode }) => {
+      toast.push({
+        tone: "success",
+        message: t(mode === "chat" ? "routing.chatSaved" : "routing.autoSaved", { n: ids.length }),
+      });
+      setSelectedMemberIds(new Set());
+      setBulkSelect(false);
+    },
+  });
   /** Bulk enable/disable the members selected in bulk mode. */
   const bulkToggleMembers = useAdminMutation({
     mutationFn: async (input: { enabled: boolean }) => {
-      const updates = (orderedMembers ?? [])
+      const updates = visibleMembers
         .filter((candidate) => selectedMemberIds.has(candidate.member.id))
         .filter((candidate) => candidate.member.enabled !== input.enabled)
         .map((candidate) =>
@@ -522,7 +538,7 @@ function ModelsWorkspace({
     });
   };
   const selectAllMembers = () => {
-    setSelectedMemberIds(new Set((orderedMembers ?? []).map((c) => c.member.id)));
+    setSelectedMemberIds(new Set(visibleMembers.map((c) => c.member.id)));
   };
   const clearMemberSelection = () => setSelectedMemberIds(new Set());
   const clearHealth = useAdminMutation({
@@ -1005,7 +1021,7 @@ function ModelsWorkspace({
                 toggleMemberSelect,
                 navigate,
                 enableChannel,
-                mutations: { toggleMember, pinMember, clearHealth, saveMember },
+                mutations: { toggleMember, pinMember, clearHealth, saveMember, responsesMode },
                 setMember,
                 setRemoveMember,
               }}

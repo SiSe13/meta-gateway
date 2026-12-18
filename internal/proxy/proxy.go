@@ -89,10 +89,9 @@ type Service struct {
 	// working (production, 2026-10-07: two image edits at 60.06s, 502).
 	// nil = use relay for everything (the historical behaviour).
 	slowRelay Relay
-	// nativeResponsesMiss records the channels that answered 404/405 for
-	// /v1/responses, so the native probe is paid once instead of per request.
+	// 同一渠道可能混合支持原生 Responses 和仅支持 Chat 的模型。
 	nativeResponsesMu   sync.Mutex
-	nativeResponsesMiss map[int64]time.Time
+	nativeResponsesMiss map[responsesEndpointKey]time.Time
 	// lastRealCallAt throttles the write of channels.last_real_call_at, the
 	// clock a site's "no call for N days" ban counts against. In memory on
 	// purpose: the window is measured in days, and a write per attempt would
@@ -366,13 +365,14 @@ func (s *Service) SetReasoningTimeout(timeout time.Duration) {
 	s.reasoningTimeout.Store(int64(timeout))
 }
 
-// responsesNativeMissTTL is how long a channel stays marked as lacking a native
-// /v1/responses surface. Short enough that an upstream which adds one is noticed
-// without operator action, long enough that the probe is a one-off rather than a
-// per-request cost.
+type responsesEndpointKey struct {
+	channelID int64
+	model     string
+}
+
 const responsesNativeMissTTL = 10 * time.Minute
 
-// nativeResponsesUnsupported reports whether this channel is known to answer
+// nativeResponsesUnsupported reports whether this channel/model is known to answer
 // 404/405 for /v1/responses.
 //
 // The fallback for an OpenAI-family upstream is native-first: the upstream may
@@ -383,33 +383,42 @@ const responsesNativeMissTTL = 10 * time.Minute
 // body to /v1/responses and getting a 404 first. Remembering the answer keeps
 // both properties: native where it exists, no wasted round-trip where it does
 // not.
-func (s *Service) nativeResponsesUnsupported(channelID int64) bool {
-	if channelID == 0 {
+func (s *Service) nativeResponsesUnsupported(channelID int64, model string) bool {
+	if channelID == 0 || model == "" {
 		return false
 	}
+	key := responsesEndpointKey{channelID, model}
 	s.nativeResponsesMu.Lock()
 	defer s.nativeResponsesMu.Unlock()
-	learnedAt, ok := s.nativeResponsesMiss[channelID]
+	learnedAt, ok := s.nativeResponsesMiss[key]
 	if !ok {
 		return false
 	}
 	if time.Since(learnedAt) > responsesNativeMissTTL {
-		delete(s.nativeResponsesMiss, channelID)
+		delete(s.nativeResponsesMiss, key)
 		return false
 	}
 	return true
 }
 
-func (s *Service) markNativeResponsesUnsupported(channelID int64) {
-	if channelID == 0 {
+func (s *Service) markNativeResponsesUnsupported(channelID int64, model string) {
+	if channelID == 0 || model == "" {
 		return
 	}
+	key := responsesEndpointKey{channelID, model}
 	s.nativeResponsesMu.Lock()
 	defer s.nativeResponsesMu.Unlock()
 	if s.nativeResponsesMiss == nil {
-		s.nativeResponsesMiss = make(map[int64]time.Time)
+		s.nativeResponsesMiss = make(map[responsesEndpointKey]time.Time)
 	}
-	s.nativeResponsesMiss[channelID] = time.Now()
+	// 通配路由可能传入任意模型名，限制缓存大小。淘汰后仅需重新探测。
+	if _, exists := s.nativeResponsesMiss[key]; !exists && len(s.nativeResponsesMiss) >= 4096 {
+		for k := range s.nativeResponsesMiss {
+			delete(s.nativeResponsesMiss, k)
+			break
+		}
+	}
+	s.nativeResponsesMiss[key] = time.Now()
 }
 
 // upstreamFor picks the client for one request path. Only the image family

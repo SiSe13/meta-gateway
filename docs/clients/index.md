@@ -49,6 +49,12 @@ print(response.choices[0].message.content)
 2. **生成类端点默认不做故障转移重试。** 图像、音频、视频、音乐与 `responses` 都属此类——上游可能已经计费，重放等于第二次扣费。带 `Idempotency-Key` 时音频 / 视频 / `responses` 会重试，**图像始终不会**；图像只有运行时开关 `IMAGES_FAILOVER_ENABLED`（默认关，控制台可热切换）能为「生成前的拒绝」重新打开重试，`IMAGES_FAILOVER_INCLUDE_AMBIGUOUS` 可进一步放行 5xx，`IMAGES_FAILOVER_INCLUDE_UNCERTAIN` 则连 504 / 超时 / 断流 / 空响应一起重发（三者默认全关；控制台把三档合并为一个开关，打开时的确认框里选择范围，环境变量可按档独立设置）。完整矩阵见[流式与 SSE 语义](./streaming#重试与幂等)。
 3. **`/v1/responses` 可以在同一渠道自动转为 Chat。** 网关先试原生接口；收到 `404`/`405`，或收到明确指出 `input` 不匹配 `ResponseInput` 的解码 `400` 时，会尝试把请求转为 `chat/completions`，再把回答或事件流转回 Responses。这个 `400` 只对本次输入有效，不会把渠道标记成不支持 Responses。跨渠道条件见[重试与幂等](./streaming#重试与幂等)。
 
+当某个模型在特定 OpenAI 兼容渠道只支持 Chat 时，在该渠道的高级设置中将它加入「Responses 直转 Chat 的模型」。网关按映射后的上游模型名精确匹配。命中后，`POST /v1/responses` 首次发送就使用 `/v1/chat/completions`，客户端仍收到 Responses 格式的回答或事件流。多个别名映射到同一渠道的同一上游模型时共用这项设置。
+
+也可以在「模型」中选中模型，在「路由成员」每行的「…」菜单中选择「Responses 直转 Chat」或「Responses 恢复自动」。通过「批量选择」可以一次修改当前分组中的多个成员。这两处入口共用同一份名单，同一渠道和原模型的其他分组也会同步生效。
+
+名单默认留空。未选模型优先使用原生 Responses。自动回退时，`404`/`405` 的结果只在当前渠道和上游模型的组合上缓存 10 分钟。普通 `400` 不会触发自动转换重发。
+
 ### Responses 客户端的两个例外
 
 Codex、Cursor 这类客户端默认走 Responses API。接到只有 chat/completions 的渠道上时：

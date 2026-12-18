@@ -56,20 +56,21 @@ func channelProjectionFixture(t *testing.T, db *store.DB) (routeID, channelID in
 		SiteID: &siteID, Name: "projection-ch", BaseURL: "https://projection.example",
 		ModelsCSV: "model-projection", GroupName: "default", Weight: 100,
 		Status: domain.StatusEnabled, TypeHint: "openai-compatible",
-		MaxReasoningEffort:   "high",
-		PayloadRules:         `[{"name":"cap","match":{},"actions":[]}]`,
-		MaxConcurrent:        7,
-		StreamPolicy:         "buffer",
-		ProxyURL:             "http://127.0.0.1:7897",
-		HeaderOverride:       `{"x-tenant":"acme"}`,
-		SystemPrompt:         "be terse",
-		RetryConfig:          `{"max_attempts":3}`,
-		StableFirst:          true,
-		ModelSyncMode:        domain.ModelSyncModeAuto,
-		UpstreamPathOverride: "/api/paas/v4/chat/completions",
-		UpstreamPathMap:      `{"models":"models"}`,
-		UpstreamRequestMap:   `[{"from":"messages.0.content","to":"state"}]`,
-		UpstreamResponseMap:  `[{"to":"choices.0.message.content","template":"{answers.0.noul}"}]`,
+		MaxReasoningEffort:    "high",
+		PayloadRules:          `[{"name":"cap","match":{},"actions":[]}]`,
+		MaxConcurrent:         7,
+		StreamPolicy:          "buffer",
+		ResponsesToChatModels: "model-projection,second",
+		ProxyURL:              "http://127.0.0.1:7897",
+		HeaderOverride:        `{"x-tenant":"acme"}`,
+		SystemPrompt:          "be terse",
+		RetryConfig:           `{"max_attempts":3}`,
+		StableFirst:           true,
+		ModelSyncMode:         domain.ModelSyncModeAuto,
+		UpstreamPathOverride:  "/api/paas/v4/chat/completions",
+		UpstreamPathMap:       `{"models":"models"}`,
+		UpstreamRequestMap:    `[{"from":"messages.0.content","to":"state"}]`,
+		UpstreamResponseMap:   `[{"to":"choices.0.message.content","template":"{answers.0.noul}"}]`,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -109,6 +110,7 @@ func assertProjectedChannel(t *testing.T, label string, ch domain.Channel) {
 		{"max_reasoning_effort", ch.MaxReasoningEffort, "high"},
 		{"payload_rules", ch.PayloadRules, `[{"name":"cap","match":{},"actions":[]}]`},
 		{"stream_policy", ch.StreamPolicy, "buffer"},
+		{"responses_to_chat_models", ch.ResponsesToChatModels, "model-projection,second"},
 		{"proxy_url", ch.ProxyURL, "http://127.0.0.1:7897"},
 		{"header_override", ch.HeaderOverride, `{"x-tenant":"acme"}`},
 		{"system_prompt", ch.SystemPrompt, "be terse"},
@@ -180,6 +182,14 @@ func looksLikeTimestamp(value string) bool {
 func TestRouteMemberProjectionsCarryChannelColumns(t *testing.T) {
 	db := openTestDB(t)
 	routeID, _ := channelProjectionFixture(t, db)
+
+	t.Run("ListOverviews", func(t *testing.T) {
+		rows, err := db.Channel.ListOverviews(time.Now())
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("ListOverviews rows=%d err=%v", len(rows), err)
+		}
+		assertProjectedChannel(t, "ListOverviews", rows[0].Channel)
+	})
 
 	t.Run("ListRouteOverviews", func(t *testing.T) {
 		overviews, err := db.RouteMember.ListRouteOverviews()

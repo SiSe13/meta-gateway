@@ -1645,6 +1645,33 @@ describe("Channels edit dialog endpoint mapping visibility", () => {
     return dialog;
   }
 
+  it("loads, selects and clears direct Chat models for the current channel", async () => {
+    const dialog = await openEditAdvanced({
+      type_hint: "new-api",
+      models_csv: "model-a,model-b",
+      responses_to_chat_models: "model-a",
+    });
+    const input = within(dialog).getByRole("textbox", { name: "Direct Chat models for Responses" });
+    expect(input).toHaveValue("model-a");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Choose models (1 selected)" }));
+    fireEvent.click(await within(dialog).findByRole("checkbox", { name: "model-b" }));
+    expect(input).toHaveValue("model-a,model-b");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Clear selection" }));
+    expect(input).toHaveValue("");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      const update = vi
+        .mocked(fetch)
+        .mock.calls.find(
+          ([path, init]) => String(path) === "/admin/channels/11" && init?.method === "PUT",
+        );
+      expect(JSON.parse(String(update?.[1]?.body ?? "{}"))).toHaveProperty(
+        "responses_to_chat_models",
+        "",
+      );
+    });
+  });
+
   it("stays out of the way for an ordinary provider with nothing mapped", async () => {
     // Regression: the panel used to render for every channel, so a plain
     // OpenAI-compatible row opened onto four JSON editors.

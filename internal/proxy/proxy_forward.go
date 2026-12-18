@@ -510,6 +510,10 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 		hookHeaders := plan.hookHeaders
 		upstreamStream, aggregateUpstreamStream, synthesizeClientStream := plan.upstreamStream, plan.aggregateUpstreamStream, plan.synthesizeClientStream
 		registryTranslation, responsesPassthroughFallback := plan.protocol.translation, plan.protocol.nativeFallback
+		if plan.protocol.directChat {
+			responsesFallbackCategory = "responses_translated"
+			responsesDroppedTools = plan.responsesDroppedTools
+		}
 		upstream := s.upstreamFor(req.OpenAIPath)
 		var reasoningWait time.Duration
 		if s.reasoningRelay != nil && (longReasoningRequest(req.OpenAIPath, requestBody) || longReasoningRequest(req.OpenAIPath, req.Body)) {
@@ -677,14 +681,14 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 				// the pair's Response/Stream modes below convert the upstream
 				// answer back to the Responses contract.
 				//
-				// A channel that already told us it has no native surface skips the
+				// A channel/model pair with no native surface skips the
 				// probe entirely: sending the body to an endpoint we know is missing
 				// costs a full upload and a round-trip on every request, and the
 				// answer is the same 404 the fallback exists to absorb.
 				// (gate slot is held at the channel-attempt level, above the retry
 				// loops — see the Acquire/releaseGate pair near the meta setup)
 				nativeAttempted := true
-				if responsesPassthroughFallback && !responsesFallbackTried && s.nativeResponsesUnsupported(candidate.Channel.ID) {
+				if responsesPassthroughFallback && !responsesFallbackTried && s.nativeResponsesUnsupported(candidate.Channel.ID, effectiveModel) {
 					nativeAttempted = false
 					result = &relay.Result{StatusCode: http.StatusNotFound}
 					knownMiss := newReplayDecision(attemptRisk, result, false)
@@ -694,7 +698,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 					knownMiss.ReasonCode = "cached_native_responses_miss"
 					replayDecisions = append(replayDecisions, knownMiss)
 				} else {
-					result = sendUpstream(req.OpenAIPath, upstreamURL, requestBody)
+					result = sendUpstream(effectivePath, upstreamURL, requestBody)
 				}
 				if req.Method == http.MethodPost && !responsesRepairTried && fwdCtx.Err() == nil &&
 					registryTranslation == nil && (effectivePath == "responses" || effectivePath == "responses/compact") {
@@ -738,9 +742,9 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 				}
 				if responsesPassthroughFallback && !responsesFallbackTried && result != nil && result.Err == nil &&
 					(result.StatusCode == http.StatusNotFound || result.StatusCode == http.StatusMethodNotAllowed || responsesInputMismatch) {
-					// 400 只说明这份输入不兼容，不能据此缓存整个渠道不支持 Responses。
+					// 400 只说明本次输入不兼容，不缓存为该渠道和模型的协议限制。
 					if nativeAttempted && !responsesInputMismatch {
-						s.markNativeResponsesUnsupported(candidate.Channel.ID)
+						s.markNativeResponsesUnsupported(candidate.Channel.ID, effectiveModel)
 					}
 					source := requestSource
 					if responsesInputMismatch {

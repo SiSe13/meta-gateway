@@ -342,6 +342,7 @@ export function Channels() {
       payload_rules?: string;
       proxy_url?: string;
       max_concurrent?: number;
+      responses_to_chat_models?: string;
       priority: number;
       weight: number;
       header_override?: string;
@@ -476,6 +477,7 @@ export function Channels() {
         payload_rules: input.payload_rules ?? "",
         proxy_url: input.proxy_url ?? "",
         max_concurrent: input.max_concurrent ?? 0,
+        responses_to_chat_models: input.responses_to_chat_models,
         header_override: input.header_override ?? "",
         system_prompt: input.system_prompt ?? "",
         retry_config: input.retry_config ?? "",

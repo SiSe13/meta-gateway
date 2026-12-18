@@ -271,6 +271,7 @@ func (h *AdminHandler) updateChannel(w http.ResponseWriter, r *http.Request) {
 		MaxConcurrent           *int    `json:"max_concurrent"`
 		NonStreamTimeoutSeconds *int    `json:"non_stream_timeout_seconds"`
 		StreamPolicy            *string `json:"stream_policy"`
+		ResponsesToChatModels   *string `json:"responses_to_chat_models"`
 		ProxyURL                *string `json:"proxy_url"`
 		HeaderOverride          *string `json:"header_override"`
 		SystemPrompt            *string `json:"system_prompt"`
@@ -414,6 +415,9 @@ func (h *AdminHandler) updateChannel(w http.ResponseWriter, r *http.Request) {
 		}
 		ch.StreamPolicy = policy
 	}
+	if patch.ResponsesToChatModels != nil {
+		ch.ResponsesToChatModels = *patch.ResponsesToChatModels
+	}
 	// StableFirst: a missing field preserves the current grayscale state.
 	if patch.StableFirst != nil {
 		ch.StableFirst = *patch.StableFirst
@@ -492,7 +496,8 @@ func (h *AdminHandler) updateChannel(w http.ResponseWriter, r *http.Request) {
 		"max_reasoning_effort": patch.MaxReasoningEffort != nil, "payload_rules": patch.PayloadRules != nil,
 		"max_concurrent": patch.MaxConcurrent != nil, "non_stream_timeout_seconds": patch.NonStreamTimeoutSeconds != nil,
 		"stream_policy": patch.StreamPolicy != nil, "proxy_url": patch.ProxyURL != nil,
-		"header_override": patch.HeaderOverride != nil, "system_prompt": patch.SystemPrompt != nil,
+		"responses_to_chat_models": patch.ResponsesToChatModels != nil,
+		"header_override":          patch.HeaderOverride != nil, "system_prompt": patch.SystemPrompt != nil,
 		"retry_config": patch.RetryConfig != nil, "model_sync_mode": patch.ModelSyncMode != nil,
 		"upstream_path_override": patch.UpstreamPathOverride != nil, "upstream_path_map": patch.UpstreamPathMap != nil,
 		"upstream_request_map": patch.UpstreamRequestMap != nil, "upstream_response_map": patch.UpstreamResponseMap != nil,
@@ -558,6 +563,13 @@ func (h *AdminHandler) deleteChannelGroup(w http.ResponseWriter, r *http.Request
 }
 
 func (h *AdminHandler) validateConnectionSettings(ch *domain.Channel) error {
+	models := domain.SplitCSV(ch.ResponsesToChatModels)
+	for _, model := range models {
+		if !domain.ValidDirectChatModel(model) {
+			return errors.New("responses_to_chat_models requires exact upstream model names")
+		}
+	}
+	ch.ResponsesToChatModels = strings.Join(models, ",")
 	ch.MaxReasoningEffort = strings.ToLower(strings.TrimSpace(ch.MaxReasoningEffort))
 	ch.ProxyURL = strings.TrimSpace(ch.ProxyURL)
 	ch.CallPolicy = strings.TrimSpace(ch.CallPolicy)

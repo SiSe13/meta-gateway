@@ -465,6 +465,7 @@ export const api = (client: ApiClient) => ({
       | "max_concurrent"
       | "non_stream_timeout_seconds"
       | "stream_policy"
+      | "responses_to_chat_models"
       | "proxy_url"
       | "call_policy"
     > & {
@@ -535,6 +536,12 @@ export const api = (client: ApiClient) => ({
     client.post<RouteMember>(`/admin/routes/${routeId}/members`, body),
   updateMember: (id: number, body: Partial<RouteMember>) =>
     client.put<RouteMember>(`/admin/route-members/${id}`, body),
+  setMemberResponsesMode: (routeId: number, group: string, ids: number[], mode: "auto" | "chat") =>
+    client.post(`/admin/routes/${routeId}/members/responses-mode`, {
+      group_name: group,
+      member_ids: ids,
+      mode,
+    }),
   clearMemberHealth: (id: number) =>
     client.post<RouteMember>(`/admin/route-members/${id}/clear-health`),
   deleteMember: (id: number) => client.delete(`/admin/route-members/${id}`),

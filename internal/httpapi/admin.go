@@ -169,6 +169,7 @@ func (h *AdminHandler) Register(r chi.Router) {
 	// Route members
 	r.Get("/routes/{routeId}/members", h.listRouteMembers)
 	r.Post("/routes/{routeId}/members", h.createRouteMember)
+	r.Post("/routes/{routeId}/members/responses-mode", h.setMemberResponsesMode)
 	r.Put("/route-members/{id}", h.updateRouteMember)
 	r.Post("/route-members/{id}/clear-health", h.clearRouteMemberHealth)
 	r.Delete("/route-members/{id}", h.deleteRouteMember)

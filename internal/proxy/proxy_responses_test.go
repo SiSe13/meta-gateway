@@ -590,6 +590,110 @@ func TestResponsesInputRejectionMovesStickySession(t *testing.T) {
 }
 
 // 带幂等键的重试应继续使用 Chat 报文，并保留工具降级提示。
+func TestResponsesDirectChat(t *testing.T) {
+	const input = `{"model":"model","input":"hi","reasoning":{"effort":"high"},"tools":[{"type":"function","name":"lookup","parameters":{"type":"object"}},{"type":"web_search"}]}`
+	const chat = `{"id":"c","model":"model","choices":[{"message":{"role":"assistant","content":"answer"},"finish_reason":"stop"}]}`
+	const stream = `data: {"id":"c","model":"model","choices":[{"index":0,"delta":{"content":"answer"}}]}` + "\n\n" +
+		`data: {"id":"c","model":"model","choices":[],"usage":{"prompt_tokens":2,"completion_tokens":1,"total_tokens":3}}` + "\n\ndata: [DONE]\n\n"
+	for _, tc := range []struct {
+		name   string
+		input  string
+		stream bool
+		reply  string
+		status int
+	}{
+		{"json", input, false, chat, 200},
+		{"stream", strings.Replace(input, `"input"`, `"stream":true,"input"`, 1), true, stream, 200},
+		{"no replay on ambiguous rejection", input, false, `{"error":{"message":"bad request"}}`, 400},
+		{"stored state", `{"model":"model","input":"hi","previous_response_id":"resp_1"}`, false, "", 501},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := &queuedRelay{results: []*relay.Result{response(tc.status, tc.reply)}}
+			service, db, memberID, _ := setupProxy(t, upstream)
+			service.SetAdapterRegistry(adapters.NewRegistry(nil))
+			if _, err := db.Exec(`UPDATE channels SET responses_to_chat_models='another,model' WHERE id=?`, channelOfMember(t, db, memberID)); err != nil {
+				t.Fatal(err)
+			}
+			result, _ := service.ForwardWithMeta(t.Context(), Request{
+				Method: http.MethodPost, Model: "model", OpenAIPath: "responses", DownstreamProtocol: "responses",
+				Body: []byte(tc.input), Stream: tc.stream,
+			})
+			if result == nil || result.StatusCode != tc.status {
+				t.Fatalf("unexpected result=%+v calls=%v", result, upstream.calls)
+			}
+			if tc.status == 501 {
+				if len(upstream.calls) != 0 || !errors.Is(result.Err, adapters.ErrUnsupportedFeature) {
+					t.Fatalf("stateful request: err=%v calls=%v", result.Err, upstream.calls)
+				}
+				return
+			}
+			body := string(bodyBytes(t, result))
+			if len(upstream.calls) != 1 || upstream.calls[0] != "https://high.example/v1/chat/completions" {
+				t.Fatalf("expected a single Chat send, got %v", upstream.calls)
+			}
+			sent := string(upstream.bodies[0])
+			for _, want := range []string{`"messages":`, `"reasoning_effort":"high"`, `"function":{`, `"name":"lookup"`} {
+				if !strings.Contains(sent, want) || strings.Contains(sent, `"input":`) {
+					t.Fatalf("invalid Chat request: %s", sent)
+				}
+			}
+			if tc.status == 200 {
+				if result.Header.Get(DroppedToolsEchoHeader) != "web_search" || result.Header.Get(UpstreamURLEchoHeader) != upstream.calls[0] || !strings.Contains(body, `"text":"answer"`) {
+					t.Fatalf("invalid Responses result: headers=%v body=%s", result.Header, body)
+				}
+				if tc.stream && (!strings.Contains(body, "event: response.completed") || !strings.Contains(body, `"input_tokens":2`)) {
+					t.Fatalf("missing completion or usage: %s", body)
+				}
+			}
+		})
+	}
+}
+
+func TestResponsesDirectChatByChannelAndUpstreamModel(t *testing.T) {
+	const native = `{"id":"resp_1","object":"response","output":[]}`
+	upstream := &queuedRelay{results: []*relay.Result{
+		response(200, `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`),
+		response(200, native), response(200, native),
+	}}
+	service, db, high, low := setupProxy(t, upstream)
+	service.SetAdapterRegistry(adapters.NewRegistry(nil))
+	if _, err := db.Exec(`UPDATE channels SET responses_to_chat_models='real-name' WHERE id=?`, channelOfMember(t, db, high)); err != nil {
+		t.Fatal(err)
+	}
+	for i, tc := range []struct {
+		alias, real string
+		memberID    int64
+		url         string
+	}{
+		{"alias-a", "real-name", high, "https://high.example/v1/chat/completions"},
+		{"alias-b", "real-name-v2", high, "https://high.example/v1/responses"},
+		{"alias-c", "real-name", low, "https://low.example/v1/responses"},
+	} {
+		routeID, err := db.Route.Create(&domain.Route{ModelPattern: tc.alias, Enabled: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.RouteMember.Create(&domain.RouteMember{
+			RouteID: routeID, ChannelID: channelOfMember(t, db, tc.memberID), Enabled: true, Weight: 100,
+			MappingJSON: `{"real":"` + tc.real + `"}`,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		result, _ := service.ForwardWithMeta(t.Context(), Request{
+			Method: http.MethodPost, Model: tc.alias, OpenAIPath: "responses", DownstreamProtocol: "responses",
+			Body: []byte(`{"model":"` + tc.alias + `","input":"hi"}`),
+		})
+		if result == nil || result.StatusCode != 200 || len(upstream.calls) != i+1 || upstream.calls[i] != tc.url {
+			t.Fatalf("%s: result=%+v calls=%v", tc.alias, result, upstream.calls)
+		}
+		bodyBytes(t, result)
+		var sent struct{ Model string }
+		if err := json.Unmarshal(upstream.bodies[i], &sent); err != nil || sent.Model != tc.real {
+			t.Fatalf("%s: unexpected upstream model: %s", tc.alias, upstream.bodies[i])
+		}
+	}
+}
+
 func TestResponsesInputRejectionRetriesTranslatedChat(t *testing.T) {
 	upstream := &queuedRelay{results: []*relay.Result{
 		response(400, responsesInputRejection), response(503, `{"error":{"type":"overloaded_error","message":"busy"}}`),
@@ -876,7 +980,7 @@ func TestResponsesNativePassthrough(t *testing.T) {
 	}
 }
 
-// TestResponsesNativeProbeIsPaidOncePerChannel pins the cost side of the
+// TestResponsesNativeProbeIsPaidOncePerChannelModel pins the cost side of the
 // native-first rule: an upstream that 404s /v1/responses is asked ONCE, and the
 // channel is translated from then on.
 //
@@ -884,7 +988,7 @@ func TestResponsesNativePassthrough(t *testing.T) {
 // /v1/responses, and all 44 Responses requests in the log uploaded their whole
 // body to that endpoint first (the captured client body was 77 KB) before the
 // translation ran. The answer never changes, so asking once is enough.
-func TestResponsesNativeProbeIsPaidOncePerChannel(t *testing.T) {
+func TestResponsesNativeProbeIsPaidOncePerChannelModel(t *testing.T) {
 	chatAnswer := `{"id":"chatcmpl-1","object":"chat.completion","created":1,"model":"model",` +
 		`"choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"hi"}}],` +
 		`"usage":{"prompt_tokens":7,"completion_tokens":2,"total_tokens":9}}`
@@ -930,11 +1034,14 @@ func TestResponsesNativeProbeIsPaidOncePerChannel(t *testing.T) {
 			t.Fatalf("call=%q, want the translated endpoint", call)
 		}
 	}
-	// The mark is per channel: another one still gets its own probe.
-	if !service.nativeResponsesUnsupported(channelOfMember(t, db, highMemberID)) {
+	channelID := channelOfMember(t, db, highMemberID)
+	if !service.nativeResponsesUnsupported(channelID, "model") {
 		t.Fatal("the probed channel was not remembered")
 	}
-	if service.nativeResponsesUnsupported(channelOfMember(t, db, highMemberID) + 1000) {
+	if service.nativeResponsesUnsupported(channelID, "other") {
+		t.Fatal("the mark leaked to another model")
+	}
+	if service.nativeResponsesUnsupported(channelID+1000, "model") {
 		t.Fatal("the mark leaked to another channel")
 	}
 }
@@ -1233,7 +1340,7 @@ func TestResponsesStreamFallbackReshapes(t *testing.T) {
 		t.Fatalf("meta=%+v", meta)
 	}
 	body := bodyBytes(t, result)
-	if len(upstream.calls) != 2 || upstream.calls[1] != "https://high.example/v1/chat/completions" || service.nativeResponsesUnsupported(meta.ChannelID) {
+	if len(upstream.calls) != 2 || upstream.calls[1] != "https://high.example/v1/chat/completions" || service.nativeResponsesUnsupported(meta.ChannelID, "model") {
 		t.Fatalf("input-specific rejection must pivot only this request: calls=%v", upstream.calls)
 	}
 	for _, want := range []string{"event: response.created", "event: response.output_text.delta", "\"delta\":\"streamed\"", "event: response.completed", "\"input_tokens\":2"} {

@@ -7,7 +7,7 @@
 鉴权：`Authorization: Bearer <session_token>`，由 `POST /admin/session` 换取。`/admin/session` 本身与少数公开入口除外。
 除特别说明外，请求与响应都是 JSON；请求体上限由 `MAX_ADMIN_BODY_BYTES` 约束。
 
-共 **277** 条注册、**223** 个路径、Delete、Get、Patch、Post、Put 方法。
+共 **278** 条注册、**224** 个路径、Delete、Get、Patch、Post、Put 方法。
 
 ## /admin/(root) · 1 条
 
@@ -476,7 +476,7 @@
 | `Post` | `/admin/route-members/{id}/clear-health` | clearRouteMemberHealth |
 | `Post` | `/admin/route-members/{id}/empty-route` | deleteRouteMemberAndEmptyRoute |
 
-## /admin/routes · 13 条
+## /admin/routes · 14 条
 
 | 方法 | 路径 | handler |
 | --- | --- | --- |
@@ -493,6 +493,7 @@
 | `Delete` | `/admin/routes/{routeId}/groups/{name}` | deleteRouteMemberGroup |
 | `Get` | `/admin/routes/{routeId}/members` | listRouteMembers |
 | `Post` | `/admin/routes/{routeId}/members` | createRouteMember |
+| `Post` | `/admin/routes/{routeId}/members/responses-mode` | setMemberResponsesMode |
 
 ## /admin/runtime-settings · 3 条
 

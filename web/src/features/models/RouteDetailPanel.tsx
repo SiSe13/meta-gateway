@@ -3,8 +3,10 @@ import {
   Check,
   ChevronDown,
   ListChecks,
+  MessageSquare,
   Pencil,
   Plus,
+  RotateCcw,
   Target,
   Trash2,
   Wand2,
@@ -114,6 +116,12 @@ export function RouteDetailPanel(props: RouteDetailPanelProps) {
   } = props;
 
   const availability = useAvailability({ routeIds: [route.id!], group: activeGroup });
+  const selectedMembers = list.members.filter(({ member }) => selectedMemberIds.has(member.id));
+  const canSetMode =
+    selectedMembers.length > 0 &&
+    selectedMembers.length === selectedMemberIds.size &&
+    selectedMembers.every((item) => item.responses_mode);
+  const responsesMode = list.mutations.responsesMode;
   return (
     <>
       <RouteDetailHeader
@@ -200,6 +208,26 @@ export function RouteDetailPanel(props: RouteDetailPanelProps) {
               >
                 {t("routing.bulkDisable")}
               </Button>
+              {(["chat", "auto"] as const).map((mode) => (
+                <Button
+                  key={mode}
+                  variant="secondary"
+                  icon={mode === "chat" ? <MessageSquare size={14} /> : <RotateCcw size={14} />}
+                  title={t(
+                    selectedMemberIds.size && !canSetMode
+                      ? "routing.chatUnavailable"
+                      : "routing.chatHint",
+                  )}
+                  disabled={
+                    !canSetMode ||
+                    responsesMode.isPending ||
+                    selectedMembers.every((item) => item.responses_mode === mode)
+                  }
+                  onClick={() => responsesMode.mutate({ ids: [...selectedMemberIds], mode })}
+                >
+                  {t(mode === "chat" ? "routing.chatMode" : "routing.autoMode")}
+                </Button>
+              ))}
               <Button
                 variant="secondary"
                 icon={<ListChecks size={14} />}

@@ -119,6 +119,7 @@ export type ConnectionAdvancedPatch = {
   max_concurrent?: number;
   non_stream_timeout_seconds?: number;
   stream_policy?: "" | "force_stream" | "force_non_stream";
+  responses_to_chat_models?: string;
   proxy_url?: string;
   call_policy?: "" | "allow_probe" | "real_calls_only";
 };

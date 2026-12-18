@@ -1114,6 +1114,8 @@ export const zh: Dict = {
   "channels.surface.client.responses": "Responses",
   "channels.surface.client.messages": "Anthropic",
   "channels.surface.translated": "{clients} 客户端 → 改写为 {target}",
+  "channels.surface.modelChat":
+    "{clients} 客户端 → 已选模型直接转为 {target}，其余优先使用原生 Responses",
   "channels.surface.nativeFallback":
     "{clients} 客户端 → 先按原生 Responses 形态请求，上游回 404/405 时改写为 {target}",
   "channels.namePlaceholder": "可选显示名称",
@@ -1302,6 +1304,11 @@ export const zh: Dict = {
   "channels.payloadRules": "Payload 规则（body 改写）",
   "channels.maxConcurrent": "最大并发",
   "channels.streamPolicy": "流式策略",
+  "channels.responsesToChat": "Responses 直转 Chat 的模型",
+  "channels.responsesToChatPick": "选择模型（已选 {n} 个）",
+  "channels.responsesToChatPlaceholder": "上游模型名，多个用英文逗号分隔，留空自动判断",
+  "channels.responsesToChatHint":
+    "仅在当前 OpenAI 兼容渠道按映射后的上游模型名精确匹配。未选模型优先使用原生 Responses。会话续接和服务端工具需要原生 Responses。",
   "channels.streamPolicyHint":
     "覆盖客户端的流式选择，仅对 OpenAI 形态的 chat 交换生效（Anthropic 原生透传与 Responses API 不适用）。强制流式：非流式客户端拿到聚合后的完整结果；强制非流式：流式客户端收到一次性合成的 SSE。默认跟随客户端。",
   "channels.streamPolicyDefault": "跟随客户端",
@@ -1797,7 +1804,8 @@ export const zh: Dict = {
   "logsPage.replayReason.upstream_succeeded": "上游已成功，无需继续重试",
   "logsPage.replayReason.local_prepare_rejection": "请求在本地准备阶段被拒绝，未发送到上游",
   "logsPage.replayReason.no_credential": "当前渠道没有可用凭据",
-  "logsPage.replayReason.cached_native_responses_miss": "已记录该渠道不支持原生 Responses 端点",
+  "logsPage.replayReason.cached_native_responses_miss":
+    "已记录该模型在此渠道不支持原生 Responses 端点",
   "logsPage.replayReason.codex_page_context_repair": "修复 Codex 上下文后重试",
   "logsPage.replayReason.responses_image_detail_downgrade": "调整 Responses 图像 detail 后重试",
   "logsPage.replayReason.responses_protocol_fallback": "原生 Responses 不可用，尝试转换为 Chat",
@@ -2955,6 +2963,13 @@ export const zh: Dict = {
   "routing.singleModeRestore": "恢复为自动",
   "routing.pinChip": "固定",
   "routing.bulkSelect": "批量选择",
+  "routing.chatMode": "Responses 直转 Chat",
+  "routing.autoMode": "Responses 恢复自动",
+  "routing.chatBadge": "直转 Chat",
+  "routing.chatHint": "同一渠道下映射到同一原模型的别名和分组共用此设置。",
+  "routing.chatUnavailable": "仅支持有明确上游模型名的 OpenAI 兼容渠道。",
+  "routing.chatSaved": "已为 {n} 个成员设置 Responses 直转 Chat",
+  "routing.autoSaved": "已为 {n} 个成员恢复 Responses 自动选择",
   "routing.bulkSelected": "已选 {count} 个",
   "routing.bulkEnable": "启用所选渠道",
   "routing.bulkDisable": "停用所选渠道",

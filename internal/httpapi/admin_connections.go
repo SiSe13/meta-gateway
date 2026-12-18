@@ -27,6 +27,7 @@ type createConnectionRequest struct {
 	MaxConcurrent           int    `json:"max_concurrent"`
 	NonStreamTimeoutSeconds int    `json:"non_stream_timeout_seconds"`
 	StreamPolicy            string `json:"stream_policy"`
+	ResponsesToChatModels   string `json:"responses_to_chat_models"`
 	ProxyURL                string `json:"proxy_url"`
 	CallPolicy              string `json:"call_policy"`
 }
@@ -102,7 +103,8 @@ func (h *AdminHandler) createConnection(w http.ResponseWriter, r *http.Request) 
 		ModelSyncMode: syncMode, UpstreamPathOverride: endpointOverride,
 		MaxReasoningEffort: req.MaxReasoningEffort, MaxConcurrent: req.MaxConcurrent,
 		NonStreamTimeoutSeconds: req.NonStreamTimeoutSeconds, StreamPolicy: req.StreamPolicy,
-		ProxyURL: req.ProxyURL, CallPolicy: req.CallPolicy,
+		ResponsesToChatModels: req.ResponsesToChatModels,
+		ProxyURL:              req.ProxyURL, CallPolicy: req.CallPolicy,
 	}
 	if req.Weight != nil {
 		draft.Weight = *req.Weight

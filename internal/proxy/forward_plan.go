@@ -37,6 +37,7 @@ type attemptPlan struct {
 	upstreamURL             string
 	requestBody             []byte
 	requestSource           []byte
+	responsesDroppedTools   string
 	hookHeaders             map[string]string
 }
 
@@ -62,7 +63,8 @@ func (s *Service) prepareAttempt(
 	// channel that does not opt in, so the hot path stays untouched.
 	channelMap := ParseUpstreamMap(candidate.Channel.UpstreamPathOverride, candidate.Channel.UpstreamPathMap, candidate.Channel.UpstreamRequestMap, candidate.Channel.UpstreamResponseMap)
 
-	protocol := s.planProtocol(adapter, *req, candidate.Channel.SystemPrompt)
+	directChat := req.OpenAIPath == "responses" && candidate.Channel.DirectChatFor(effectiveModel)
+	protocol := s.planProtocol(adapter, *req, candidate.Channel.SystemPrompt, directChat)
 	adapter = protocol.adapter
 	downstreamAnthropic, downstreamResponses := protocol.anthropic, protocol.responses
 	registryTranslation := protocol.translation
@@ -186,15 +188,36 @@ func (s *Service) prepareAttempt(
 	// composed adapter. The translation returns the upstream body; the
 	// response/stream conversion happens via the pair's Response/Stream modes in
 	// the caller's conversion block.
-	if registryTranslation != nil {
+	var droppedTools []string
+	if registryTranslation != nil || protocol.directChat {
 		translateProto := "anthropic"
 		if downstreamResponses {
 			translateProto = "responses"
 		}
-		toPath, out, tr, ok, trErr := s.registry.Translations.Translate(translateProto, adapters.CanonicalFamily(adapter.Name()), effectivePath, requestSource)
-		if trErr != nil || !ok || tr.Body == nil {
+		var toPath string
+		var out []byte
+		var trErr error
+		if protocol.directChat {
+			toPath = "chat/completions"
+			switch {
+			case registryTranslation == nil || (req.Stream && registryTranslation.Stream == nil):
+				trErr = fmt.Errorf("%w: Responses to Chat translation unavailable", adapters.ErrUnsupportedFeature)
+			case replayRiskForRequest(*req) == accountRequest || requestReplayRisk(effectivePath, requestSource) == accountRequest:
+				trErr = fmt.Errorf("%w: account-bound input requires native Responses", adapters.ErrUnsupportedFeature)
+			default:
+				out, droppedTools, trErr = adapters.ResponsesToChatReport(requestSource)
+			}
+			effectivePath = toPath
+		} else {
+			toPath, out, trErr = registryTranslation.Body(effectivePath, requestSource)
+		}
+		if trErr != nil {
+			status := http.StatusBadRequest
+			if protocol.directChat {
+				status = adapterErrorStatus(trErr, status)
+			}
 			rejected := &relay.Result{
-				StatusCode: http.StatusBadRequest,
+				StatusCode: status,
 				Err:        fmt.Errorf("proxy: %s translation: %w", translateProto, trErr),
 			}
 			s.recordAttempt(*req, candidate, round, rejected, "translate", "", 0)
@@ -207,7 +230,6 @@ func (s *Service) prepareAttempt(
 		}
 		upstreamPath = toPath
 		requestBody = out
-		_ = tr
 	}
 	upstreamURL, err := s.resolveUpstreamURL(candidate.Channel, upstreamPath, adapter, effectiveModel)
 	if err != nil {
@@ -297,6 +319,7 @@ func (s *Service) prepareAttempt(
 		upstreamURL:             upstreamURL,
 		requestBody:             requestBody,
 		requestSource:           requestSource,
+		responsesDroppedTools:   strings.Join(droppedTools, ","),
 		hookHeaders:             hookHeaders,
 	}, nil
 }

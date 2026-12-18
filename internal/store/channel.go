@@ -26,7 +26,7 @@ type ChannelStore struct {
 // columns scanChannel reads. Every query that returns a whole channel selects
 // this constant, so a column added to the table cannot be read by one query and
 // silently stay zero for another.
-const channelSelectColumns = `id, site_id, credential_id, name, base_url, models_csv, group_name, priority, weight, status, type_hint, max_reasoning_effort, payload_rules, max_concurrent, non_stream_timeout_seconds, stream_policy, proxy_url, header_override, system_prompt, retry_config, consecutive_failures, stable_first, stable_first_requests, model_sync_mode, COALESCE(upstream_path_override, ''), upstream_path_map, upstream_request_map, upstream_response_map, call_policy, keepalive_enabled, keepalive_idle_days, last_real_call_at, usage_limit_cost, usage_limit_tokens, usage_used_cost, usage_used_tokens, usage_limit_hit, usage_limit_hit_at, created_at, updated_at`
+const channelSelectColumns = `id, site_id, credential_id, name, base_url, models_csv, group_name, priority, weight, status, type_hint, max_reasoning_effort, payload_rules, max_concurrent, non_stream_timeout_seconds, stream_policy, responses_to_chat_models, proxy_url, header_override, system_prompt, retry_config, consecutive_failures, stable_first, stable_first_requests, model_sync_mode, COALESCE(upstream_path_override, ''), upstream_path_map, upstream_request_map, upstream_response_map, call_policy, keepalive_enabled, keepalive_idle_days, last_real_call_at, usage_limit_cost, usage_limit_tokens, usage_used_cost, usage_used_tokens, usage_limit_hit, usage_limit_hit_at, created_at, updated_at`
 
 func scanChannel(scanner interface {
 	Scan(dest ...any) error
@@ -50,6 +50,7 @@ func scanChannel(scanner interface {
 		&r.MaxConcurrent,
 		&r.NonStreamTimeoutSeconds,
 		&r.StreamPolicy,
+		&r.ResponsesToChatModels,
 		&r.ProxyURL,
 		&r.HeaderOverride,
 		&r.SystemPrompt,
@@ -134,7 +135,7 @@ func (s *ChannelStore) ListOverviews(now time.Time) ([]domain.ChannelOverview, e
 		-- Per-channel overrides surfaced by the edit drawer. They must match
 		-- scanChannel(): a column missing here silently round-trips as its
 		-- zero value, so saving the edit form would wipe the stored config.
-		c.model_sync_mode, c.max_reasoning_effort, c.payload_rules, c.max_concurrent, c.non_stream_timeout_seconds, c.stream_policy, c.proxy_url,
+		c.model_sync_mode, c.max_reasoning_effort, c.payload_rules, c.max_concurrent, c.non_stream_timeout_seconds, c.stream_policy, c.responses_to_chat_models, c.proxy_url,
 		COALESCE(c.upstream_path_override, ''), COALESCE(c.upstream_path_map, ''), COALESCE(c.upstream_request_map, ''), COALESCE(c.upstream_response_map, ''),
 		-- The call policy and keepalive window are edited in the connection drawer,
 		-- so they must round-trip here or saving the drawer would blank them.
@@ -273,6 +274,7 @@ func (s *ChannelStore) ListOverviews(now time.Time) ([]domain.ChannelOverview, e
 			&overview.Channel.MaxConcurrent,
 			&overview.Channel.NonStreamTimeoutSeconds,
 			&overview.Channel.StreamPolicy,
+			&overview.Channel.ResponsesToChatModels,
 			&overview.Channel.ProxyURL,
 			&overview.Channel.UpstreamPathOverride,
 			&overview.Channel.UpstreamPathMap,
@@ -439,8 +441,8 @@ func (s *ChannelStore) Create(c *domain.Channel) (int64, error) {
 	if err := ensureChannelSiteEnabled(tx, c.SiteID, c.Status); err != nil {
 		return 0, err
 	}
-	res, err := tx.Exec(`INSERT INTO channels (site_id, credential_id, name, base_url, models_csv, group_name, priority, weight, status, type_hint, max_reasoning_effort, payload_rules, max_concurrent, non_stream_timeout_seconds, stream_policy, proxy_url, upstream_path_override, upstream_path_map, upstream_request_map, upstream_response_map, header_override, system_prompt, retry_config, stable_first, model_sync_mode, call_policy, keepalive_enabled, keepalive_idle_days, usage_limit_cost, usage_limit_tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		c.SiteID, c.CredentialID, c.Name, c.BaseURL, c.ModelsCSV, c.GroupName, c.Priority, c.Weight, c.Status, c.TypeHint, c.MaxReasoningEffort, c.PayloadRules, c.MaxConcurrent, c.NonStreamTimeoutSeconds, c.StreamPolicy, c.ProxyURL, c.UpstreamPathOverride, c.UpstreamPathMap, c.UpstreamRequestMap, c.UpstreamResponseMap, c.HeaderOverride, c.SystemPrompt, c.RetryConfig, boolInt(c.StableFirst), syncMode, c.CallPolicy, optionalBoolValue(c.KeepaliveEnabled), c.KeepaliveIdleDays, c.UsageLimitCost, c.UsageLimitTokens)
+	res, err := tx.Exec(`INSERT INTO channels (site_id, credential_id, name, base_url, models_csv, group_name, priority, weight, status, type_hint, max_reasoning_effort, payload_rules, max_concurrent, non_stream_timeout_seconds, stream_policy, responses_to_chat_models, proxy_url, upstream_path_override, upstream_path_map, upstream_request_map, upstream_response_map, header_override, system_prompt, retry_config, stable_first, model_sync_mode, call_policy, keepalive_enabled, keepalive_idle_days, usage_limit_cost, usage_limit_tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		c.SiteID, c.CredentialID, c.Name, c.BaseURL, c.ModelsCSV, c.GroupName, c.Priority, c.Weight, c.Status, c.TypeHint, c.MaxReasoningEffort, c.PayloadRules, c.MaxConcurrent, c.NonStreamTimeoutSeconds, c.StreamPolicy, c.ResponsesToChatModels, c.ProxyURL, c.UpstreamPathOverride, c.UpstreamPathMap, c.UpstreamRequestMap, c.UpstreamResponseMap, c.HeaderOverride, c.SystemPrompt, c.RetryConfig, boolInt(c.StableFirst), syncMode, c.CallPolicy, optionalBoolValue(c.KeepaliveEnabled), c.KeepaliveIdleDays, c.UsageLimitCost, c.UsageLimitTokens)
 	if err != nil {
 		return 0, fmt.Errorf("channel create: %w", err)
 	}
@@ -488,6 +490,7 @@ func channelConfigurationFields(c *domain.Channel) []channelUpdateField {
 		{"max_reasoning_effort", c.MaxReasoningEffort}, {"payload_rules", c.PayloadRules},
 		{"max_concurrent", c.MaxConcurrent}, {"non_stream_timeout_seconds", c.NonStreamTimeoutSeconds},
 		{"stream_policy", c.StreamPolicy}, {"proxy_url", c.ProxyURL},
+		{"responses_to_chat_models", c.ResponsesToChatModels},
 		{"upstream_path_override", c.UpstreamPathOverride}, {"upstream_path_map", c.UpstreamPathMap},
 		{"upstream_request_map", c.UpstreamRequestMap}, {"upstream_response_map", c.UpstreamResponseMap},
 		{"header_override", c.HeaderOverride}, {"system_prompt", c.SystemPrompt},

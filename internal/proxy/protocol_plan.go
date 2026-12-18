@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"net/http"
 	"strings"
 
 	"github.com/lan/balbo/internal/adapters"
@@ -12,18 +13,23 @@ type protocolPlan struct {
 	anthropic      bool
 	responses      bool
 	nativeFallback bool
+	directChat     bool
 }
 
 // Protocol selection is independent of retries, billing and request mutation.
-// Native Responses wins on OpenAI upstreams; translation is only armed as a
-// fallback for a missing native endpoint, or selected for other families.
-func (s *Service) planProtocol(adapter adapters.ForwardAdapter, req Request, prompt string) protocolPlan {
+// OpenAI 兼容渠道默认先走原生 Responses，显式指定 Chat 时跳过原生请求。
+func (s *Service) planProtocol(adapter adapters.ForwardAdapter, req Request, prompt string, responsesToChat bool) protocolPlan {
 	protocol := strings.ToLower(strings.TrimSpace(req.DownstreamProtocol))
 	plan := protocolPlan{adapter: adapter, anthropic: protocol == "anthropic", responses: protocol == "responses" && req.OpenAIPath == "responses"}
 	family := adapters.CanonicalFamily(adapter.Name())
 	if plan.responses && family == "openai" {
+		plan.directChat = responsesToChat && req.Method == http.MethodPost
 		if translation, ok := s.registry.Translations.Lookup("responses", "openai"); ok && translation.Body != nil && translation.Response != nil {
-			plan.nativeFallback = true
+			if plan.directChat {
+				plan.translation = &translation
+			} else {
+				plan.nativeFallback = true
+			}
 		}
 		return plan
 	}

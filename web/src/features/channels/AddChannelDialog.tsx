@@ -24,6 +24,7 @@ import { apiKeyLooksWrong, keyHintFor } from "../../lib/apiKeyPaste";
 import { useSession } from "../../session";
 import { useToast } from "../../toast";
 import { TYPE_OPTIONS } from "./helpers";
+import { ResponsesToChatField } from "./ResponsesToChatField";
 import {
   TYPE_GROUPS,
   normalizeBase,
@@ -364,7 +365,9 @@ export function AddChannelDialog({
                   >
                     {t(
                       surface.mode === "native_fallback"
-                        ? "channels.surface.nativeFallback"
+                        ? advanced.responses_to_chat_models?.trim()
+                          ? "channels.surface.modelChat"
+                          : "channels.surface.nativeFallback"
                         : "channels.surface.translated",
                       {
                         clients: (surface.downstream ?? [])
@@ -627,6 +630,12 @@ export function AddChannelDialog({
                 disabled={pending}
               />
             </Field>
+            <ResponsesToChatField
+              models={upstreamModels ?? []}
+              value={advanced.responses_to_chat_models ?? ""}
+              onChange={(models) => setAdvancedField("responses_to_chat_models", models)}
+              disabled={pending}
+            />
             <Field label={t("channels.streamPolicy")} hint={t("channels.streamPolicyHint")}>
               <SelectControl
                 value={advanced.stream_policy ?? ""}

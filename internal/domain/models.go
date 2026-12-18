@@ -222,6 +222,8 @@ type Channel struct {
 	// SSE breaks mid-path). Effective for OpenAI-shaped exchanges; native
 	// Anthropic passthrough and the Responses API are exempt.
 	StreamPolicy string `json:"stream_policy,omitempty"`
+	// 逗号分隔的上游模型真名。仅列出的模型首次发送时直接转 Chat。
+	ResponsesToChatModels string `json:"responses_to_chat_models,omitempty"`
 	// ProxyURL is the per-channel outbound HTTP(S) proxy; empty inherits the
 	// global proxy (runtime setting proxy_url).
 	ProxyURL string `json:"proxy_url,omitempty"`
@@ -300,6 +302,23 @@ const (
 	ModelSyncModeAuto   = "auto"
 	ModelSyncModeManual = "manual"
 )
+
+func ValidDirectChatModel(model string) bool {
+	return model != "" && len(model) <= 256 && !strings.ContainsAny(model, ",*?\r\n")
+}
+
+// DirectChatFor 在别名解析后精确匹配，同渠道的其他模型仍先尝试原生 Responses。
+func (c *Channel) DirectChatFor(model string) bool {
+	if model == "" || c.ResponsesToChatModels == "" {
+		return false
+	}
+	for name := range strings.SplitSeq(c.ResponsesToChatModels, ",") {
+		if strings.TrimSpace(name) == model {
+			return true
+		}
+	}
+	return false
+}
 
 // Stream policy values for Channel.StreamPolicy.
 const (
@@ -911,6 +930,8 @@ type ModelRatio struct {
 
 // RoutingCandidate contains the persisted facts needed to evaluate one member.
 type RoutingCandidate struct {
+	// 仅管理端路由概览填充。空值表示该成员没有可配置的具体 OpenAI 兼容模型。
+	ResponsesMode string `json:"responses_mode,omitempty"`
 	// Filled during selection, when the concrete requested name is known.
 	UpstreamModel    string      `json:"upstream_model,omitempty"`
 	Member           RouteMember `json:"member"`

@@ -59,6 +59,91 @@ func postConnection(t *testing.T, base, token string, body map[string]any) (int,
 	return status, out
 }
 
+func TestRouteMemberResponsesMode(t *testing.T) {
+	base, _, db := setupServer(t, "http://127.0.0.1:1")
+	create := func(name string) int64 {
+		t.Helper()
+		status, conn := postConnection(t, base, "admin-secret", map[string]any{
+			"name": name, "secret": "example", "base_url": "https://" + name + ".example",
+			"type_hint": "new-api", "responses_to_chat_models": "keep",
+		})
+		if status != http.StatusCreated {
+			t.Fatalf("create %s: %d", name, status)
+		}
+		return conn.Channel.ID
+	}
+	a, b := create("first"), create("second")
+	rid, err := db.Route.Create(&domain.Route{ModelPattern: "public-alias", MappingJSON: `{"real":"legacy"}`, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(channel int64, mapping, group string) int64 {
+		t.Helper()
+		id, err := db.RouteMember.Create(&domain.RouteMember{RouteID: rid, ChannelID: channel, MappingJSON: mapping, GroupName: group, Enabled: true, Weight: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	m1 := add(a, `{"real":"up-a"}`, "default")
+	m2 := add(a, `{"real":"up-b"}`, "default")
+	m3 := add(b, "", "default")
+	m4 := add(b, `{"real":"other"}`, "other")
+	path := "/admin/routes/" + strconv.FormatInt(rid, 10) + "/members/responses-mode"
+	set := func(mode string, want int, ids ...int64) {
+		t.Helper()
+		status, payload := adminJSONBody(t, base, "admin-secret", http.MethodPost, path, map[string]any{
+			"member_ids": ids, "group_name": "default", "mode": mode,
+		})
+		if status != want {
+			t.Fatalf("%s %v: %d %s", mode, ids, status, payload)
+		}
+	}
+	check := func(id int64, want string) {
+		t.Helper()
+		ch, err := db.Channel.GetByID(id)
+		if err != nil || ch == nil || ch.ResponsesToChatModels != want {
+			t.Fatalf("channel %d: expected models %q, err=%v", id, want, err)
+		}
+	}
+	set("chat", 400)
+	set("invalid", 400, m1)
+	set("chat", 400, m1, m4)
+	set("chat", 400, m1, m1)
+	set("chat", 400, m1, -1)
+	check(a, "keep")
+	check(b, "keep")
+	set("chat", 200, m1, m2, m3)
+	check(a, "keep,up-a,up-b")
+	check(b, "keep,legacy")
+	set("auto", 200, m1)
+	check(a, "keep,up-b")
+	status, payload := adminJSONBody(t, base, "admin-secret", http.MethodGet, "/admin/routes/overview", nil)
+	var rows []domain.RouteOverview
+	if status != 200 || json.Unmarshal(payload, &rows) != nil {
+		t.Fatalf("route overview: %d", status)
+	}
+	modes := map[int64]string{}
+	for _, row := range rows {
+		for _, member := range row.Members {
+			modes[member.Member.ID] = member.ResponsesMode
+		}
+	}
+	if modes[m1] != "auto" || modes[m2] != "chat" || modes[m3] != "chat" || modes[m4] != "auto" {
+		t.Fatalf("unexpected modes %v", modes)
+	}
+	if _, err := db.Exec(`UPDATE sites SET platform='anthropic' WHERE id=(SELECT site_id FROM channels WHERE id=?)`, b); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE channels SET type_hint='' WHERE id=?`, b); err != nil {
+		t.Fatal(err)
+	}
+	db.Site.ClearCache()
+	set("auto", 400, m2, m3)
+	check(a, "keep,up-b")
+	check(b, "keep,legacy")
+}
+
 func TestConnectionCreateHappyPath(t *testing.T) {
 	base, _, _ := setupServer(t, "http://127.0.0.1:1")
 
@@ -110,11 +195,24 @@ func TestConnectionAdvancedFieldsSaveTogether(t *testing.T) {
 		t.Fatal("invalid settings left a partial connection")
 	}
 	body["max_concurrent"] = 7
+	body["responses_to_chat_models"] = "alpha, beta"
 	body["call_policy"] = "real_calls_only"
 	body["weight"] = 0
 	status, conn := postConnection(t, base, "admin-secret", body)
-	if status != 201 || conn.Channel.MaxConcurrent != 7 || conn.Channel.CallPolicy != "real_calls_only" || conn.Channel.Weight != 0 {
+	if status != 201 || conn.Channel.MaxConcurrent != 7 || conn.Channel.CallPolicy != "real_calls_only" || conn.Channel.Weight != 0 || conn.Channel.ResponsesToChatModels != "alpha,beta" {
 		t.Fatal("advanced settings not saved on creation")
+	}
+	path := "/admin/channels/" + strconv.FormatInt(conn.Channel.ID, 10)
+	for _, models := range []string{"", "beta"} {
+		status, _ := adminJSONBody(t, base, "admin-secret", http.MethodPut, path, map[string]any{"responses_to_chat_models": models})
+		var stored string
+		err := db.QueryRow(`SELECT responses_to_chat_models FROM channels WHERE id=?`, conn.Channel.ID).Scan(&stored)
+		if status != http.StatusOK || err != nil || stored != models {
+			t.Fatalf("responses_to_chat_models=%q: status=%d stored=%q err=%v", models, status, stored, err)
+		}
+	}
+	if status, _ := adminJSONBody(t, base, "admin-secret", http.MethodPut, path, map[string]any{"responses_to_chat_models": "*"}); status != http.StatusBadRequest {
+		t.Fatalf("wildcard status=%d", status)
 	}
 }
 
