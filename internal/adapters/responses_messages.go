@@ -27,6 +27,9 @@ type responsesMessagesRequest struct {
 	ToolChoice         json.RawMessage     `json:"tool_choice"`
 	ParallelCalls      *bool               `json:"parallel_tool_calls"`
 	Reasoning          *ResponsesReasoning `json:"reasoning"`
+	Text               *struct {
+		Format json.RawMessage `json:"format"`
+	} `json:"text"`
 }
 
 // ResponsesToMessages 将 /v1/responses 请求直接转换为 Anthropic Messages 请求。
@@ -53,6 +56,14 @@ func ResponsesToMessagesReport(body []byte) ([]byte, []string, error) {
 	if request.Reasoning != nil && request.Reasoning.Experimental.PersistentEnabled() {
 		return nil, nil, fmt.Errorf("%w: persistent reasoning requires a native Responses upstream", ErrUnsupportedFeature)
 	}
+	if request.Text != nil && len(request.Text.Format) > 0 && string(bytes.TrimSpace(request.Text.Format)) != "null" {
+		var format struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal(request.Text.Format, &format) != nil || (format.Type != "" && format.Type != "text") {
+			return nil, nil, fmt.Errorf("%w: structured Responses output requires a native Responses upstream", ErrUnsupportedFeature)
+		}
+	}
 
 	var systemParts []string
 	if text := responsesInstructionsText(request.Instructions); text != "" {
@@ -66,12 +77,15 @@ func ResponsesToMessagesReport(body []byte) ([]byte, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if request.ParallelCalls != nil && !*request.ParallelCalls && (len(tools) > 0 || toolChoice != nil) {
+	if request.ParallelCalls != nil && !*request.ParallelCalls && len(tools) > 0 {
 		choice, _ := toolChoice.(map[string]any)
 		if choice == nil {
 			choice = map[string]any{"type": "auto"}
 		}
-		choice["disable_parallel_tool_use"] = true
+		// Anthropic 不允许 disable_parallel_tool_use 与 none 组合。
+		if choice["type"] != "none" {
+			choice["disable_parallel_tool_use"] = true
+		}
 		toolChoice = choice
 	}
 
@@ -694,6 +708,7 @@ type MessagesToResponsesStream struct {
 	items      map[int]*messagesResponsesItem
 	itemOrder  []*messagesResponsesItem
 	blocks     map[int]*messagesResponsesItem
+	streamErr  error
 }
 
 type messagesResponsesItem struct {
@@ -719,6 +734,12 @@ func NewMessagesToResponsesStream(source io.ReadCloser) *MessagesToResponsesStre
 
 func (s *MessagesToResponsesStream) Read(p []byte) (int, error) {
 	if s.closed {
+		return 0, io.EOF
+	}
+	if s.pending.Len() == 0 && s.done {
+		if s.streamErr != nil {
+			return 0, s.streamErr
+		}
 		return 0, io.EOF
 	}
 	for s.pending.Len() == 0 && !s.done {
@@ -1041,7 +1062,8 @@ func (s *MessagesToResponsesStream) finish() {
 		output = append(output, s.itemPayload(item))
 	}
 	status, event := "completed", "response.completed"
-	if reason := messagesIncompleteReason(s.stopReason); reason != "" {
+	reason := messagesIncompleteReason(s.stopReason)
+	if reason != "" {
 		status, event = "incomplete", "response.incomplete"
 	}
 	usage := map[string]any{
@@ -1057,7 +1079,7 @@ func (s *MessagesToResponsesStream) finish() {
 		"status": status, "model": s.model, "output": output, "usage": usage,
 	}
 	if status == "incomplete" {
-		response["incomplete_details"] = map[string]any{"reason": "max_output_tokens"}
+		response["incomplete_details"] = map[string]any{"reason": reason}
 	}
 	s.writeEvent(event, map[string]any{
 		"type": event, "sequence_number": s.nextSeq(), "response": response,
@@ -1093,6 +1115,7 @@ func (s *MessagesToResponsesStream) fail(errorType, message, code string) {
 		},
 	})
 	s.done = true
+	s.streamErr = errors.New("messages: upstream stream failed")
 }
 
 func (s *MessagesToResponsesStream) nextSeq() int {

@@ -96,6 +96,7 @@ func convertSuccessBody(result *relay.Result, in convertInput) *relay.Result {
 			if failed != nil {
 				result = failed
 			} else if converted, convErr := in.translation.Response(in.effectivePath, raw); convErr != nil {
+				convErr = fmt.Errorf("%w: %w", adapters.ErrResponseTranslation, convErr)
 				result = &relay.Result{
 					StatusCode: adapterErrorStatus(convErr, http.StatusBadGateway),
 					Header:     result.Header,

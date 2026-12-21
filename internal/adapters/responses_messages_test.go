@@ -2,6 +2,7 @@ package adapters
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -156,6 +157,97 @@ func TestResponsesToMessagesRejectsUnboundState(t *testing.T) {
 		if _, err := ResponsesToMessages([]byte(request)); err == nil {
 			t.Fatalf("stateful request was silently converted: %s", request)
 		}
+	}
+}
+
+func TestResponsesToMessagesRejectsStructuredOutput(t *testing.T) {
+	for _, format := range []string{`{"type":"json_object"}`, `{"type":"json_schema","name":"out","schema":{"type":"object"}}`} {
+		body := []byte(`{"model":"m","input":"hi","text":{"format":` + format + `}}`)
+		if _, err := ResponsesToMessages(body); !errors.Is(err, ErrUnsupportedFeature) {
+			t.Fatalf("structured format %s: err=%v, want ErrUnsupportedFeature", format, err)
+		}
+	}
+}
+
+func TestResponsesToMessagesParallelToolChoiceNone(t *testing.T) {
+	raw := []byte(`{"model":"m","input":"hi","parallel_tool_calls":false,"tool_choice":"none","tools":[{"type":"function","name":"lookup"}]}`)
+	converted, err := ResponsesToMessages(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		ToolChoice map[string]any `json:"tool_choice"`
+	}
+	if err := json.Unmarshal(converted, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.ToolChoice["type"] != "none" {
+		t.Fatalf("tool_choice=%v, want none", out.ToolChoice)
+	}
+	if _, exists := out.ToolChoice["disable_parallel_tool_use"]; exists {
+		t.Fatalf("none must not carry disable_parallel_tool_use: %v", out.ToolChoice)
+	}
+}
+
+func TestMessagesToResponsesStreamPreservesIncompleteReason(t *testing.T) {
+	upstream := "event: message_start\n" +
+		`data: {"type":"message_start","message":{"id":"msg_cut","model":"m","usage":{"input_tokens":3,"output_tokens":0}}}` + "\n\n" +
+		"event: content_block_start\n" + `data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}` + "\n\n" +
+		"event: content_block_delta\n" + `data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"partial"}}` + "\n\n" +
+		"event: content_block_stop\n" + `data: {"type":"content_block_stop","index":0}` + "\n\n" +
+		"event: message_delta\n" + `data: {"type":"message_delta","delta":{"stop_reason":"refusal"},"usage":{"output_tokens":2}}` + "\n\n" +
+		"event: message_stop\n" + `data: {"type":"message_stop"}` + "\n\n"
+	raw, err := io.ReadAll(NewMessagesToResponsesStream(io.NopCloser(strings.NewReader(upstream))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"status":"incomplete"`) ||
+		!strings.Contains(string(raw), `"incomplete_details":{"reason":"content_filter"}`) ||
+		strings.Contains(string(raw), `"max_output_tokens"`) {
+		t.Fatalf("stream incomplete reason wrong:\n%s", raw)
+	}
+}
+
+func TestMessagesToResponsesStreamSurfacesErrorEvent(t *testing.T) {
+	upstream := "event: message_start\n" +
+		`data: {"type":"message_start","message":{"id":"msg_bad","model":"m"}}` + "\n\n" +
+		"event: error\n" + `data: {"type":"error","error":{"type":"overloaded_error","message":"busy"}}` + "\n\n"
+	raw, err := io.ReadAll(NewMessagesToResponsesStream(io.NopCloser(strings.NewReader(upstream))))
+	if !strings.Contains(string(raw), "response.failed") {
+		t.Fatalf("missing failed event:\n%s", raw)
+	}
+	if err == nil {
+		t.Fatal("upstream error event must surface a read error")
+	}
+}
+
+func TestResponsesToMessagesGroupsParallelToolResults(t *testing.T) {
+	request := []byte(`{"model":"m","input":[
+		{"role":"user","content":"run"},
+		{"type":"function_call","call_id":"c1","name":"f1","arguments":"{}"},
+		{"type":"function_call","call_id":"c2","name":"f2","arguments":"{}"},
+		{"type":"function_call_output","call_id":"c1","output":"one"},
+		{"type":"function_call_output","call_id":"c2","output":"two"}
+	]}`)
+	converted, err := ResponsesToMessages(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Messages []struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(converted, &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Messages) != 3 || out.Messages[1].Role != "assistant" || out.Messages[2].Role != "user" ||
+		!strings.Contains(string(out.Messages[1].Content), `"c1"`) ||
+		!strings.Contains(string(out.Messages[1].Content), `"c2"`) ||
+		!strings.Contains(string(out.Messages[2].Content), `"c1"`) ||
+		!strings.Contains(string(out.Messages[2].Content), `"c2"`) {
+		t.Fatalf("parallel turns were split: %s", converted)
 	}
 }
 

@@ -649,6 +649,93 @@ func TestResponsesDirectChat(t *testing.T) {
 	}
 }
 
+func TestResponsesAutoChatRecordsActualProtocol(t *testing.T) {
+	const chat = `{"id":"c","model":"model","choices":[{"message":{"role":"assistant","content":"answer"},"finish_reason":"stop"}]}`
+	upstream := &queuedRelay{results: []*relay.Result{response(200, chat)}}
+	service, db, memberID, _ := setupProxy(t, upstream)
+	service.SetAdapterRegistry(adapters.NewRegistry(nil))
+	if _, err := db.Exec(`UPDATE channels SET responses_to_chat_models='real-name' WHERE id=?`, channelOfMember(t, db, memberID)); err != nil {
+		t.Fatal(err)
+	}
+	routeID, err := db.Route.Create(&domain.Route{ModelPattern: "actual-protocol", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.RouteMember.Create(&domain.RouteMember{
+		RouteID: routeID, ChannelID: channelOfMember(t, db, memberID), Enabled: true, Weight: 100,
+		MappingJSON: `{"real":"real-name"}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	result, _ := service.ForwardWithMeta(t.Context(), Request{
+		RequestID: "responses-actual-protocol", Method: http.MethodPost, Model: "actual-protocol",
+		OpenAIPath: "responses", DownstreamProtocol: "responses",
+		Body: []byte(`{"model":"actual-protocol","input":"hi"}`),
+	})
+	if result == nil || result.StatusCode != 200 || len(upstream.calls) != 1 ||
+		!strings.HasSuffix(upstream.calls[0], "/v1/chat/completions") {
+		t.Fatalf("result=%+v calls=%v", result, upstream.calls)
+	}
+	logs, err := db.ProxyLog.ListFilter(store.ProxyLogFilter{Model: "actual-protocol", Limit: 10})
+	if err != nil || len(logs) == 0 || logs[0].UpstreamProtocol != "chat" {
+		t.Fatalf("logs=%+v err=%v, want upstream_protocol=chat", logs, err)
+	}
+}
+
+func TestResponsesToMessagesTransportErrorRemainsRetryable(t *testing.T) {
+	const chat = `{"id":"c","model":"model","choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`
+	upstream := &queuedRelay{results: []*relay.Result{
+		{Err: errors.New("dial tcp: connection refused"), Header: make(http.Header)},
+		response(200, chat),
+	}}
+	service, db, memberID, _ := setupProxy(t, upstream)
+	service.SetAdapterRegistry(adapters.NewRegistry(nil))
+	service.SetChannelRetryTimes(1)
+	if _, err := db.Exec(`UPDATE channels SET upstream_protocol_models='{"real-name":"messages"}' WHERE id=?`, channelOfMember(t, db, memberID)); err != nil {
+		t.Fatal(err)
+	}
+	routeID, err := db.Route.Create(&domain.Route{ModelPattern: "retryable-direct", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.RouteMember.Create(&domain.RouteMember{
+		RouteID: routeID, ChannelID: channelOfMember(t, db, memberID), Enabled: true, Weight: 100,
+		MappingJSON: `{"real":"real-name"}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	result, _ := service.ForwardWithMeta(t.Context(), Request{
+		RequestID: "responses-transport-retry", Method: http.MethodPost, Model: "retryable-direct",
+		OpenAIPath: "responses", DownstreamProtocol: "responses",
+		Body:    []byte(`{"model":"retryable-direct","input":"hi"}`),
+		Headers: map[string]string{"Idempotency-Key": "retry-direct-transport"},
+	})
+	if result == nil || result.Err != nil {
+		t.Fatalf("result=%+v", result)
+	}
+	if len(upstream.calls) != 2 {
+		t.Fatalf("transport error did not retry: calls=%v", upstream.calls)
+	}
+}
+
+func TestExplicitUpstreamProtocolResponseConversionFailureIsLocal(t *testing.T) {
+	translation, ok := adapters.NewTranslationRegistry().Lookup("responses", "anthropic")
+	if !ok {
+		t.Fatal("missing Responses to Messages translation")
+	}
+	result := convertSuccessBody(
+		&relay.Result{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader("not-json"))},
+		convertInput{effectivePath: "responses", translation: &translation, adapter: adapters.AnthropicForwardAdapter{}},
+	)
+	if result.Err == nil || !errors.Is(result.Err, adapters.ErrResponseTranslation) {
+		t.Fatalf("err=%v, want ErrResponseTranslation", result.Err)
+	}
+	category, retryable := classifyForChannel(result, domain.RetryConfig{})
+	if category != "protocol_translation" || retryable || !isLocalFailure(result.Err) {
+		t.Fatalf("classification category=%q retryable=%v local=%v", category, retryable, isLocalFailure(result.Err))
+	}
+}
+
 func TestResponsesDirectChatByChannelAndUpstreamModel(t *testing.T) {
 	const native = `{"id":"resp_1","object":"response","output":[]}`
 	upstream := &queuedRelay{results: []*relay.Result{
@@ -1098,6 +1185,9 @@ func TestResponsesFallbackTranslatesOn404(t *testing.T) {
 	}
 	if len(logs) == 0 || !strings.HasSuffix(logs[0].UpstreamURL, "/chat/completions") {
 		t.Fatalf("log row must record the translated replay url, got %+v", logs)
+	}
+	if logs[0].UpstreamProtocol != "chat" {
+		t.Fatalf("log row upstream protocol = %q, want chat after fallback", logs[0].UpstreamProtocol)
 	}
 	var chat struct {
 		Messages []struct {

@@ -15,6 +15,8 @@ Docker image (`sise13/meta-gateway:<version>`).
 ### Fixed
 
 - Responses 客户端转发到显式配置为 Messages 的渠道时，直接按 Anthropic Messages 协议发送；请求记录会保留每次尝试实际使用的上游协议。
+- 修正 Responses 直转 Messages 的边界：上游传输错误仍按原重试策略处理，结构化输出约束不再静默丢失，`tool_choice=none` 不再拼出非法并行参数，流式拒绝保留 `content_filter` 原因，上游流失败会正确向代理返回错误。
+- Responses 自动回退到 Chat 后，请求记录的实际上游协议同步记为 `chat`；诊断详情可据此给出正确结论。
 
 ## [v1.4.1] - 2026-12-18
 

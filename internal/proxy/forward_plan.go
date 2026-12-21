@@ -278,7 +278,7 @@ func (s *Service) prepareAttempt(
 	req.UpstreamProtocolActual = protocol.upstreamProtocol
 	if req.UpstreamProtocolActual == "" {
 		switch {
-		case upstreamPath == "responses":
+		case strings.HasPrefix(upstreamPath, "responses"):
 			req.UpstreamProtocolActual = "responses"
 		case upstreamPath == "messages":
 			req.UpstreamProtocolActual = "messages"
@@ -295,7 +295,6 @@ func (s *Service) prepareAttempt(
 			}
 		}
 	}
-
 	// Channel endpoint/field mapping (row-level protocol escape hatch). The path
 	// resolver above already redirected the endpoint; the body maps run now so
 	// the upstream receives the shape it expects. Fail-open: a malformed map is
