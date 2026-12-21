@@ -6,6 +6,7 @@ import { I18nProvider } from "../i18n";
 import { SessionProvider, useSession } from "../session";
 import { ToastProvider } from "../toast";
 import { Logs } from "./Logs";
+import { buildRequestDiagnostic } from "./logs/diagnostic";
 
 function LocationProbe() {
   const location = useLocation();
@@ -962,6 +963,93 @@ describe("log row drill-down", () => {
     await screen.findByText("Details");
     expect(screen.queryByText("0 / 0")).not.toBeInTheDocument();
     expect(screen.getByText('{"error":"busy"}')).toBeInTheDocument();
+  });
+
+  it("opens and copies a privacy-safe diagnostic report", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    renderLogs("/logs", [
+      {
+        id: 9,
+        request_id: "req-share",
+        model: "gpt-5",
+        path: "responses",
+        status: 502,
+        latency_ms: 820,
+        attempt: 2,
+        client_ip: "203.0.113.7",
+        client_ua: "private-client",
+        session_id: "private-session",
+        key_fingerprint: "private-key-fingerprint",
+        upstream_request_id: "upstream-123",
+        attempts: [
+          {
+            log_id: 8,
+            attempt: 1,
+            channel_id: 4,
+            model: "gpt-5",
+            upstream_model: "gpt-5-real",
+            upstream_protocol: "messages",
+            upstream_url: "https://user:password@example.com/v1/messages?token=secret#private",
+            status: 429,
+            latency_ms: 320,
+            error_brief: "upstream_status",
+            error_detail: "rate limited",
+          },
+          {
+            log_id: 9,
+            attempt: 2,
+            channel_id: 5,
+            model: "gpt-5",
+            upstream_protocol: "chat",
+            status: 502,
+            latency_ms: 500,
+            error_detail: "upstream timeout",
+            final: true,
+          },
+        ],
+      },
+    ]);
+
+    fireEvent.click(await screen.findByRole("button", { name: /open diagnostic details/i }));
+    const report = await screen.findByText(/# Balbo request diagnostics/);
+    expect(report).toHaveTextContent("responses");
+    expect(report).toHaveTextContent("messages");
+    expect(report).toHaveTextContent("channel 4");
+    expect(report).toHaveTextContent("https://example.com/v1/messages");
+    expect(report).not.toHaveTextContent("password");
+    expect(report).not.toHaveTextContent("token=secret");
+    expect(report).not.toHaveTextContent("203.0.113.7");
+    expect(report).not.toHaveTextContent("private-client");
+    expect(report).not.toHaveTextContent("private-session");
+    expect(report).not.toHaveTextContent("private-key-fingerprint");
+
+    fireEvent.click(screen.getByRole("button", { name: /copy diagnostic details/i }));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(expect.stringContaining("Request ID: req-share")),
+    );
+  });
+});
+
+describe("diagnostic report builder", () => {
+  it("strips credentials, query, and fragment from upstream URLs", () => {
+    const report = buildRequestDiagnostic({
+      id: 1,
+      request_id: "req-safe",
+      channel_id: 1,
+      model: "m",
+      status: 200,
+      latency_ms: 4,
+      attempt: 1,
+      created_at: "2026-12-21T00:00:00Z",
+      upstream_url: "https://user:secret@host.test/path?api_key=secret#private",
+    });
+    expect(report).toContain("https://host.test/path");
+    expect(report).not.toContain("secret");
+    expect(report).not.toContain("private");
   });
 });
 

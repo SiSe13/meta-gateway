@@ -79,17 +79,17 @@ func TestProxyLogMergeCollapsesFailoverChain(t *testing.T) {
 	recordAttempt(t, db, &domain.ProxyLog{
 		RequestID: requestID, ChannelID: 11, Model: "gpt-4o", Status: 429,
 		ErrorBrief: "upstream_429", ErrorDetail: `{"error":{"code":"rate_limited"}}`,
-		LatencyMs: 120, UpstreamRequestID: "upstream-hop-1",
+		LatencyMs: 120, UpstreamRequestID: "upstream-hop-1", UpstreamProtocol: "messages",
 	})
 	recordAttempt(t, db, &domain.ProxyLog{
 		RequestID: requestID, ChannelID: 12, Model: "gpt-4o", UpstreamModel: "gpt-4o-2024",
 		Status: 502, ErrorBrief: "upstream_5xx", ErrorDetail: "bad gateway from origin",
-		LatencyMs: 300, UpstreamRequestID: "upstream-hop-2",
+		LatencyMs: 300, UpstreamRequestID: "upstream-hop-2", UpstreamProtocol: "responses",
 	})
 	recordAttempt(t, db, &domain.ProxyLog{
 		RequestID: requestID, ChannelID: 13, Model: "gpt-4o", Status: 200, LatencyMs: 900,
-		UpstreamRequestID: "upstream-hop-3",
-		TotalTokens:       42,
+		UpstreamRequestID: "upstream-hop-3", UpstreamProtocol: "chat",
+		TotalTokens: 42,
 	})
 
 	rows, err := db.ProxyLog.ListFilter(store.ProxyLogFilter{Limit: 50})
@@ -105,6 +105,10 @@ func TestProxyLogMergeCollapsesFailoverChain(t *testing.T) {
 	}
 	if len(row.Attempts) != 3 {
 		t.Fatalf("chain hops = %d, want 3", len(row.Attempts))
+	}
+	if got := []string{row.Attempts[0].UpstreamProtocol, row.Attempts[1].UpstreamProtocol, row.Attempts[2].UpstreamProtocol}; strings.Join(got, ",") != "messages,responses,chat" ||
+		row.UpstreamProtocol != "chat" {
+		t.Fatalf("upstream protocols = %v, final=%q; want per-hop messages,responses,chat", got, row.UpstreamProtocol)
 	}
 	if row.AttemptsTruncated {
 		t.Fatal("a three-hop chain must not be flagged truncated")

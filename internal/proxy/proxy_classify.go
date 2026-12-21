@@ -52,6 +52,8 @@ func adapterErrorCategory(err error) string {
 		return "unsupported_feature"
 	case errors.Is(err, adapters.ErrContentBlocked):
 		return "content_blocked"
+	case errors.Is(err, adapters.ErrResponseTranslation):
+		return "protocol_translation"
 	default:
 		return "adapter_request"
 	}
@@ -61,7 +63,8 @@ func isAdapterError(err error) bool {
 	return errors.Is(err, adapters.ErrInvalidURL) ||
 		errors.Is(err, adapters.ErrUnsupportedPath) ||
 		errors.Is(err, adapters.ErrUnsupportedFeature) ||
-		errors.Is(err, adapters.ErrContentBlocked)
+		errors.Is(err, adapters.ErrContentBlocked) ||
+		errors.Is(err, adapters.ErrResponseTranslation)
 }
 
 // isLocalFailure identifies errors produced by gateway-side validation or
@@ -88,6 +91,8 @@ func classifyForChannel(result *relay.Result, cfg domain.RetryConfig) (string, b
 			return "unsupported_feature", false
 		case errors.Is(result.Err, adapters.ErrContentBlocked):
 			return "content_blocked", false
+		case errors.Is(result.Err, adapters.ErrResponseTranslation):
+			return "protocol_translation", false
 		}
 		// Transport errors stay retryable; patterns may add text-matched cases.
 		if isRetryableForChannel(0, result.Err.Error(), cfg) {

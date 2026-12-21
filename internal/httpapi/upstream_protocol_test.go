@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -97,7 +98,7 @@ data: {"type":"message_stop"}
 						}
 						status, payload := adminJSONBody(t, base, token, http.MethodPost, "/v1/"+client.path, body)
 						if status != 200 || !strings.Contains(string(payload), "hello") {
-							t.Fatalf("response: %d %.600s", status, payload)
+							t.Fatalf("response: %d %.1800s", status, payload)
 						}
 						if stream {
 							if !strings.Contains(string(payload), client.terminal) {
@@ -111,6 +112,93 @@ data: {"type":"message_stop"}
 						}
 					})
 				}
+			}
+		})
+	}
+}
+
+// 验证真实 HTTP 链路下，Responses 客户端直转 Messages：上游收到原生
+// Anthropic 形状，客户端仍收到 Responses 对象与 SSE 事件。
+func TestExplicitUpstreamProtocolResponsesToMessagesDirect(t *testing.T) {
+	var received struct {
+		path   string
+		header http.Header
+		body   map[string]any
+	}
+	var mu sync.Mutex
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		received.path, received.header, received.body = r.URL.Path, r.Header.Clone(), body
+		mu.Unlock()
+		if body["stream"] == true {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, "event: message_start\n"+
+				`data: {"type":"message_start","message":{"id":"msg_direct","model":"deepseek-v4.1-flash-1017","usage":{"input_tokens":7,"output_tokens":0}}}`+"\n\n"+
+				"event: content_block_start\n"+`data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`+"\n\n"+
+				"event: content_block_delta\n"+`data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}`+"\n\n"+
+				"event: content_block_stop\n"+`data: {"type":"content_block_stop","index":0}`+"\n\n"+
+				"event: message_delta\n"+`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}`+"\n\n"+
+				"event: message_stop\n"+`data: {"type":"message_stop"}`+"\n\n")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"msg_direct","type":"message","role":"assistant","model":"deepseek-v4.1-flash-1017","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":7,"output_tokens":1}}`)
+	}))
+	defer upstream.Close()
+	base, token, db := setupServer(t, upstream.URL)
+	var member, route int64
+	if err := db.QueryRow("SELECT id, route_id FROM route_members LIMIT 1").Scan(&member, &route); err != nil {
+		t.Fatal(err)
+	}
+	status, payload := adminJSONBody(t, base, "admin-secret", http.MethodPost, "/admin/routes/"+fmt.Sprint(route)+"/members/upstream-protocol", map[string]any{
+		"member_ids": []int64{member}, "group_name": "default", "protocol": "messages",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("set protocol: %d %s", status, payload)
+	}
+	for _, stream := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stream=%t", stream), func(t *testing.T) {
+			request := `{"model":"gpt-test","input":[` +
+				`{"role":"user","content":"list files"},` +
+				`{"type":"function_call","call_id":"call_1","name":"shell","arguments":"{\"cmd\":\"ls\"}"},` +
+				`{"type":"function_call","call_id":"call_2","name":"read","arguments":"{\"path\":\"a\"}"},` +
+				`{"type":"function_call_output","call_id":"call_1","output":"a.txt"},` +
+				`{"type":"function_call_output","call_id":"call_2","output":"contents"}` +
+				`],"tools":[{"type":"function","name":"shell","parameters":{"type":"object"}},{"type":"function","name":"read","parameters":{"type":"object"}},{"type":"web_search"}],` +
+				fmt.Sprintf(`"stream":%t}`, stream)
+			httpResp, answer := postWithToken(t, base+"/v1/responses", token, request)
+			code := httpResp.StatusCode
+			if code != http.StatusOK || !strings.Contains(string(answer), "ok") {
+				t.Fatalf("response: %d %.500s", code, answer)
+			}
+			if stream && !strings.Contains(string(answer), "response.completed") {
+				t.Fatalf("missing response.completed: %.500s", answer)
+			}
+			if !stream {
+				var result map[string]any
+				if json.Unmarshal(answer, &result) != nil || result["object"] != "response" {
+					t.Fatalf("unexpected response: %.500s", answer)
+				}
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if received.path != "/v1/messages" {
+				t.Fatalf("upstream path = %q, want /v1/messages", received.path)
+			}
+			if received.header.Get("X-Api-Key") == "" || received.header.Get("Anthropic-Version") == "" {
+				t.Fatalf("missing Messages headers: %v", received.header)
+			}
+			tools, _ := received.body["tools"].([]any)
+			if len(tools) != 2 || received.body["messages"] == nil {
+				t.Fatalf("unexpected Messages body: %v", received.body)
+			}
+			var messages []map[string]any
+			encoded, _ := json.Marshal(received.body["messages"])
+			_ = json.Unmarshal(encoded, &messages)
+			if len(messages) != 3 {
+				t.Fatalf("messages = %d, want 3: %s", len(messages), encoded)
 			}
 		})
 	}

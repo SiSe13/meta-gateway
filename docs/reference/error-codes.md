@@ -30,7 +30,7 @@
 
 下表由 `web/src/errorCatalog.ts` 生成。它是跨服务层的分类总表——后端新产出一个分类而这里没有对应项时，控制台会把它渲染成通用兜底文案。
 
-共 **103** 个已知分类。
+共 **105** 个已知分类。
 
 | 分类 | 错误类 |
 | --- | --- |
@@ -69,6 +69,8 @@
 | `unsupported_path` | `config` |
 | `unsupported_feature` | `config` |
 | `adapter_request` | `config` |
+| `translate` | `config` |
+| `protocol_translation` | `upstream_shape` |
 | `invalid_payload` | `upstream_shape` |
 | `no_credential` | `missing_key` |
 | `missing_api_key` | `missing_key` |
@@ -149,6 +151,7 @@
 | `content_blocked` | upstream_reject |
 | `empty_response` | empty_response |
 | `invalid_url` | config |
+| `protocol_translation` | upstream_shape |
 | `response_too_large` | server |
 | `transport` | network |
 | `unsupported_feature` | config |

@@ -1814,6 +1814,14 @@ export const zh: Dict = {
   "logsPage.replayReason.image_failure_not_replayable": "图片请求结果不确定，无法安全重放",
   "common.clientFamily": "客户端",
   "logsPage.requestIp": "请求 IP",
+  "logsPage.diagnostic": "诊断详情",
+  "logsPage.shareDiagnostic": "打开诊断详情",
+  "logsPage.copyDiagnostic": "复制诊断详情",
+  "logsPage.diagnosticCopied": "诊断详情已复制。",
+  "logsPage.diagnosticCopyFailed": "复制失败，请选中报告文本后手动复制。",
+  "logsPage.diagnosticPrivacy":
+    "报告不包含请求/响应正文、凭据、客户端 IP、User-Agent、会话编号或密钥标识。",
+  "logsPage.diagnosticEmpty": "没有记录到上游尝试。",
   "keys.useCustomToken": "自己设置令牌",
   "keys.routeGroup": "路由分组",
   "keys.routeGroupHint":

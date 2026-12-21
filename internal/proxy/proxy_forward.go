@@ -510,6 +510,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 		hookHeaders := plan.hookHeaders
 		upstreamStream, aggregateUpstreamStream, synthesizeClientStream := plan.upstreamStream, plan.aggregateUpstreamStream, plan.synthesizeClientStream
 		registryTranslation, responsesPassthroughFallback := plan.protocol.translation, plan.protocol.nativeFallback
+		directMessages := plan.protocol.translateResponses && adapter.Name() == "anthropic" && effectivePath == "responses"
 		if plan.protocol.translateResponses {
 			responsesFallbackCategory = "responses_translated"
 			responsesDroppedTools = plan.responsesDroppedTools
@@ -909,6 +910,19 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 					attemptCancel = nil
 				}
 				category, retryable = classifyForChannel(result, domain.ParseRetryConfig(candidate.Channel.RetryConfig))
+				if directMessages && result.Err != nil {
+					// 响应转换失败属于本地协议处理，不能把它当成上游传输故障再重放。
+					// 与 classifyForChannel 保持一致，让密钥健康记账识别为本地失败。
+					result.Err = fmt.Errorf("%w: %w", adapters.ErrResponseTranslation, result.Err)
+					category = adapterErrorCategory(result.Err)
+					retryable = false
+					canTryNextCandidate = false
+				}
+				if directMessages && result.Err == nil && result.StatusCode >= 200 && result.StatusCode < 300 &&
+					isJSONContentType(result.Header.Get("Content-Type")) {
+					// 非流式直转在转换完成后才走到这里；日志用单独分类区分原样透传。
+					category = "responses_messages_translated"
+				}
 				// 超时发生在请求尚未写出时可以安全换渠道；写出后仍由重放安全门拦截。
 				if attemptDeadlineFired && ctx.Err() == nil && attemptRisk != accountRequest &&
 					allowCrossChannelRetries && crossChannelRetries < maxCrossChannelRetries &&

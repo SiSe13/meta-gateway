@@ -308,7 +308,8 @@ type Request struct {
 	// UpstreamURLActual is the endpoint this attempt called, filled after URL
 	// resolution. Recorded on the log row so a relocated request (channel
 	// endpoint map, per-request override, custom path) stays attributable.
-	UpstreamURLActual string
+	UpstreamURLActual      string
+	UpstreamProtocolActual string
 	// MemberID is the route member that actually served the request, filled
 	// after selection. Billing needs the exact row: (route_id, channel_id) is
 	// not unique across route groups and alias members, so the member's own

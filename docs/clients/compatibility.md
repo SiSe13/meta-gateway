@@ -4,7 +4,7 @@
 
 ## 转换路径
 
-“输入协议”是客户端发给网关的协议，“上游协议”是渠道实际收到的协议，“输出协议”是网关返回客户端的协议。除标明原生透传的路径外，转换经过 OpenAI Chat Completions 形态的中间格式。
+“输入协议”是客户端发给网关的协议，“上游协议”是渠道实际收到的协议，“输出协议”是网关返回客户端的协议。除标明原生透传的路径外，转换可能经过 OpenAI Chat Completions 形态的中间格式；Responses 与 Messages 之间另有直转路径。
 
 当前下游入口支持 OpenAI Chat、Responses 与 Anthropic Messages；Gemini 是上游渠道协议，不提供 Gemini 原生 `/v1beta/models/...` 下游入口。
 
@@ -19,7 +19,7 @@
 | Anthropic Messages | 指定 Responses | Anthropic Messages | 经 Chat 中间格式转换文本、函数工具及事件流，受两段转换的共同限制。 |
 | Responses | OpenAI Responses | Responses | 原生端点优先透传。仅在自动模式下，上游明确不提供该端点时才可回退到 Chat。 |
 | Responses | OpenAI Chat Completions | Responses | 将文本、URL 图片、function 工具及文本工具结果映射到 Chat，并把回答、function 调用和流式事件映回 Responses。 |
-| Responses | 指定 Messages | Responses | 经 Chat 中间格式转换，再由 Anthropic 适配器映射，保留文本和 function 工具主路径，不具备原生 Responses 的存储状态语义。 |
+| Responses | 指定 Messages | Responses | 直接转换 Responses 与 Messages；同一轮并行工具调用及工具结果合并到同一个消息轮次。保留文本、图片与 function 工具主路径，不具备原生 Responses 的存储状态语义。 |
 
 自动模式下，Responses 请求仅支持 OpenAI 兼容渠道。对于只提供 `/v1/messages` 的模型，请在路由成员上指定 Messages。
 

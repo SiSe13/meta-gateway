@@ -59,12 +59,15 @@ func (s *Service) prepareAttempt(
 	body []byte,
 	round int,
 ) (*attemptPlan, *relay.Result) {
+	req.UpstreamProtocolActual = ""
 	adapter := s.resolveForward(candidate.Channel)
 	// Channel endpoint/field mapping, parsed once per attempt. Empty for every
 	// channel that does not opt in, so the hot path stays untouched.
 	channelMap := ParseUpstreamMap(candidate.Channel.UpstreamPathOverride, candidate.Channel.UpstreamPathMap, candidate.Channel.UpstreamRequestMap, candidate.Channel.UpstreamResponseMap)
-
-	protocol := s.planProtocol(adapter, *req, candidate.Channel.SystemPrompt, candidate.Channel.UpstreamProtocolFor(effectiveModel))
+	explicitProtocol := candidate.Channel.UpstreamProtocolFor(effectiveModel)
+	// 用户显式选定的上游协议决定请求形状；即使历史 type_hint 是 new-api 也必须
+	// 使用 Anthropic 适配器，否则会误走 OpenAI 端点并返回 404。
+	protocol := s.planProtocol(adapter, *req, candidate.Channel.SystemPrompt, explicitProtocol)
 	adapter = protocol.adapter
 	downstreamAnthropic := protocol.anthropic
 	registryTranslation := protocol.translation
@@ -205,7 +208,10 @@ func (s *Service) prepareAttempt(
 		var toPath string
 		var out []byte
 		var trErr error
-		if protocol.translateResponses {
+		if protocol.translateResponses && adapter.Name() == "anthropic" && effectivePath == "responses" {
+			out, droppedTools, trErr = adapters.ResponsesToMessagesReport(requestSource)
+			toPath = "messages"
+		} else if protocol.translateResponses {
 			toPath = "chat/completions"
 			if replayRiskForRequest(*req) == accountRequest || requestReplayRisk(effectivePath, requestSource) == accountRequest {
 				trErr = fmt.Errorf("%w: account-bound input requires native Responses", adapters.ErrUnsupportedFeature)
@@ -223,13 +229,15 @@ func (s *Service) prepareAttempt(
 				StatusCode: adapterErrorStatus(trErr, http.StatusBadRequest),
 				Err:        fmt.Errorf("proxy: %s translation: %w", effectivePath, trErr),
 			}
-			s.recordAttempt(*req, candidate, round, rejected, "translate", "", 0)
+			s.recordAttempt(*req, candidate, round, rejected, adapterErrorCategory(trErr), "", 0)
 			return nil, rejected
 		}
 		// Channel-level system prompt injection happens on the translated
 		// OpenAI-format body (same point as the composed adapter's pivot).
 		if prompt := strings.TrimSpace(candidate.Channel.SystemPrompt); prompt != "" && toPath == "chat/completions" {
 			out = injectSystemPrompt(out, prompt)
+		} else if prompt != "" && toPath == "messages" && protocol.translateResponses {
+			out = adapters.AppendMessagesSystemPrompt(out, prompt)
 		}
 		upstreamPath = toPath
 		requestBody = out
@@ -267,6 +275,26 @@ func (s *Service) prepareAttempt(
 	// Recorded on the log row so a relocated endpoint (channel mapping,
 	// per-request override, custom path) stays attributable after the fact.
 	req.UpstreamURLActual = adapters.SafeURL(upstreamURL)
+	req.UpstreamProtocolActual = protocol.upstreamProtocol
+	if req.UpstreamProtocolActual == "" {
+		switch {
+		case upstreamPath == "responses":
+			req.UpstreamProtocolActual = "responses"
+		case upstreamPath == "messages":
+			req.UpstreamProtocolActual = "messages"
+		case strings.Contains(upstreamPath, "chat/completions") || upstreamPath == "completions":
+			req.UpstreamProtocolActual = "chat"
+		default:
+			switch adapters.CanonicalFamily(adapter.Name()) {
+			case "anthropic":
+				req.UpstreamProtocolActual = "messages"
+			case "gemini":
+				req.UpstreamProtocolActual = "gemini"
+			default:
+				req.UpstreamProtocolActual = "chat"
+			}
+		}
+	}
 
 	// Channel endpoint/field mapping (row-level protocol escape hatch). The path
 	// resolver above already redirected the endpoint; the body maps run now so

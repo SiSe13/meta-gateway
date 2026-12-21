@@ -96,6 +96,8 @@ const CATEGORY_TO_CLASS: Record<string, ErrorClass> = {
   unsupported_path: "config",
   unsupported_feature: "config",
   adapter_request: "config",
+  translate: "config",
+  protocol_translation: "upstream_shape",
 
   // — The upstream answered, but not in a shape we can read —
   // `invalid_payload` is an adapter-level verdict on a 2xx body (the model

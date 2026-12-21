@@ -1293,6 +1293,20 @@
 .logs-table th:has(.log-latency-heading),
 .logs-table td.log-latency-cell { width: 160px; min-width: 160px; max-width: 160px; }
 .logs-table td.log-cost { width: 112px; min-width: 112px; white-space: nowrap; }
+.logs-table td.log-diagnostic-action { width: 1%; white-space: nowrap; }
+.request-diagnostic-privacy { color: var(--muted); margin: 0 0 12px; }
+.request-diagnostic-report {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: min(68vh, 760px);
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: 12px/1.6 var(--mono);
+}
 .logs-table tbody td:nth-child(1) { white-space: nowrap; }
 .logs-table tbody td:nth-child(2) { min-width: 160px; }
 .logs-table .log-effort { white-space: nowrap; }

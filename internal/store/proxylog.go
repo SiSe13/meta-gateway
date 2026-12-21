@@ -110,7 +110,7 @@ func (s *ProxyLogStore) Insert(log *domain.ProxyLog) (int64, error) {
 		stream = 1
 	}
 	sessionKey := storedSessionKeyDigest(log.SessionKey)
-	res, err := s.db.Exec(`INSERT INTO proxy_logs (request_id, channel_id, route_id, model, status, latency_ms, attempt, key_retries, error_brief, error_detail, downstream_key_id, prompt_tokens, completion_tokens, total_tokens, cache_read_tokens, cache_creation_tokens, stream, path, session_key, reasoning_effort, key_fingerprint, upstream_request_id, mapped_reasoning_effort, upstream_model, upstream_url, upstream_key_id, member_id, request_kind, completion_outcome, client_ip, reasoning_persistent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	res, err := s.db.Exec(`INSERT INTO proxy_logs (request_id, channel_id, route_id, model, status, latency_ms, attempt, key_retries, error_brief, error_detail, downstream_key_id, prompt_tokens, completion_tokens, total_tokens, cache_read_tokens, cache_creation_tokens, stream, path, session_key, reasoning_effort, key_fingerprint, upstream_request_id, mapped_reasoning_effort, upstream_model, upstream_url, upstream_key_id, member_id, request_kind, completion_outcome, client_ip, reasoning_persistent, upstream_protocol) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		log.RequestID, log.ChannelID, log.RouteID, log.Model, log.Status, log.LatencyMs, log.Attempt, log.KeyRetries, log.ErrorBrief, log.ErrorDetail,
 		log.DownstreamKeyID, log.PromptTokens, log.CompletionTokens, log.TotalTokens, log.CacheReadTokens, log.CacheCreationTokens, stream, log.Path, sessionKey, log.ReasoningEffort, log.KeyFingerprint, log.UpstreamRequestID, log.MappedReasoningEffort, log.UpstreamModel, log.UpstreamURL, log.UpstreamKeyID, log.MemberID, requestKind(log.RequestKind), func() string {
 			if log.CompletionOutcome != "" {
@@ -120,7 +120,7 @@ func (s *ProxyLogStore) Insert(log *domain.ProxyLog) (int64, error) {
 				return "pending"
 			}
 			return ""
-		}(), log.ClientIP, boolInt(log.ReasoningPersistent))
+		}(), log.ClientIP, boolInt(log.ReasoningPersistent), log.UpstreamProtocol)
 	if err != nil {
 		return 0, fmt.Errorf("proxylog insert: %w", err)
 	}
@@ -446,7 +446,7 @@ func (s *ProxyLogStore) ListFilter(f ProxyLogFilter) ([]domain.ProxyLog, error) 
 
 	query := `SELECT pl.id, pl.request_id, pl.channel_id, pl.route_id, COALESCE(rt.model_pattern, ''), pl.model, pl.status, pl.latency_ms, pl.attempt, pl.key_retries, pl.error_brief, pl.error_detail,
 		pl.downstream_key_id, pl.prompt_tokens, pl.completion_tokens, pl.total_tokens,
-		pl.cache_read_tokens, pl.cache_creation_tokens, pl.first_byte_ms, pl.client_family, COALESCE(pl.client_ua, ''), COALESCE(pl.client_ip, ''), pl.reasoning_effort, pl.reasoning_persistent, pl.mapped_reasoning_effort, pl.tokens_per_second, pl.stream, pl.path, pl.session_key, pl.upstream_request_id, COALESCE(pl.upstream_model, ''), COALESCE(pl.upstream_url, ''), COALESCE(pl.key_fingerprint, ''), pl.upstream_key_id, pl.member_id, pl.request_kind, pl.completion_outcome, COALESCE(NULLIF(CASE WHEN json_valid(kc.meta_json) THEN json_extract(kc.meta_json, '$.name') END, ''), ''), pl.created_at
+		pl.cache_read_tokens, pl.cache_creation_tokens, pl.first_byte_ms, pl.client_family, COALESCE(pl.client_ua, ''), COALESCE(pl.client_ip, ''), pl.reasoning_effort, pl.reasoning_persistent, pl.mapped_reasoning_effort, pl.tokens_per_second, pl.stream, pl.path, pl.session_key, pl.upstream_request_id, COALESCE(pl.upstream_model, ''), COALESCE(pl.upstream_url, ''), COALESCE(pl.key_fingerprint, ''), pl.upstream_key_id, pl.member_id, pl.request_kind, pl.completion_outcome, COALESCE(NULLIF(CASE WHEN json_valid(kc.meta_json) THEN json_extract(kc.meta_json, '$.name') END, ''), ''), COALESCE(pl.upstream_protocol, ''), pl.created_at
 FROM ` + from + `
 WHERE ` + strings.Join(where, " AND ") + `
 ORDER BY pl.id DESC
@@ -465,7 +465,7 @@ LIMIT ?`
 		if err := rows.Scan(
 			&r.ID, &r.RequestID, &r.ChannelID, &r.RouteID, &r.RoutePattern, &r.Model, &r.Status, &r.LatencyMs, &r.Attempt, &r.KeyRetries, &r.ErrorBrief, &r.ErrorDetail,
 			&r.DownstreamKeyID, &r.PromptTokens, &r.CompletionTokens, &r.TotalTokens,
-			&r.CacheReadTokens, &r.CacheCreationTokens, &r.FirstByteMs, &r.ClientFamily, &r.ClientUA, &r.ClientIP, &r.ReasoningEffort, &r.ReasoningPersistent, &r.MappedReasoningEffort, &r.TokensPerSecond, &stream, &r.Path, &r.SessionKey, &r.UpstreamRequestID, &r.UpstreamModel, &r.UpstreamURL, &r.KeyFingerprint, &r.UpstreamKeyID, &r.MemberID, &r.RequestKind, &r.CompletionOutcome, &r.UpstreamKeyName, scanTime(&r.CreatedAt),
+			&r.CacheReadTokens, &r.CacheCreationTokens, &r.FirstByteMs, &r.ClientFamily, &r.ClientUA, &r.ClientIP, &r.ReasoningEffort, &r.ReasoningPersistent, &r.MappedReasoningEffort, &r.TokensPerSecond, &stream, &r.Path, &r.SessionKey, &r.UpstreamRequestID, &r.UpstreamModel, &r.UpstreamURL, &r.KeyFingerprint, &r.UpstreamKeyID, &r.MemberID, &r.RequestKind, &r.CompletionOutcome, &r.UpstreamKeyName, &r.UpstreamProtocol, scanTime(&r.CreatedAt),
 		); err != nil {
 			return nil, fmt.Errorf("proxylog scan: %w", err)
 		}
@@ -543,7 +543,7 @@ func (s *ProxyLogStore) attachAttempts(rows []domain.ProxyLog) error {
 	)
 	SELECT pl.id, selected.request_id, pl.attempt, pl.key_retries, pl.channel_id, pl.model,
 		COALESCE(pl.upstream_model, ''), pl.status, pl.latency_ms, COALESCE(pl.error_brief, ''),
-		COALESCE(pl.error_detail, ''), COALESCE(pl.upstream_url, ''), pl.created_at, selected.hop_count
+		COALESCE(pl.error_detail, ''), COALESCE(pl.upstream_url, ''), COALESCE(pl.upstream_protocol, ''), pl.created_at, selected.hop_count
 	FROM selected
 	JOIN proxy_logs pl ON pl.id = selected.id
 	ORDER BY selected.request_id, pl.id`
@@ -563,7 +563,7 @@ func (s *ProxyLogStore) attachAttempts(rows []domain.ProxyLog) error {
 		if err := cursor.Scan(
 			&hop.LogID, &requestID, &hop.Attempt, &hop.KeyRetries, &hop.ChannelID, &hop.Model,
 			&hop.UpstreamModel, &hop.Status, &hop.LatencyMs, &hop.ErrorBrief, &hop.ErrorDetail,
-			&hop.UpstreamURL, scanTime(&hop.CreatedAt), &hopCount,
+			&hop.UpstreamURL, &hop.UpstreamProtocol, scanTime(&hop.CreatedAt), &hopCount,
 		); err != nil {
 			return fmt.Errorf("proxylog attempts scan: %w", err)
 		}

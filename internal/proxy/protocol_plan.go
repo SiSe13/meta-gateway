@@ -10,6 +10,7 @@ import (
 
 type protocolPlan struct {
 	adapter            adapters.ForwardAdapter
+	upstreamProtocol   string
 	translation        *adapters.Translation
 	anthropic          bool
 	responses          bool
@@ -47,6 +48,14 @@ func (s *Service) planProtocol(adapter adapters.ForwardAdapter, req Request, pro
 		default:
 			return plan
 		}
+		switch target {
+		case "openai":
+			plan.upstreamProtocol = "chat"
+		case "anthropic":
+			plan.upstreamProtocol = "messages"
+		default:
+			plan.upstreamProtocol = target
+		}
 		// 同协议不包装，保留原生请求头、响应映射及流式处理。显式 Responses 不自动回退。
 		if protocol == target {
 			return plan
@@ -56,8 +65,12 @@ func (s *Service) planProtocol(adapter adapters.ForwardAdapter, req Request, pro
 			plan.unsupported = true
 			return plan
 		}
+		// 显式指定 Messages 时，Responses 客户端和 Messages 客户端并不共用同一条
+		// 翻译：前者直转 Anthropic，后者若上游是 OpenAI 兼容渠道则反向转 Chat。
+		// 只有 Responses→Messages 是显式协议配置下的直转路径，其余沿用原矩阵。
 		translation, ok := registry.Translations.Lookup(protocol, target)
-		plan.unsupported = !ok || translation.Body == nil || translation.Response == nil || (req.Stream && translation.Stream == nil)
+		plan.unsupported = !ok || translation.Body == nil || translation.Response == nil ||
+			(req.Stream && translation.Stream == nil)
 		plan.translation = &translation
 		plan.translateResponses = plan.responses
 		return plan

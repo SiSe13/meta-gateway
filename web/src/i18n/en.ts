@@ -2419,6 +2419,14 @@ export const en: Dict = {
   "logsPage.timeWindow": "Time range",
   "logsPage.memberDescription": "Your requests, token usage, costs and client details.",
   "logsPage.requestIp": "Request IP",
+  "logsPage.diagnostic": "Diagnostic details",
+  "logsPage.shareDiagnostic": "Open diagnostic details",
+  "logsPage.copyDiagnostic": "Copy diagnostic details",
+  "logsPage.diagnosticCopied": "Diagnostic details copied.",
+  "logsPage.diagnosticCopyFailed": "Could not copy. Select and copy the report text.",
+  "logsPage.diagnosticPrivacy":
+    "Request/response bodies, credentials, client IP, User-Agent, session IDs, and key identifiers are omitted.",
+  "logsPage.diagnosticEmpty": "No upstream attempts were recorded.",
   "logsPage.histogram": "Duration distribution",
   "logsPage.histogramStats":
     "total {total} · slow {slow} · 50% finish within {p50}s · 95% finish within {p95}s · 99% finish within {p99}s",

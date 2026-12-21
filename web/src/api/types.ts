@@ -517,6 +517,7 @@ export interface ProxyLog {
    * custom-path passthrough (`POST /v1/<anything>`) reached.
    */
   upstream_url?: string;
+  upstream_protocol?: string;
   created_at: string;
   /** Persisted billing amount, joined from usage_records by request_id. */
   cost?: number;
@@ -559,6 +560,7 @@ export interface ProxyLogAttempt {
   error_brief?: string;
   error_detail?: string;
   upstream_url?: string;
+  upstream_protocol?: string;
   created_at: string;
   /** True for the hop whose answer the client received. */
   final?: boolean;

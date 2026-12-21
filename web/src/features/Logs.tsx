@@ -1,4 +1,4 @@
-import { Timer, Download, Info, ChevronRight } from "lucide-react";
+import { Timer, Download, Info, ChevronRight, Copy } from "lucide-react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Input as HeroInput, Switch as HeroSwitch } from "@heroui/react";
 import { Fragment, useMemo, useEffect, useState, type ReactNode } from "react";
@@ -7,6 +7,7 @@ import { DiscoveryPanel } from "./ops";
 import { api } from "../api/client";
 import type { BillingEvidence, BillingExplanation, ProxyLog, ProxyLogAttempt } from "../api/types";
 import { EmptyHero } from "../components/EmptyHero";
+import { Drawer } from "../components/Drawer";
 import { SearchableSelect, type SelectOption } from "../components/SearchableSelect";
 import { ListShell } from "../components/ListShell";
 import { PaginationBar } from "../components/PaginationBar";
@@ -41,6 +42,7 @@ import { formatCost, formatSeconds, formatUnitPrice } from "../lib/format";
 import { positiveId } from "../lib/positiveId";
 import { downloadText, timestampedName, toCSV } from "../lib/csv";
 import { LiveTracePanel } from "./LiveTracePanel";
+import { buildRequestDiagnostic } from "./logs/diagnostic";
 
 /** Latency bucket labels mirror store.LatencyBucketBounds (ms upper bounds). */
 const HISTOGRAM_LABELS = [
@@ -1006,6 +1008,17 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
   const limitParam = Number(params.get("limit"));
   const limit = (LOG_LIMITS as readonly number[]).includes(limitParam) ? limitParam : LOG_LIMITS[0];
   const [expandedRequest, setExpandedRequest] = useState<string | null>(null);
+  const [diagnosticLog, setDiagnosticLog] = useState<ProxyLog | null>(null);
+  const [diagnosticCopyStatus, setDiagnosticCopyStatus] = useState<"copied" | "failed" | "">("");
+  const diagnosticText = diagnosticLog ? buildRequestDiagnostic(diagnosticLog) : "";
+  const copyDiagnostic = async () => {
+    try {
+      await navigator.clipboard.writeText(diagnosticText);
+      setDiagnosticCopyStatus("copied");
+    } catch {
+      setDiagnosticCopyStatus("failed");
+    }
+  };
   useEffect(() => setModelDraft(modelParam), [modelParam]);
   useEffect(() => setClientIPDraft(clientIPParam), [clientIPParam]);
   useEffect(() => setQueryDraft(queryParam), [queryParam]);
@@ -1585,6 +1598,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                   ...(caps.pricing ? [t("common.cost")] : []),
                   <span className="log-latency-heading">{t("logsPage.latency")}</span>,
                   t("common.clientFamily"),
+                  ...(caps.upstream ? [t("logsPage.diagnostic")] : []),
                 ]}
               >
                 {pageRows.map((log, rowIndex) => {
@@ -1813,10 +1827,26 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                             {clientLabel(log) || "—"}
                           </span>
                         </td>
+                        {caps.upstream ? (
+                          <td className="log-diagnostic-action">
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setDiagnosticLog(log);
+                              }}
+                              aria-label={`${t("logsPage.shareDiagnostic")}: ${log.request_id || log.model}`}
+                              title={t("logsPage.shareDiagnostic")}
+                            >
+                              {t("logsPage.shareDiagnostic")}
+                            </Button>
+                          </td>
+                        ) : null}
                       </tr>
                       {expandedRequest === expansionKey ? (
                         <tr className="log-decision-row">
-                          <td colSpan={8 + (caps.upstream ? 2 : 0) + (caps.pricing ? 1 : 0)}>
+                          <td colSpan={8 + (caps.upstream ? 3 : 0) + (caps.pricing ? 1 : 0)}>
                             <div className="log-expand">
                               {/* The failover walk first: when a request was retried across
 													    channels, "what happened" is a sequence, and the per-hop
@@ -1869,6 +1899,45 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
           </EntityState>
         </Panel>
       </div>
+      {diagnosticLog ? (
+        <Drawer
+          title={t("logsPage.diagnostic")}
+          onClose={() => {
+            setDiagnosticLog(null);
+            setDiagnosticCopyStatus("");
+          }}
+          width={680}
+          className="request-diagnostic-drawer"
+          footer={
+            <div className="request-diagnostic-actions">
+              <Button onClick={copyDiagnostic}>
+                <Copy size={16} aria-hidden="true" />
+                {t("logsPage.copyDiagnostic")}
+              </Button>
+              {diagnosticCopyStatus ? (
+                <span role="status" className={`request-diagnostic-copy-${diagnosticCopyStatus}`}>
+                  {t(
+                    diagnosticCopyStatus === "copied"
+                      ? "logsPage.diagnosticCopied"
+                      : "logsPage.diagnosticCopyFailed",
+                  )}
+                </span>
+              ) : null}
+            </div>
+          }
+        >
+          <p className="request-diagnostic-privacy">{t("logsPage.diagnosticPrivacy")}</p>
+          {diagnosticLog.attempts?.length ? (
+            <pre className="request-diagnostic-report">{diagnosticText}</pre>
+          ) : (
+            <pre className="request-diagnostic-report">
+              {diagnosticText}
+              {"\n\n"}
+              {t("logsPage.diagnosticEmpty")}
+            </pre>
+          )}
+        </Drawer>
+      ) : null}
     </>
   );
 }

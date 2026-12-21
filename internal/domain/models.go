@@ -812,6 +812,8 @@ type ProxyLog struct {
 	// the column existed.
 	UpstreamModel string    `json:"upstream_model,omitempty"`
 	CreatedAt     time.Time `json:"created_at"`
+	// UpstreamProtocol is the request shape actually sent on this hop.
+	UpstreamProtocol string `json:"upstream_protocol,omitempty"`
 	// UpstreamURL is the URL this attempt actually called (scheme + host + path,
 	// query and fragment stripped). It differs from Path whenever a channel
 	// endpoint override/map relocated the request, and it is the only record of
@@ -881,9 +883,10 @@ type ProxyLogAttempt struct {
 	ErrorBrief    string `json:"error_brief,omitempty"`
 	// ErrorDetail is the safe HTTP status summary stored on the attempt row.
 	// Raw response bodies and transport errors are never persisted here.
-	ErrorDetail string    `json:"error_detail,omitempty"`
-	UpstreamURL string    `json:"upstream_url,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
+	ErrorDetail      string    `json:"error_detail,omitempty"`
+	UpstreamURL      string    `json:"upstream_url,omitempty"`
+	UpstreamProtocol string    `json:"upstream_protocol,omitempty"`
+	CreatedAt        time.Time `json:"created_at"`
 	// Final marks the hop whose answer the client received. Exactly one hop is
 	// final.
 	Final bool `json:"final,omitempty"`

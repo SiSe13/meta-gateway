@@ -33,6 +33,11 @@ var ErrContentBlocked = errors.New("adapter: content blocked")
 // health state.
 var ErrInvalidURL = errors.New("adapter: invalid URL")
 
+// ErrResponseTranslation indicates that a successful upstream response could
+// not be converted for the downstream client. This is a local protocol
+// failure: retrying or demoting the upstream key cannot repair it.
+var ErrResponseTranslation = errors.New("adapter: response translation failed")
+
 // ForwardAdapter transforms a request/response between the OpenAI wire
 // contract and a native upstream platform.
 type ForwardAdapter interface {

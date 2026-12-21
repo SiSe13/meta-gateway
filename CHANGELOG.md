@@ -6,6 +6,16 @@ Docker image (`sise13/meta-gateway:<version>`).
 
 ## [Unreleased]
 
+## [v1.4.2] - 2026-12-21
+
+### Added
+
+- 管理端请求记录新增可分享的诊断详情，可复制请求结果、实际上游协议、各次尝试和安全错误摘要；分享内容会剔除 URL 凭据、查询参数、客户端 IP、User-Agent、会话与密钥标识，也不包含请求/响应正文。
+
+### Fixed
+
+- Responses 客户端转发到显式配置为 Messages 的渠道时，直接按 Anthropic Messages 协议发送；请求记录会保留每次尝试实际使用的上游协议。
+
 ## [v1.4.1] - 2026-12-18
 
 ### Added

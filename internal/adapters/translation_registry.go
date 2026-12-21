@@ -161,9 +161,23 @@ func NewTranslationRegistry() *TranslationRegistry {
 		},
 	})
 
-	// responses → anthropic / gemini: Responses API clients through the chat
-	// pivot into the upstream protocol's native wire format.
-	r.Register(ProtocolPair{From: "responses", To: "anthropic"}, responsesViaChatPivot(anthropicFwd))
+	// responses → anthropic 直接翻译，避免并行工具轮次在 Chat 中间格式中被拆散。
+	r.Register(ProtocolPair{From: "responses", To: "anthropic"}, Translation{
+		Body: func(_ string, body []byte) (string, []byte, error) {
+			converted, err := ResponsesToMessages(body)
+			if err != nil {
+				return "", nil, err
+			}
+			return "messages", converted, nil
+		},
+		Response: func(_ string, body []byte) ([]byte, error) {
+			return MessagesToResponsesResponse(body)
+		},
+		Stream: func(_ string, body io.ReadCloser) (io.ReadCloser, error) {
+			return NewMessagesToResponsesStream(body), nil
+		},
+	})
+	// Gemini 仍通过 Chat 中间格式转换。
 	r.Register(ProtocolPair{From: "responses", To: "gemini"}, responsesViaChatPivot(gemini))
 
 	return r
