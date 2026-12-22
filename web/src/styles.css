@@ -9221,7 +9221,8 @@ label.check input[type="checkbox"]:not(.switch) {
   gap: 5px;
   min-width: 0;
 }
-.log-channel-cell > a {
+.log-channel-cell > a,
+.log-channel-cell > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

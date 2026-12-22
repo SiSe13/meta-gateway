@@ -676,9 +676,10 @@ describe("log row drill-down", () => {
       },
     ]);
     await screen.findByText("gpt-5");
-    const channelLink = screen.getByRole("link", { name: "Unnamed channel" });
-    expect(channelLink).toHaveAttribute("title", "Open connection");
-    expect(channelLink).not.toHaveTextContent("https://up.example.com");
+    expect(screen.getByText("Unnamed channel")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Unnamed channel" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open connection" })).not.toBeInTheDocument();
+    expect(screen.getByText("Unnamed channel")).not.toHaveTextContent("https://up.example.com");
     fireEvent.click(screen.getByRole("button", { name: "Upstream connection" }));
     expect(await screen.findByRole("dialog", { name: "Upstream connection" })).toHaveTextContent(
       "https://up.example.com/v1/chat/completions",
@@ -705,6 +706,8 @@ describe("log row drill-down", () => {
       "href",
       "/models?model=gpt-*",
     );
+    expect(within(chain).getByText("Unnamed channel")).toBeInTheDocument();
+    expect(within(chain).queryByRole("link", { name: "Unnamed channel" })).not.toBeInTheDocument();
     expect(within(chain).queryByText(/^#\d+$/)).not.toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "gpt-*" })).toHaveLength(2);
     // The ingress hop names the client by its raw User-Agent rather than by the
@@ -1251,6 +1254,62 @@ describe("logs refresh", () => {
     expect(requests.at(-1)?.get("since")).toBe("2026-10-08T12:05:00.000Z");
     // The re-anchor is the refresh, so it is one request per query — not two.
     expect(requests).toHaveLength(2);
+  });
+
+  it("queries the newest rows with unchanged filters", async () => {
+    const { requests } = renderLogs();
+    await screen.findByText("fast-model");
+
+    vi.setSystemTime(new Date("2026-10-09T12:00:30.000Z"));
+    fireEvent.click(screen.getByRole("button", { name: "Query" }));
+    await waitFor(() => expect(requests.at(-1)?.get("until")).toBe("2026-10-09T12:00:30.000Z"));
+    expect(requests).toHaveLength(2);
+  });
+
+  it("shows refreshed newest rows after querying from a later page", async () => {
+    const rows = Array.from({ length: 21 }, (_, index) => ({
+      id: 21 - index,
+      request_id: `old-${index}`,
+      model: `old-model-${index}`,
+      status: 200,
+      latency_ms: 100,
+      attempt: 1,
+    }));
+    renderLogs("/logs", rows);
+    await screen.findByText("old-model-0");
+
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(await screen.findByText("old-model-20")).toBeInTheDocument();
+
+    rows.splice(
+      0,
+      rows.length,
+      ...Array.from({ length: 21 }, (_, index) => ({
+        id: 42 - index,
+        request_id: `new-${index}`,
+        model: index === 0 ? "newest-model" : `new-model-${index}`,
+        status: 200,
+        latency_ms: 100,
+        attempt: 1,
+      })),
+    );
+    vi.setSystemTime(new Date("2026-10-09T12:00:30.000Z"));
+    fireEvent.click(screen.getByRole("button", { name: "Query" }));
+
+    expect(await screen.findByText("newest-model")).toBeInTheDocument();
+    expect(screen.getByText("1–20 of 21")).toBeInTheDocument();
+  });
+
+  it("refetches an absolute window when its filters are unchanged", async () => {
+    const { requests } = renderLogs(
+      "/logs?range=custom&from=2026-10-01T00:00:00&to=2026-10-02T00:00:00",
+    );
+    await screen.findByText("fast-model");
+    const before = requests.length;
+
+    fireEvent.click(screen.getByRole("button", { name: "Query" }));
+    await waitFor(() => expect(requests.length).toBeGreaterThan(before));
+    expect(requests.at(-1)?.get("until")).toBe(requests[0]?.get("until"));
   });
 
   it("keeps the current rows visible while the rolling window refreshes", async () => {

@@ -271,9 +271,9 @@ function formatLatency(ms: number): string {
 
 /**
  * The request chain, reconstructed after the fact: client token → ingress path
- * → route → channel → upstream URL. Every hop links to the object that owns it,
- * because "which token was this and where did it go" is the first question
- * about a row the operator does not recognise.
+ * → route → channel → upstream URL. Navigable hops link to their owning pages,
+ * while the channel stays descriptive so reading a log does not unexpectedly
+ * open connection management.
  */
 function LogChain({
   log,
@@ -339,7 +339,6 @@ function LogChain({
     {
       label: t("common.channel"),
       value: channelName.get(log.channel_id) || t("common.unnamedChannel"),
-      to: `/channels?id=${log.channel_id}`,
     },
     {
       label: t("logsPage.chainKey"),
@@ -462,7 +461,7 @@ function FailoverDetail({
                 <span className="log-failover-index">
                   {t("logsPage.failoverHop", { n: index + 1 })}
                 </span>
-                <Link to={`/channels?id=${hop.channel_id}`}>{label}</Link>
+                <span>{label}</span>
                 {hop.upstream_model && hop.upstream_model !== hop.model ? (
                   <code className="log-failover-model">{hop.upstream_model}</code>
                 ) : null}
@@ -1156,13 +1155,21 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
     return t(`logsPage.errorClass.${cls}`);
   };
 
-  const setFilter = (patch: Record<string, string | null>) => {
+  const setFilter = (patch: Record<string, string | null>, resetPage = true): boolean => {
     const next = new URLSearchParams(params);
     for (const [key, value] of Object.entries(patch)) {
       if (value == null || value === "") next.delete(key);
       else next.set(key, value);
     }
+    if (next.toString() === params.toString()) return false;
+    if (resetPage) pagination.setPage(1);
     setParams(next, { replace: true });
+    return true;
+  };
+
+  const refreshLogs = () => {
+    void logs.refetch();
+    if (source.latencyHistogram) void histogram.refetch();
   };
 
   // One definition for both entry points (the Reset button and the
@@ -1304,10 +1311,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
             onRefresh={() => {
               // The picker already re-anchors rolling ranges. Fixed ranges
               // keep their bounds, so explicitly refetch their data instead.
-              if (!range.rolling) {
-                void logs.refetch();
-                if (source.latencyHistogram) void histogram.refetch();
-              }
+              if (!range.rolling) refreshLogs();
             }}
           />
         </div>
@@ -1403,11 +1407,19 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
             className="filter-bar log-filter-bar"
             onSubmit={(event) => {
               event.preventDefault();
-              setFilter({
-                model: modelDraft.trim() || null,
-                q: queryDraft.trim() || null,
-                client_ip: clientIPDraft.trim() || null,
-              });
+              pagination.setPage(1);
+              const changed = setFilter(
+                {
+                  model: modelDraft.trim() || null,
+                  q: queryDraft.trim() || null,
+                  client_ip: clientIPDraft.trim() || null,
+                },
+                false,
+              );
+              // 查询表示“按当前条件取最新数据”：滚动时间窗重新对齐到现在，
+              // 固定时间窗且条件未变时 query key 不变，需要显式刷新。
+              if (range.rolling) range.refresh();
+              else if (!changed) refreshLogs();
             }}
           >
             <div className="log-filter-main">
@@ -1672,12 +1684,9 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                         {caps.upstream ? (
                           <td>
                             <div className="log-channel-cell">
-                              <Link
-                                to={`/channels?id=${log.channel_id}`}
-                                title={t("logsPage.openConnection")}
-                              >
+                              <span>
                                 {channelName.get(log.channel_id) || t("common.unnamedChannel")}
-                              </Link>
+                              </span>
                               {log.upstream_url ? (
                                 <InfoTip
                                   label={t("logsPage.connectionAddress")}
