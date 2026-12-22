@@ -1,4 +1,4 @@
-import { Timer, Download, Info, ChevronRight, Copy } from "lucide-react";
+import { Timer, Download, Info, ChevronRight, Copy, ShieldAlert } from "lucide-react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Input as HeroInput, Switch as HeroSwitch } from "@heroui/react";
 import { Fragment, useMemo, useEffect, useState, type ReactNode } from "react";
@@ -42,7 +42,7 @@ import { formatCost, formatSeconds, formatUnitPrice } from "../lib/format";
 import { positiveId } from "../lib/positiveId";
 import { downloadText, timestampedName, toCSV } from "../lib/csv";
 import { LiveTracePanel } from "./LiveTracePanel";
-import { buildRequestDiagnostic } from "./logs/diagnostic";
+import { buildRequestDiagnostic, safeUpstreamUrl } from "./logs/diagnostic";
 
 /** Latency bucket labels mirror store.LatencyBucketBounds (ms upper bounds). */
 const HISTOGRAM_LABELS = [
@@ -980,6 +980,325 @@ function LogDetails({ log }: { log: ProxyLog }) {
   );
 }
 
+type DiagnosticFact = {
+  label: string;
+  value: ReactNode;
+  wide?: boolean;
+};
+
+function DiagnosticFacts({
+  title,
+  description,
+  items,
+}: {
+  title: string;
+  description?: string;
+  items: DiagnosticFact[];
+}) {
+  return (
+    <section className="request-diagnostic-section">
+      <div className="request-diagnostic-section-heading">
+        <h3>{title}</h3>
+        {description ? <p>{description}</p> : null}
+      </div>
+      <dl className={`request-diagnostic-facts${items.length % 2 ? " has-odd" : ""}`}>
+        {items.map((item) => (
+          <div className={item.wide ? "is-wide" : undefined} key={item.label}>
+            <dt>{item.label}</dt>
+            <dd>{item.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function diagnosticCode(value: string | number | undefined): ReactNode {
+  return value === undefined || value === "" ? "—" : <code>{value}</code>;
+}
+
+function httpStatusClass(status: number): string {
+  if (status >= 500) return "is-server-error";
+  if (status >= 400) return "is-client-error";
+  if (status >= 300) return "is-redirect";
+  if (status >= 200) return "is-success";
+  return "is-neutral";
+}
+
+function HttpStatus({ status }: { status: number }) {
+  return <code className={`request-diagnostic-http ${httpStatusClass(status)}`}>{status}</code>;
+}
+
+function DiagnosticCodeBlock({
+  title,
+  value,
+  tone,
+}: {
+  title?: string;
+  value: string | undefined;
+  tone?: "danger";
+}) {
+  return value ? (
+    <div className={`request-diagnostic-code${tone ? ` is-${tone}` : ""}`}>
+      {title ? <strong>{title}</strong> : null}
+      <pre>{value}</pre>
+    </div>
+  ) : null;
+}
+
+/**
+ * The drawer only renders fields the relay already persisted. Request and
+ * response bodies are not currently stored by the gateway.
+ */
+function RequestDiagnosticView({
+  log,
+  channelName,
+  keyName,
+}: {
+  log: ProxyLog;
+  channelName: Map<number, string>;
+  keyName: Map<number, string>;
+}) {
+  const { t } = useI18n();
+  const hops: Array<ProxyLogAttempt | ProxyLog> = log.attempts?.length ? log.attempts : [log];
+  const ingressPath = log.path ? (log.path.startsWith("/") ? log.path : `/v1/${log.path}`) : "—";
+  const localTime = formatDate(log.created_at);
+  const clientFamily = log.client_family
+    ? t(`logsPage.clientFamily.${log.client_family.toLowerCase()}`)
+    : "";
+  const tokenName = log.downstream_key_id ? keyName.get(log.downstream_key_id) : undefined;
+  const providerKey = log.upstream_key_name || t("channels.apiKeyUnnamed");
+  const effort = log.reasoning_effort?.trim();
+  const logChannel = `${channelName.get(log.channel_id) || t("common.unnamedChannel")} (${log.channel_id})`;
+  const rowChannel = `${channelName.get(log.channel_id) || t("common.unnamedChannel")} · #${log.channel_id}`;
+  const mappedEffort =
+    log.mapped_reasoning_effort?.trim() && log.mapped_reasoning_effort.trim() !== effort
+      ? log.mapped_reasoning_effort.trim()
+      : "";
+  const clientItems: DiagnosticFact[] = [
+    { label: t("logsPage.requestIp"), value: diagnosticCode(log.client_ip) },
+    { label: t("common.clientFamily"), value: diagnosticCode(clientFamily) },
+    ...(log.session_id
+      ? [{ label: t("requestDiagnostics.session"), value: diagnosticCode(log.session_id) }]
+      : []),
+    ...(log.client_ua
+      ? [
+          {
+            label: t("requestDiagnostics.userAgent"),
+            value: <code className="request-diagnostic-long-value">{log.client_ua}</code>,
+            wide: true,
+          },
+        ]
+      : []),
+  ];
+  const routingItems: DiagnosticFact[] = [
+    {
+      label: t("common.channel"),
+      value: rowChannel,
+    },
+    ...(log.route_pattern ? [{ label: t("common.route"), value: log.route_pattern }] : []),
+    ...(log.downstream_key_id
+      ? [
+          {
+            label: t("requestDiagnostics.downstreamKey"),
+            value: tokenName ? (
+              <span className="request-diagnostic-key-id">
+                <span>{tokenName}</span>
+                <code>· #{log.downstream_key_id}</code>
+              </span>
+            ) : (
+              diagnosticCode(log.downstream_key_id)
+            ),
+          },
+        ]
+      : []),
+    ...(log.upstream_key_id
+      ? [
+          {
+            label: t("requestDiagnostics.upstreamKey"),
+            value: (
+              <span className="request-diagnostic-key-id">
+                <span>{providerKey}</span>
+                <code>· #{log.upstream_key_id}</code>
+              </span>
+            ),
+          },
+        ]
+      : []),
+    ...(log.key_fingerprint
+      ? [
+          {
+            label: t("logsPage.detail.keyFingerprint"),
+            value: diagnosticCode(log.key_fingerprint),
+          },
+        ]
+      : []),
+    ...(log.upstream_request_id
+      ? [
+          {
+            label: t("logsPage.upstreamRequestId"),
+            value: diagnosticCode(log.upstream_request_id),
+          },
+        ]
+      : []),
+  ];
+
+  return (
+    <div className="request-diagnostic-view">
+      <div className="request-diagnostic-safety" role="note">
+        <ShieldAlert size={18} aria-hidden="true" />
+        <div>
+          <strong>{t("requestDiagnostics.safetyTitle")}</strong>
+          <p>{t("requestDiagnostics.safetyHint")}</p>
+        </div>
+      </div>
+
+      <DiagnosticFacts
+        title={t("requestDiagnostics.overview")}
+        items={[
+          {
+            label: t("requestDiagnostics.requestId"),
+            value: diagnosticCode(log.request_id),
+            wide: true,
+          },
+          {
+            label: t("requestDiagnostics.time"),
+            value:
+              localTime === log.created_at ? (
+                localTime
+              ) : (
+                <span title={log.created_at || undefined}>{localTime}</span>
+              ),
+          },
+          { label: t("requestDiagnostics.utc"), value: diagnosticCode(log.created_at) },
+          { label: t("requestDiagnostics.model"), value: diagnosticCode(log.model) },
+          {
+            label: t("requestDiagnostics.result"),
+            value: <HttpStatus status={log.status} />,
+          },
+          { label: t("requestDiagnostics.ingressPath"), value: diagnosticCode(ingressPath) },
+          { label: t("requestDiagnostics.latency"), value: `${log.latency_ms} ms` },
+          {
+            label: t("common.firstByte"),
+            value: log.first_byte_ms == null ? "—" : `${log.first_byte_ms} ms`,
+          },
+          {
+            label: t("requestDiagnostics.stream"),
+            value: t(log.stream ? "requestDiagnostics.yes" : "requestDiagnostics.no"),
+          },
+        ]}
+      />
+
+      <DiagnosticFacts title={t("requestDiagnostics.client")} items={clientItems} />
+
+      <DiagnosticFacts title={t("requestDiagnostics.routing")} items={routingItems} />
+
+      <DiagnosticFacts
+        title={t("requestDiagnostics.usage")}
+        items={[
+          {
+            label: t("requestDiagnostics.tokenSplit"),
+            value: `${log.prompt_tokens ?? 0} / ${log.completion_tokens ?? 0}`,
+          },
+          { label: t("common.tokens"), value: log.total_tokens ?? 0 },
+          {
+            label: t("common.cacheTokens"),
+            value: `${log.cache_read_tokens ?? 0} / ${log.cache_creation_tokens ?? 0}`,
+          },
+          { label: t("common.cost"), value: log.cost == null ? "—" : formatCost(log.cost) },
+          {
+            label: t("logsPage.reasoningEffort"),
+            value: effort
+              ? `${reasoningEffortLabel(effort, t)}${
+                  mappedEffort ? ` → ${reasoningEffortLabel(mappedEffort, t)}` : ""
+                }`
+              : mappedEffort
+                ? reasoningEffortLabel(mappedEffort, t)
+                : "—",
+          },
+          { label: t("logsPage.requestType"), value: log.request_kind || "—" },
+        ]}
+      />
+
+      <section className="request-diagnostic-section">
+        <div className="request-diagnostic-section-heading">
+          <h3>{t("requestDiagnostics.attempts")}</h3>
+        </div>
+        {log.attempts?.length ? (
+          <ol className="request-diagnostic-attempts">
+            {hops.map((hop, index) => {
+              const final = "final" in hop && hop.final;
+              const channel = channelName.get(hop.channel_id) || t("common.unnamedChannel");
+              const reason =
+                hop.error_brief && hop.error_detail
+                  ? `${hop.error_brief}: ${hop.error_detail}`
+                  : hop.error_brief || hop.error_detail || "—";
+              return (
+                <li key={`${hop.channel_id}-${index}-${hop.upstream_url ?? ""}`}>
+                  <div className="request-diagnostic-attempt-heading">
+                    <strong>{t("logsPage.failoverHop", { n: index + 1 })}</strong>
+                    <span>
+                      {channel === logChannel ? channel : `${channel} (${hop.channel_id})`}
+                    </span>
+                    {final ? (
+                      <span className="request-diagnostic-final">
+                        {t("logsPage.failoverFinal")}
+                      </span>
+                    ) : null}
+                  </div>
+                  <dl className="request-diagnostic-hop-facts">
+                    <div>
+                      <dt>{t("requestDiagnostics.result")}</dt>
+                      <dd>
+                        <HttpStatus status={hop.status} />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t("requestDiagnostics.latency")}</dt>
+                      <dd>{hop.latency_ms} ms</dd>
+                    </div>
+                    {hop.upstream_protocol ? (
+                      <div className={hop.upstream_url ? undefined : "is-wide"}>
+                        <dt>{t("requestDiagnostics.protocol")}</dt>
+                        <dd>{hop.upstream_protocol}</dd>
+                      </div>
+                    ) : null}
+                    {hop.upstream_url ? (
+                      <div className="is-wide">
+                        <dt>{t("requestDiagnostics.upstreamUrl")}</dt>
+                        <dd>
+                          <code>{safeUpstreamUrl(hop.upstream_url)}</code>
+                        </dd>
+                      </div>
+                    ) : null}
+                    {reason !== "—" ? (
+                      <div className="is-wide">
+                        <dt>{t("common.errorBrief")}</dt>
+                        <dd>{reason}</dd>
+                      </div>
+                    ) : null}
+                  </dl>
+                </li>
+              );
+            })}
+          </ol>
+        ) : (
+          <p className="request-diagnostic-empty">{t("logsPage.diagnosticEmpty")}</p>
+        )}
+      </section>
+
+      {log.error_brief || log.error_detail ? (
+        <section className="request-diagnostic-section">
+          <div className="request-diagnostic-section-heading">
+            <h3>{t("requestDiagnostics.error")}</h3>
+          </div>
+          <DiagnosticCodeBlock value={log.error_detail || log.error_brief} tone="danger" />
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
 export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapabilities }) {
   const { t } = useI18n();
   const [params, setParams] = useSearchParams();
@@ -1560,10 +1879,8 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
             isEmpty={!rows.length}
             empty={
               hasFilters ? (
-                // "No proxy traffic yet" would be a lie here: rows exist, they
-                // just do not match. Say which one it is, and offer the exit.
+                // 空状态只描述当前结果，不猜测全站是否已有请求。
                 <EmptyHero
-                  kicker={t("logsPage.emptyFilteredKicker")}
                   title={t("logsPage.emptyFilteredTitle")}
                   body={t("logsPage.emptyFiltered")}
                   actions={
@@ -1935,16 +2252,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
             </div>
           }
         >
-          <p className="request-diagnostic-privacy">{t("logsPage.diagnosticPrivacy")}</p>
-          {diagnosticLog.attempts?.length ? (
-            <pre className="request-diagnostic-report">{diagnosticText}</pre>
-          ) : (
-            <pre className="request-diagnostic-report">
-              {diagnosticText}
-              {"\n\n"}
-              {t("logsPage.diagnosticEmpty")}
-            </pre>
-          )}
+          <RequestDiagnosticView log={diagnosticLog} channelName={channelName} keyName={keyName} />
         </Drawer>
       ) : null}
     </>

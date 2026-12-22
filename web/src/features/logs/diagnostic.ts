@@ -1,6 +1,6 @@
 import type { ProxyLog } from "../../api/types";
 
-function safeUpstreamUrl(value: string | undefined): string {
+export function safeUpstreamUrl(value: string | undefined): string {
   if (!value) return "";
   try {
     const url = new URL(value);

@@ -1308,18 +1308,162 @@
 .logs-table td.log-latency-cell { width: 160px; min-width: 160px; max-width: 160px; }
 .logs-table td.log-cost { width: 112px; min-width: 112px; white-space: nowrap; }
 .logs-table td.log-diagnostic-action { width: 1%; white-space: nowrap; }
-.request-diagnostic-privacy { color: var(--muted); margin: 0 0 12px; }
-.request-diagnostic-report {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: min(68vh, 760px);
-  overflow: auto;
-  padding: 14px;
+.request-diagnostic-view {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  color: var(--ink);
+}
+.request-diagnostic-safety {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--info) 32%, var(--line));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--info-soft) 68%, var(--surface));
+  color: var(--info);
+}
+.request-diagnostic-safety > svg { flex: 0 0 auto; margin-top: 1px; }
+.request-diagnostic-safety strong { display: block; font-size: 13px; }
+.request-diagnostic-safety p { margin: 3px 0 0; color: var(--muted-strong); font-size: 12px; line-height: 1.55; }
+.request-diagnostic-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.request-diagnostic-section:first-child { padding-top: 0; border-top: 0; }
+.request-diagnostic-section-heading h3 { margin: 0; color: var(--ink); font-size: 14px; font-weight: 680; }
+.request-diagnostic-section-heading p { margin: 3px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.request-diagnostic-facts,
+.request-diagnostic-hop-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+  overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--surface);
+}
+.request-diagnostic-facts > div,
+.request-diagnostic-hop-facts > div {
+  min-width: 0;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.request-diagnostic-facts > div:nth-last-child(-n + 2):not(.is-wide),
+.request-diagnostic-hop-facts > div:nth-last-child(-n + 2):not(.is-wide) { border-bottom: 0; }
+.request-diagnostic-facts > div:nth-child(odd):not(.is-wide),
+.request-diagnostic-hop-facts > div:nth-child(odd):not(.is-wide) { border-right: 1px solid var(--line); }
+.request-diagnostic-facts.has-odd > div:nth-last-child(2) { border-bottom: 0; }
+.request-diagnostic-facts > div.is-wide,
+.request-diagnostic-hop-facts > div.is-wide { grid-column: 1 / -1; border-right: 0; }
+.request-diagnostic-facts dt,
+.request-diagnostic-hop-facts dt {
+  margin: 0 0 3px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.request-diagnostic-facts dd,
+.request-diagnostic-hop-facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
   color: var(--ink);
-  font: 12px/1.6 var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.request-diagnostic-facts code,
+.request-diagnostic-hop-facts code,
+.request-diagnostic-long-value { overflow-wrap: anywhere; }
+.request-diagnostic-http {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 1px 6px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.request-diagnostic-http.is-success { color: var(--success); background: var(--success-soft); }
+.request-diagnostic-http.is-redirect { color: var(--info); background: var(--info-soft); }
+.request-diagnostic-http.is-client-error { color: var(--warning); background: var(--warning-soft); }
+.request-diagnostic-http.is-server-error { color: var(--danger); background: var(--danger-soft); }
+.request-diagnostic-http.is-neutral { color: var(--muted-strong); background: var(--surface-subtle); }
+.request-diagnostic-attempts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.request-diagnostic-attempts > li {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.request-diagnostic-attempt-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-subtle);
+  font-size: 12px;
+}
+.request-diagnostic-attempt-heading > span:not(.request-diagnostic-final) { color: var(--muted-strong); }
+.request-diagnostic-attempt-heading > span:nth-child(2) { margin-left: auto; }
+.request-diagnostic-final {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 11px;
+  font-weight: 650;
+}
+.request-diagnostic-hop-facts { border: 0; border-radius: 0; }
+.request-diagnostic-code {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.request-diagnostic-code > pre {
+  max-height: 240px;
+  overflow: auto;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface-subtle);
+  color: var(--ink);
+  font: 12px/1.55 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.request-diagnostic-code.is-danger > pre { border-color: color-mix(in srgb, var(--danger) 30%, var(--line)); color: var(--danger); }
+.request-diagnostic-key-id { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.request-diagnostic-key-id > span { min-width: 0; overflow-wrap: anywhere; }
+.request-diagnostic-key-id code { color: var(--muted-strong); font-size: 12px; }
+.request-diagnostic-empty { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
+@media (max-width: 640px) {
+  .request-diagnostic-facts,
+  .request-diagnostic-hop-facts { grid-template-columns: minmax(0, 1fr); }
+  .request-diagnostic-facts > div,
+  .request-diagnostic-hop-facts > div { border-right: 0; }
+  .request-diagnostic-facts > div:nth-last-child(-n + 2),
+  .request-diagnostic-hop-facts > div:nth-last-child(-n + 2) { border-bottom: 1px solid var(--line); }
+  .request-diagnostic-facts > div:last-child,
+  .request-diagnostic-hop-facts > div:last-child { border-bottom: 0; }
 }
 .logs-table tbody td:nth-child(1) { white-space: nowrap; }
 .logs-table tbody td:nth-child(2) { min-width: 160px; }

@@ -345,6 +345,14 @@ describe("proxy log filters", () => {
     });
   });
 
+  it("uses a concise empty result instead of guessing whether logs exist", async () => {
+    renderLogs("/logs?q=does-not-exist", []);
+
+    expect(await screen.findByText("No request records")).toBeInTheDocument();
+    expect(screen.getByText("Adjust the filters and search again.")).toBeInTheDocument();
+    expect(screen.queryByText("Rows do exist — they just do not match.")).not.toBeInTheDocument();
+  });
+
   it("keeps Reset available when an applied filter is erased but not submitted", async () => {
     renderLogs("/logs?model=old");
     await screen.findByText("fast-model");
@@ -357,7 +365,7 @@ describe("proxy log filters", () => {
       "/logs?range=custom&from=2026-10-01T00:00:00.000Z&to=2026-10-02T00:00:00.000Z",
       [],
     );
-    await screen.findByText("No log rows match this filter");
+    await screen.findByText("No request records");
     const filterBar = within(container.querySelector(".log-filter-bar")!);
     expect(filterBar.getByRole("button", { name: "Reset" })).toBeInTheDocument();
     expect(requests[0]?.get("since")).toBe("2026-10-01T00:00:00.000Z");
@@ -365,7 +373,7 @@ describe("proxy log filters", () => {
     fireEvent.click(filterBar.getByRole("button", { name: "Reset" }));
     await waitFor(() => expect(screen.getByTestId("location")).toBeEmptyDOMElement());
     await waitFor(() => expect(requests.at(-1)?.get("since")).toBeTruthy());
-    expect(screen.queryByText("No log rows match this filter")).not.toBeInTheDocument();
+    expect(screen.queryByText("No request records")).not.toBeInTheDocument();
   });
 
   // "Which token made this call" is the one dimension the row cannot imply:
@@ -968,7 +976,7 @@ describe("log row drill-down", () => {
     expect(screen.getByText('{"error":"busy"}')).toBeInTheDocument();
   });
 
-  it("opens and copies a privacy-safe diagnostic report", async () => {
+  it("shows persisted request diagnostics and copies a credential-safe report", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -1018,22 +1026,40 @@ describe("log row drill-down", () => {
     ]);
 
     fireEvent.click(await screen.findByRole("button", { name: /open diagnostic details/i }));
-    const report = await screen.findByText(/# Balbo request diagnostics/);
-    expect(report).toHaveTextContent("responses");
-    expect(report).toHaveTextContent("messages");
-    expect(report).toHaveTextContent("channel 4");
-    expect(report).toHaveTextContent("https://example.com/v1/messages");
-    expect(report).not.toHaveTextContent("password");
-    expect(report).not.toHaveTextContent("token=secret");
-    expect(report).not.toHaveTextContent("203.0.113.7");
-    expect(report).not.toHaveTextContent("private-client");
-    expect(report).not.toHaveTextContent("private-session");
-    expect(report).not.toHaveTextContent("private-key-fingerprint");
+    const drawer = await screen.findByRole("dialog");
+    expect(within(drawer).getByText("Client origin")).toBeInTheDocument();
+    expect(within(drawer).getByText("203.0.113.7")).toBeInTheDocument();
+    expect(within(drawer).getByText("private-client")).toBeInTheDocument();
+    expect(within(drawer).getByText("private-session")).toBeInTheDocument();
+    expect(within(drawer).getByText("private-key-fingerprint")).toBeInTheDocument();
+    expect(within(drawer).getByText("/v1/responses")).toBeInTheDocument();
+    expect(within(drawer).getByText("messages")).toBeInTheDocument();
+    expect(within(drawer).getByText("https://example.com/v1/messages")).toBeInTheDocument();
+    expect(drawer.querySelector(".request-diagnostic-http.is-server-error")).toHaveTextContent(
+      "502",
+    );
+    expect(
+      drawer.querySelectorAll(".request-diagnostic-http.is-client-error")[0],
+    ).toHaveTextContent("429");
+    expect(within(drawer).getByText(/upstream_status: rate limited/)).toBeInTheDocument();
+    expect(within(drawer).getAllByText("upstream timeout").length).toBeGreaterThan(0);
+    expect(within(drawer).queryByText(/# Balbo request diagnostics/)).not.toBeInTheDocument();
+    expect(within(drawer).queryByText("password")).not.toBeInTheDocument();
+    expect(within(drawer).queryByText("token=secret")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /copy diagnostic details/i }));
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(expect.stringContaining("Request ID: req-share")),
     );
+    const report = writeText.mock.calls[0]?.[0] as string;
+    expect(report).toContain("messages");
+    expect(report).toContain("https://example.com/v1/messages");
+    expect(report).not.toContain("password");
+    expect(report).not.toContain("token=secret");
+    expect(report).not.toContain("203.0.113.7");
+    expect(report).not.toContain("private-client");
+    expect(report).not.toContain("private-session");
+    expect(report).not.toContain("private-key-fingerprint");
   });
 });
 
@@ -1476,7 +1502,7 @@ describe("log empty-state entry points", () => {
 
   it("keeps the filtered empty state on clearing filters, never on connections", async () => {
     renderMemberLogs("/logs?model=not-a-model");
-    await screen.findByText("No log rows match this filter");
+    await screen.findByText("No request records");
     // Both the filter bar and the empty hero offer the exit; what matters is
     // that it is the exit, not a connections door.
     expect(screen.getAllByRole("button", { name: "Reset" }).length).toBeGreaterThan(0);
