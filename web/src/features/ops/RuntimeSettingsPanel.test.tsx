@@ -332,7 +332,7 @@ it("saves model adoption rules on blur and accepts zero for names only", async (
   fireEvent.click(screen.getByRole("button", { name: "编辑文本" }));
   const patterns = screen.getByRole("textbox", { name: /接入和排除规则/ });
   fireEvent.change(patterns, { target: { value: "gpt-*\n!*-preview*" } });
-  expect(screen.getByText(/行首加 ! 表示手动确认/)).toBeVisible();
+  expect(screen.getByText(/行首加 ! 表示手动确认，加 - 表示拒绝接入/)).toBeVisible();
   expect(screen.getByText("名称包含「-preview」")).toBeVisible();
   fireEvent.blur(patterns);
   await waitFor(() =>
@@ -361,6 +361,65 @@ it("adds a numeric version comparison rule from the visual editor", async () => 
 
   await waitFor(() => expect(puts.at(-1)?.model_auto_adopt_patterns).toBe("@version>=:gpt-6.3"));
   expect(screen.getByText("名称版本不低于「gpt-6.3」")).toBeVisible();
+});
+
+it("adds a rejected model rule from the visual editor", async () => {
+  const { fetcher, puts } = runtimeServer(() =>
+    payload({ model_auto_adopt_min_sites: 0, model_auto_adopt_patterns: "" }),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  mount(<RuntimeSettingsPanel />, undefined, ["/settings?tab=runtime&section=sync"], "zh-CN");
+
+  await screen.findByRole("heading", { name: "名称规则（可选）" });
+  fireEvent.click(screen.getByRole("button", { name: "处理方式" }));
+  fireEvent.click(screen.getByRole("option", { name: "拒绝接入" }));
+  fireEvent.click(screen.getByRole("button", { name: "名称匹配方式" }));
+  fireEvent.click(screen.getByRole("option", { name: "版本低于（<）" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "模型系列和基准版本" }), {
+    target: { value: "gpt-6" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "添加规则" }));
+
+  await waitFor(() => expect(puts.at(-1)?.model_auto_adopt_patterns).toBe("-@version<:gpt-6"));
+  expect(screen.getByRole("list", { name: "接入和排除规则" }).textContent).toContain("拒绝接入");
+  expect(screen.getByText("名称版本低于「gpt-6」")).toBeVisible();
+});
+
+it("explains case-insensitive name rules from the text editor", async () => {
+  const { fetcher } = runtimeServer(() =>
+    payload({ model_auto_adopt_min_sites: 0, model_auto_adopt_patterns: "@icase:*llama-4*" }),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  mount(<RuntimeSettingsPanel />, undefined, ["/settings?tab=runtime&section=sync"], "zh-CN");
+
+  expect((await screen.findAllByText(/忽略大小写/)).some((node) => node.tagName === "SPAN")).toBe(
+    true,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "编辑文本" }));
+  expect(screen.getByRole("textbox", { name: /接入和排除规则/ })).toHaveAttribute(
+    "placeholder",
+    expect.stringContaining("@icase:*llama-4*"),
+  );
+});
+
+it("explains case-insensitive version rules from the text editor", async () => {
+  const { fetcher } = runtimeServer(() =>
+    payload({
+      model_auto_adopt_min_sites: 0,
+      model_auto_adopt_patterns: "@icase@version>=:MiniMax-M3.1",
+    }),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  mount(<RuntimeSettingsPanel />, undefined, ["/settings?tab=runtime&section=sync"], "zh-CN");
+
+  expect((await screen.findAllByText(/忽略大小写/)).some((node) => node.tagName === "SPAN")).toBe(
+    true,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "编辑文本" }));
+  expect(screen.getByRole("textbox", { name: /接入和排除规则/ })).toHaveAttribute(
+    "placeholder",
+    expect.stringContaining("@icase@version>=:MiniMax-M3.1"),
+  );
 });
 
 it("explains existing rules and only saves a preset when added, preserving custom lines", async () => {

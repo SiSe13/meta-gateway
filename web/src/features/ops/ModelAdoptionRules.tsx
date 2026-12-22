@@ -14,11 +14,12 @@ const conditions = [
   "version_lt",
 ] as const;
 type Condition = (typeof conditions)[number];
-type Draft = { manual: boolean; condition: Condition; text: string };
+type Action = "auto" | "manual" | "reject";
+type Draft = { action: Action; condition: Condition; text: string };
 const examples: Draft[] = [
-  { manual: false, condition: "prefix", text: "gpt-" },
-  { manual: false, condition: "prefix", text: "claude-" },
-  { manual: true, condition: "contains", text: "-preview" },
+  { action: "auto", condition: "prefix", text: "gpt-" },
+  { action: "auto", condition: "prefix", text: "claude-" },
+  { action: "manual", condition: "contains", text: "-preview" },
 ];
 
 const versionOperators = {
@@ -28,6 +29,8 @@ const versionOperators = {
   version_lt: "<",
 } as const;
 const versionRulePattern = /^@version(>=|>|<=|<):(.+)$/;
+const caseInsensitivePrefix = "@icase:";
+const caseInsensitiveVersionPrefix = "@icase@version";
 
 function isVersionCondition(condition: Condition) {
   return condition in versionOperators;
@@ -46,9 +49,9 @@ function makePattern(condition: Condition, text: string) {
 function readRule(line: string, index: number) {
   const raw = line.trim();
   if (!raw || raw.startsWith("#")) return [];
-  const manual = raw.startsWith("!");
-  const pattern = manual ? raw.slice(1).trim() : raw;
-  return [{ raw, index, manual, pattern }];
+  const action: Action = raw.startsWith("!") ? "manual" : raw.startsWith("-") ? "reject" : "auto";
+  const pattern = action === "auto" ? raw : raw.slice(1).trim();
+  return [{ raw, index, action, pattern }];
 }
 
 const encoder = new TextEncoder();
@@ -67,15 +70,24 @@ export function ModelAdoptionRules({
   const { t } = useI18n();
   const hintId = useId();
   const [rawMode, setRawMode] = useState(false);
-  const [draft, setDraft] = useState<Draft>({ manual: false, condition: "prefix", text: "" });
+  const [draft, setDraft] = useState<Draft>({ action: "auto", condition: "prefix", text: "" });
   const lines = value.split("\n");
   const rules = lines.flatMap(readRule);
   const text = draft.text.trim();
-  const pattern = makePattern(draft.condition, text);
-  const raw = `${draft.manual ? "!" : ""}${pattern}`;
+  const example = examples.find(
+    (item) =>
+      item.action === draft.action && item.condition === draft.condition && item.text === text,
+  );
+  const pattern = example
+    ? example.condition === "contains"
+      ? `*${example.text}*`
+      : makePattern(example.condition, example.text)
+    : makePattern(draft.condition, text);
+  const prefix = draft.action === "manual" ? "!" : draft.action === "reject" ? "-" : "";
+  const raw = `${prefix}${pattern}`;
   const next = value + (value && !value.endsWith("\n") ? "\n" : "") + raw;
 
-  function describe(pattern: string) {
+  function describePlain(pattern: string): string {
     if (!pattern) return t("ops.runtime.rule.incomplete");
     if (/^\*+$/.test(pattern)) return t("ops.runtime.rule.all");
     const versionRule = versionRulePattern.exec(pattern);
@@ -99,13 +111,34 @@ export function ModelAdoptionRules({
     );
   }
 
+  function describe(pattern: string): string {
+    const isVersion = pattern.startsWith(caseInsensitiveVersionPrefix);
+    const caseInsensitiveName = pattern.startsWith(caseInsensitivePrefix);
+    if (!isVersion && !caseInsensitiveName) return describePlain(pattern);
+    const prefixLength = isVersion
+      ? caseInsensitiveVersionPrefix.length
+      : caseInsensitivePrefix.length;
+    const plain = describePlain(pattern.slice(prefixLength));
+    return t("ops.runtime.rule.describe.icase", {
+      pattern: plain.replace(/^./, (first: string) =>
+        t("ops.runtime.rule.describe.lowercaseFirst", { first }),
+      ),
+    });
+  }
+
   function validate() {
     if (!text) return "";
     if (isVersionCondition(draft.condition)) {
       const versionReference = /^([^\s*?#!@]+?)(\d+(?:\.\d+)*)$/.exec(text);
       const family = versionReference?.[1];
       const version = versionReference?.[2];
-      if (!family || !version || !/[^\d.]/.test(family) || family.endsWith(".")) {
+      if (
+        !family ||
+        !version ||
+        !/[^\d.]/.test(family) ||
+        family.endsWith(".") ||
+        /[*?]/.test(family)
+      ) {
         return t("ops.runtime.rule.versionInvalid");
       }
     } else if (/[?*]/.test(text) || /^[!#]/.test(text)) {
@@ -114,7 +147,7 @@ export function ModelAdoptionRules({
     if (encoder.encode(pattern).length > 200 || encoder.encode(next).length > 8192) {
       return t("ops.runtime.rule.tooLong");
     }
-    if (rules.some((rule) => rule.manual === draft.manual && rule.pattern === pattern)) {
+    if (rules.some((rule) => rule.action === draft.action && rule.pattern === pattern)) {
       return t("ops.runtime.rule.duplicate");
     }
     return "";
@@ -128,8 +161,8 @@ export function ModelAdoptionRules({
     setDraft({ ...draft, text: "" });
   }
 
-  function action(manual: boolean) {
-    return t(manual ? "ops.runtime.rule.manual" : "ops.runtime.rule.auto");
+  function action(value: Action) {
+    return t(`ops.runtime.rule.${value}`);
   }
 
   return (
@@ -149,7 +182,9 @@ export function ModelAdoptionRules({
                   disabled={disabled}
                   onClick={() => setDraft(example)}
                 >
-                  {example.manual ? t("ops.runtime.rule.previewExample") : example.text + "*"}
+                  {example.action === "manual"
+                    ? t("ops.runtime.rule.previewExample")
+                    : example.text + "*"}
                 </Button>
               ))}
             </>
@@ -168,7 +203,9 @@ export function ModelAdoptionRules({
             <TextAreaControl
               rows={7}
               className="mono"
-              placeholder={"gpt-*\n@version>=:gpt-6.3\n!*-preview*"}
+              placeholder={
+                "gpt-*\n@version>=:gpt-6.1\n-@version<:gpt-6\n@icase:*llama-4*\n@icase@version>=:MiniMax-M3.1\n!*-preview*"
+              }
               spellCheck={false}
               disabled={disabled}
               aria-label={t("ops.runtime.autoAdoptPatterns")}
@@ -188,13 +225,12 @@ export function ModelAdoptionRules({
                 <SelectControl
                   aria-label={t("ops.runtime.rule.action")}
                   disabled={disabled}
-                  value={draft.manual ? "manual" : "auto"}
-                  onChange={(event) =>
-                    setDraft({ ...draft, manual: event.target.value === "manual" })
-                  }
+                  value={draft.action}
+                  onChange={(event) => setDraft({ ...draft, action: event.target.value as Action })}
                 >
-                  <option value="auto">{action(false)}</option>
-                  <option value="manual">{action(true)}</option>
+                  <option value="auto">{action("auto")}</option>
+                  <option value="manual">{action("manual")}</option>
+                  <option value="reject">{action("reject")}</option>
                 </SelectControl>
               </div>
               <div className="field">
@@ -260,7 +296,7 @@ export function ModelAdoptionRules({
             <p id={hintId} className={error ? "adoption-error" : "muted"} aria-live="polite">
               {error ||
                 (text
-                  ? `${describe(pattern)} → ${action(draft.manual)} (${raw})`
+                  ? `${describe(pattern)} → ${action(draft.action)} (${raw})`
                   : t(
                       isVersionCondition(draft.condition)
                         ? "ops.runtime.rule.versionInputHint"
@@ -279,8 +315,16 @@ export function ModelAdoptionRules({
           <ul className="adoption-list" aria-label={t("ops.runtime.autoAdoptPatterns")}>
             {rules.map((rule) => (
               <li key={rule.index}>
-                <span className={rule.manual ? "adoption-manual" : "adoption-auto"}>
-                  {action(rule.manual)}
+                <span
+                  className={
+                    rule.action === "manual"
+                      ? "adoption-manual"
+                      : rule.action === "reject"
+                        ? "adoption-reject"
+                        : "adoption-auto"
+                  }
+                >
+                  {action(rule.action)}
                 </span>
                 <span>{describe(rule.pattern)}</span>
                 <code>{rule.raw}</code>

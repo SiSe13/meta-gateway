@@ -3307,11 +3307,11 @@ export const zh: Dict = {
   "ops.runtime.autoAdoptAdvanced": "名称规则（可选）",
   "ops.runtime.autoAdoptPatterns": "接入和排除规则",
   "ops.runtime.autoAdoptPatternsHint":
-    "每行一条，区分大小写。* 代表任意长度的文字，? 代表一个字符。版本规则写成 @version>=:gpt-6.3，可将比较符改为 >、<= 或 <。行首加 ! 表示手动确认，加 # 表示注释。",
+    "每行一条，区分大小写。* 代表任意长度的文字，? 代表一个字符。版本规则写成 @version>=:gpt-6.3，可将比较符改为 >、<= 或 <。普通行表示自动接入，行首加 ! 表示手动确认，加 - 表示拒绝接入，加 # 表示注释。自动接入的名称规则前可加 @icase:、版本规则前可加 @icase@version 以忽略英文字母大小写。",
   "ops.runtime.autoAdoptGuide":
-    "所有启用渠道共用此规则：至少 {count} 个站点提供的同名模型或符合名称规则的模型会自动接入；「手动确认」优先。未命中规则的模型按渠道同步模式处理。",
+    "所有启用渠道共用此规则：至少 {count} 个站点提供的同名模型或符合名称规则的模型会自动接入；「拒绝接入」优先，其次是「手动确认」。未命中规则的模型按渠道同步模式处理。",
   "ops.runtime.autoAdoptNamesOnly":
-    "站点门槛已关闭。所有启用渠道共用名称规则；「手动确认」优先。未命中规则的模型按渠道同步模式处理。",
+    "站点门槛已关闭。所有启用渠道共用名称规则；「拒绝接入」优先，其次是「手动确认」。未命中规则的模型按渠道同步模式处理。",
   "ops.runtime.rule.examples": "填入示例",
   "ops.runtime.rule.count": "{count} 条规则",
   "ops.runtime.rule.empty": "暂无名称规则。可以选择示例或输入模型名称来添加规则。",
@@ -3321,6 +3321,7 @@ export const zh: Dict = {
   "ops.runtime.rule.action": "处理方式",
   "ops.runtime.rule.auto": "自动接入",
   "ops.runtime.rule.manual": "手动确认",
+  "ops.runtime.rule.reject": "拒绝接入",
   "ops.runtime.rule.condition": "名称匹配方式",
   "ops.runtime.rule.prefix": "开头是",
   "ops.runtime.rule.contains": "包含",
@@ -3350,12 +3351,14 @@ export const zh: Dict = {
   "ops.runtime.rule.describe.version_gt": "名称版本高于「{text}」",
   "ops.runtime.rule.describe.version_lte": "名称版本不高于「{text}」",
   "ops.runtime.rule.describe.version_lt": "名称版本低于「{text}」",
+  "ops.runtime.rule.describe.icase": "{pattern}（忽略大小写）",
+  "ops.runtime.rule.describe.lowercaseFirst": "{first, lowercase}",
   "ops.runtime.rule.all": "所有模型",
   "ops.runtime.rule.any": "〔任意长度文字〕",
   "ops.runtime.rule.one": "〔一个字符〕",
-  "ops.runtime.rule.incomplete": "请在 ! 后填写名称规则",
+  "ops.runtime.rule.incomplete": "请在 ! 或 - 后填写名称规则",
   "ops.runtime.rule.literalOnly":
-    "这里只填名称或关键词，例如 gpt-。要使用 *、? 或行首的 !、#，请切换到「编辑文本」。",
+    "这里只填名称或关键词，例如 gpt-。要使用 *、? 或行首的 !、-、#，请切换到「编辑文本」。",
   "ops.runtime.rule.versionInvalid":
     "请填写模型前缀和完整数字版本，例如 gpt-6.3；此规则不支持通配符。",
   "ops.runtime.rule.tooLong": "请缩短规则。单条名称最多 200 字节，全部规则合计最多 8192 字节。",

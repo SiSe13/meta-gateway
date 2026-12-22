@@ -3597,11 +3597,11 @@ export const en: Dict = {
   "ops.runtime.autoAdoptAdvanced": "Name rules (optional)",
   "ops.runtime.autoAdoptPatterns": "Include and exclude rules",
   "ops.runtime.autoAdoptPatternsHint":
-    "One case-sensitive rule per line. * matches any length of text and ? matches one character. Write version rules as @version>=:gpt-6.3; use >, <= or < for another comparison. Start a line with ! for manual review or # for a comment.",
+    "One case-sensitive rule per line. * matches any length of text and ? matches one character. Write version rules as @version>=:gpt-6.3; use >, <= or < for another comparison. A plain line auto-adopts, ! starts a manual-review rule, - starts a rejected rule, and # starts a comment. Prefix an auto-adopt name rule with @icase: or version rule with @icase@version to ignore letter case.",
   "ops.runtime.autoAdoptGuide":
-    "All enabled channels share these rules: models offered by at least {count} sites or matching a name rule are adopted automatically. Manual review takes priority. The channel sync mode handles unmatched models.",
+    "All enabled channels share these rules: models offered by at least {count} sites or matching a name rule are adopted automatically. Rejected rules have the highest priority, followed by manual review. The channel sync mode handles unmatched models.",
   "ops.runtime.autoAdoptNamesOnly":
-    "The site threshold is off. All enabled channels share the name rules. Manual review takes priority. The channel sync mode handles unmatched models.",
+    "The site threshold is off. All enabled channels share the name rules. Rejected rules have the highest priority, followed by manual review. The channel sync mode handles unmatched models.",
   "ops.runtime.rule.examples": "Try an example",
   "ops.runtime.rule.count": "{count} rules",
   "ops.runtime.rule.empty":
@@ -3612,6 +3612,7 @@ export const en: Dict = {
   "ops.runtime.rule.action": "Action",
   "ops.runtime.rule.auto": "Auto-adopt",
   "ops.runtime.rule.manual": "Manual review",
+  "ops.runtime.rule.reject": "Reject",
   "ops.runtime.rule.condition": "Name matching",
   "ops.runtime.rule.prefix": "Starts with",
   "ops.runtime.rule.contains": "Contains",
@@ -3641,12 +3642,14 @@ export const en: Dict = {
   "ops.runtime.rule.describe.version_gt": "Version is greater than “{text}”",
   "ops.runtime.rule.describe.version_lte": "Version is at most “{text}”",
   "ops.runtime.rule.describe.version_lt": "Version is less than “{text}”",
+  "ops.runtime.rule.describe.icase": "{pattern} (ignoring case)",
+  "ops.runtime.rule.describe.lowercaseFirst": "{first, lowercase}",
   "ops.runtime.rule.all": "All models",
   "ops.runtime.rule.any": "[any text]",
   "ops.runtime.rule.one": "[one character]",
-  "ops.runtime.rule.incomplete": "Enter a pattern after !",
+  "ops.runtime.rule.incomplete": "Enter a pattern after ! or -",
   "ops.runtime.rule.literalOnly":
-    "Enter just the name or keyword, e.g. gpt-. Use Edit text for * or ? or to start a line with ! or #.",
+    "Enter just the name or keyword, e.g. gpt-. Use Edit text for * or ? or to start a line with !, - or #.",
   "ops.runtime.rule.versionInvalid":
     "Enter a model prefix and a full numeric version, e.g. gpt-6.3. Wildcards are not supported here.",
   "ops.runtime.rule.tooLong":

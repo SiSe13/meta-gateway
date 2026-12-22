@@ -56,7 +56,7 @@ func (s *DB) MissingModels() ([]MissingModel, error) {
 			return
 		}
 		seen[key] = struct{}{}
-		if rules.requiresReview(model) || covered(model) {
+		if rules.requiresReview(model) || rules.isRejected(model) || covered(model) {
 			return
 		}
 		out = append(out, MissingModel{Model: model, ChannelID: channelID, ChannelName: name, Source: source})
@@ -98,7 +98,7 @@ func (s *ChannelStore) AutoSyncModelNames() ([]string, error) {
 			return nil, err
 		}
 		for _, name := range splitCSV(csv) {
-			if !rules.requiresReview(name) {
+			if !rules.requiresReview(name) && !rules.isRejected(name) {
 				names = append(names, name)
 			}
 		}

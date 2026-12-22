@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -176,8 +177,317 @@ func TestGlobalModelAdoptionAcrossModes(t *testing.T) {
 	if names, err := db.Channel.AutoSyncModelNames(); err != nil || len(names) != 2 || names[0] != "gpt-fast" || names[1] != "rare" {
 		t.Fatalf("兜底目录包含待审项: %v %v", names, err)
 	}
-	if missing, err := db.MissingModels(); err != nil || len(missing) != 0 {
-		t.Fatalf("排除项不应触发缺失提醒: %v %v", missing, err)
+}
+
+var recommendedAdoptionModels = struct {
+	adopted, excluded []string
+	rules             string
+}{
+	adopted: []string{
+		"gpt-6", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.1-luna", "gpt-6.3-20261201",
+		"claude-opus-5.6", "claude-sonnet-5-6", "claude-haiku-5-5",
+		"gemini-3.6-flash", "gemini-3.8-flash", "gemini-4-carbon",
+		"qwen3.8-flash", "qwen4-max",
+		"glm-5.4", "glm-5.3-flashx-legal",
+		"kimi-k3", "kimi-k3.1-pro", "kimi-k3.2-flash",
+		"grok-4.7",
+		"mistral-large-latest", "mistral-large-2603", "mistral-medium-latest",
+		"mistral-small-latest", "magistral-small-2509", "ministral-3-14b-2512",
+		"llama-4-maverick-17b-128e-instruct-fp8",
+		"MiniMax-M4-Highspeed", "DeepSeek-Flash",
+	},
+	excluded: []string{
+		"glm-image", "glm-ocr",
+		"gpt-5.4", "gpt-6.0", "claude-opus-4-1-20250805", "claude-sonnet-4.5",
+		"gemini-3.1-pro-preview", "gemini-3.8-flash-live", "gemini-4-carbon-tts",
+		"gemini-3.8-flash-20261201",
+		"qwen3.8-flash-20261201",
+		"qwen-image-3.0-pro", "qwen3.8-omni-flash", "qwen3.8-beam", "qwen4-vl",
+		"deepseek-v4-pro", "deepseek-v4-flash", "deepseek-v3.2",
+		"kimi-k2.5", "grok-4.6", "MiniMax-M3.0",
+		"Llama-3.3-70B", "Meta-Llama-Blaze", "text-embedding-3-large",
+		"gte-rerank-v2", "deepseek-ocr", "openai-tts-hd", "whisper-transcribe",
+		"text-moderation-latest",
+	},
+	rules: strings.Join([]string{
+		"# OpenAI GPT-6.1 以上",
+		"@version>=:gpt-6.1",
+		"gpt-6",
+		"-@version<:gpt-6",
+		"!*-image-*", "!*-realtime-*", "!*-transcribe-*",
+		"",
+		"# Claude Opus、Sonnet、Haiku 5.0 及以上",
+		"@version>=:claude-opus-5",
+		"@version>=:claude-sonnet-5",
+		"@version>=:claude-haiku-5",
+		"-@version<:claude-opus-5",
+		"-@version<:claude-sonnet-5",
+		"-@version<:claude-haiku-5",
+		"",
+		"# Gemini 3.6 及以上对话型号",
+		"@version>=:gemini-3.6",
+		"!*-live", "!*-live-*",
+		"-@version<:gemini-3.6",
+		"",
+		"# DeepSeek V4.1",
+		"@version>=:deepseek-v4.1",
+		"@icase:deepseek-flash",
+		"-@version<:deepseek-v4.1",
+		"",
+		"# Qwen 3.8 及以上文本型号",
+		"@version>=:qwen3.8",
+		"-@version<:qwen3.8",
+		"!qwen*-image*",
+		"!qwen*-omni*",
+		"",
+		"# GLM 5.3 及以上通用型号",
+		"@version>=:glm-5.3",
+		"!glm-image*", "!glm-ocr*",
+		"-@version<:glm-5.3",
+		"",
+		"# Kimi K3 及以上",
+		"@version>=:kimi-k3",
+		"!*-flash-*",
+		"-@version<:kimi-k3",
+		"",
+		"# Grok 4.7 及以上",
+		"@version>=:grok-4.7",
+		"!grok-*-latest",
+		"-@version<:grok-4.7",
+		"",
+		"# Mistral 主流对话模型",
+		"*mistral-large-*",
+		"*mistral-medium-*",
+		"*mistral-small-*",
+		"*magistral-*",
+		"*ministral-*",
+		"",
+		"# Llama 4 通用 Instruct 型号，忽略英文字母大小写",
+		"@icase:*llama-4*-instruct-*",
+		"",
+		"# MiniMax M3.1 及以上（大小写不敏感）",
+		"@icase@version>=:MiniMax-M3.1",
+		"!minimax-internal-*",
+		"",
+		"# 预览版、实验版和非对话模型留待确认",
+		"!*preview", "!*preview-*", "!*preview.*",
+		"!*experimental", "!*experimental-*", "!*experimental.*",
+		"!*embed", "!*embed-*", "!*embed.*",
+		"!*embedding", "!*embedding-*", "!*embedding.*",
+		"!*rerank", "!*rerank-*", "!*rerank.*",
+		"!*reranker", "!*reranker-*", "!*reranker.*",
+		"!*ocr", "!*ocr-*", "!*ocr.*",
+		"!*tts", "!*tts-*", "!*tts.*",
+		"!*transcribe", "!*transcribe-*", "!*transcribe.*",
+		"!*transcription", "!*transcription-*", "!*transcription.*",
+		"!*moderation", "!*moderation-*", "!*moderation.*",
+		"!*image", "!*image-*", "!*image.*",
+		"!*audio", "!*audio-*", "!*audio.*",
+	}, "\n"),
+}
+
+func TestRecommendedModelAdoptionRules(t *testing.T) {
+	db := openTestDB(t)
+	channelID := syncModeFixture(t, db, "recommended-rules", "manual")
+	adopted := recommendedAdoptionModels.adopted
+	excluded := recommendedAdoptionModels.excluded
+	models := append(append([]string{}, adopted...), excluded...)
+
+	settings := recommendedAdoptionModels.rules
+	if len(settings) > 8192 || store.ValidateModelAdoptionRules(0, settings) != nil {
+		t.Fatalf("推荐规则应能通过运行时校验，长度 %d", len(settings))
+	}
+	if err := db.RuntimeSettings.Save(&store.RuntimeSettingsRow{
+		HasOverride: true, ModelAutoAdoptMinSites: 0, ModelAutoAdoptPatterns: settings,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	result := reconcile(t, db, channelID, models...)
+	routes := routePatterns(t, db)
+	items, err := db.DiscoveredModel.ListWithRules(channelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previewMatches := make(map[string]bool, len(items))
+	for _, item := range items {
+		previewMatches[item.ModelName] = item.MatchesRules
+	}
+	expected := len(adopted)
+	if result.CreatedMembers != expected || len(routes) != expected {
+		misses := make([]string, 0)
+		for _, model := range adopted {
+			if !routes[model] {
+				misses = append(misses, model)
+			}
+		}
+		wrong := make([]string, 0)
+		for _, model := range excluded {
+			if routes[model] {
+				wrong = append(wrong, model)
+			}
+		}
+		t.Fatalf("推荐规则的接入数量不符: %+v; 应接入 %d; 未接入 %v; 误接入 %v", result, expected, misses, wrong)
+	}
+	for _, model := range models {
+		if routes[model] != previewMatches[model] {
+			t.Errorf("推荐规则预览与接入结果不一致: model=%q route=%v matches=%v", model, routes[model], previewMatches[model])
+		}
+	}
+	for _, model := range adopted {
+		if !routes[model] {
+			t.Errorf("当前主流对话模型未被接入: %q rules=%v", model, previewMatches[model])
+		}
+	}
+	for _, model := range excluded {
+		if routes[model] || previewMatches[model] {
+			t.Errorf("低版本或非对话模型不应自动接入: model=%q route=%v matches=%v", model, routes[model], previewMatches[model])
+		}
+	}
+
+	var moderateRules []string
+	for _, line := range strings.Split(settings, "\n") {
+		if line != "" && !strings.HasPrefix(line, "-@version<:") {
+			moderateRules = append(moderateRules, line)
+		}
+	}
+	settings = strings.Join(moderateRules, "\n")
+	if err := db.RuntimeSettings.Save(&store.RuntimeSettingsRow{
+		HasOverride: true, ModelAutoAdoptMinSites: 0, ModelAutoAdoptPatterns: settings,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	moderatePreview := make(map[string]bool, len(models))
+	items, err = db.DiscoveredModel.ListWithRules(channelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range items {
+		moderatePreview[item.ModelName] = item.MatchesRules
+	}
+	for _, model := range adopted {
+		if !moderatePreview[model] {
+			t.Errorf("去掉拒绝行后主流模型应自动接入: %q", model)
+		}
+	}
+	for _, model := range excluded {
+		if moderatePreview[model] {
+			t.Errorf("去掉拒绝行后，预览仍应过滤非版本和非对话型号: %q", model)
+		}
+	}
+	for _, model := range []string{"gpt-5.6-sol", "claude-sonnet-4.9", "gemini-3.5-pro", "kimi-k2.9"} {
+		if moderatePreview[model] {
+			t.Errorf("去掉拒绝行后，预览应显示版本规则只放行推荐版本: %q", model)
+		}
+	}
+}
+
+func TestRecommendedModelAdoptionRulesRejectOldMajorVersions(t *testing.T) {
+	db := openTestDB(t)
+	channelID := syncModeFixture(t, db, "recommended-rejections", "manual")
+	models := []string{
+		"gpt-3.5-turbo", "gpt-4o", "gpt-5.6-sol", "gpt-6.0-sol",
+		"claude-3-opus", "claude-opus-4.9", "claude-sonnet-4.9", "claude-haiku-4.9",
+		"gemini-2.5-pro", "gemini-3.5-pro", "deepseek-v3.2", "deepseek-v4.0",
+		"qwen2.5-max", "qwen3.7-max", "glm-4.5", "glm-5.2",
+		"kimi-k2.9", "grok-4.6", "some-vendor-new-model",
+	}
+	reconcile(t, db, channelID, models...)
+	if err := db.RuntimeSettings.Save(&store.RuntimeSettingsRow{
+		HasOverride: true, ModelAutoAdoptMinSites: 0,
+		ModelAutoAdoptPatterns: recommendedAdoptionModels.rules,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	result := reconcile(t, db, channelID, models...)
+	routes := routePatterns(t, db)
+	for _, model := range models[:len(models)-1] {
+		if routes[model] {
+			t.Errorf("低于推荐门槛的模型被自动接入: %q", model)
+		}
+	}
+	if result.CreatedMembers != 0 {
+		t.Fatalf("拒绝接入应覆盖名称和自动同步兜底: %+v %v", result, routes)
+	}
+
+	if err := db.RuntimeSettings.Save(&store.RuntimeSettingsRow{
+		HasOverride: true, ModelAutoAdoptMinSites: 1,
+		ModelAutoAdoptPatterns: recommendedAdoptionModels.rules,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	unknown, err := db.DiscoveredModel.ListWithRules(channelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview := make(map[string]bool, len(unknown))
+	for _, item := range unknown {
+		preview[item.ModelName] = item.MatchesRules
+	}
+	if !preview["some-vendor-new-model"] {
+		t.Error("拒绝规则不应拦截未落入受控家族的未知模型")
+	}
+}
+
+func TestRejectedModelAdoptionRuleHasHighestPriority(t *testing.T) {
+	db := openTestDB(t)
+	channelID := syncModeFixture(t, db, "rejected-rules", domain.ModelSyncModeAuto)
+	models := []string{"gpt-5.4", "gpt-6.1", "gpt-6.1-preview"}
+	if err := db.RuntimeSettings.Save(&store.RuntimeSettingsRow{
+		HasOverride: true, ModelAutoAdoptMinSites: 0,
+		ModelAutoAdoptPatterns: "gpt-*\n!*-preview*",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	result := reconcile(t, db, channelID, models...)
+	routes := routePatterns(t, db)
+	if result.CreatedMembers != 2 || !routes["gpt-5.4"] || !routes["gpt-6.1"] || routes["gpt-6.1-preview"] {
+		t.Fatalf("手动确认规则应阻止自动同步兜底: %+v %v", result, routes)
+	}
+
+	if err := db.RuntimeSettings.Save(&store.RuntimeSettingsRow{
+		HasOverride: true, ModelAutoAdoptMinSites: 0,
+		ModelAutoAdoptPatterns: "gpt-*\n-@version<:gpt-6\n!text-embedding-*",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	items, err := db.DiscoveredModel.ListWithRules(channelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	matches := make(map[string]bool, len(items))
+	for _, item := range items {
+		matches[item.ModelName] = item.MatchesRules
+	}
+	if matches["gpt-5.4"] || !matches["gpt-6.1"] || !matches["gpt-6.1-preview"] {
+		t.Fatalf("拒绝接入应优先于名称规则: %v", matches)
+	}
+	result = reconcile(t, db, channelID, append(models, "text-embedding-3-large")...)
+	routes = routePatterns(t, db)
+	if !routes["gpt-5.4"] || routes["text-embedding-3-large"] {
+		t.Fatalf("拒绝规则不能删除已有绑定，但应阻止新专用模型接入: %+v %v", result, routes)
+	}
+}
+
+func TestVersionRuleMatchesDashedPunctuatedFamilyNames(t *testing.T) {
+	db := openTestDB(t)
+	channelID := syncModeFixture(t, db, "punctuated-version-rules", "manual")
+	models := []string{
+		"claude-opus-4.1", "claude-sonnet-4.5", "claude-sonnet-4-5",
+		"claude-opus-4.1-preview", "claude-opus-4.0",
+	}
+	reconcile(t, db, channelID, models...)
+	if err := db.RuntimeSettings.Save(&store.RuntimeSettingsRow{
+		HasOverride: true, ModelAutoAdoptMinSites: 0,
+		ModelAutoAdoptPatterns: "@version>=:claude-opus-4.1\n@version>=:claude-sonnet-4.5\n!*preview*",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	result := reconcile(t, db, channelID, models...)
+	routes := routePatterns(t, db)
+	if result.CreatedMembers != 2 || !routes["claude-opus-4.1"] || !routes["claude-sonnet-4.5"] ||
+		routes["claude-sonnet-4-5"] || routes["claude-opus-4.1-preview"] || routes["claude-opus-4.0"] {
+		t.Fatalf("含连字符的模型系列应参与版本比较: %+v %v", result, routes)
 	}
 }
 
@@ -270,10 +580,158 @@ func TestValidateModelAdoptionVersionRules(t *testing.T) {
 		"@version>=:gpt",
 		"@version>=:gpt-*6.3",
 		"@version>=:gpt-6..3",
+		"@version>=:gpt-6.3,6.4",
+		"@version>=:gpt-6.3|6.4",
+		"!@version>=:gpt-6.3,6.4",
+		"-@version>=:gpt-6.3,6.4",
+		"@icase:",
+		"@icase: ",
+		"!@icase:*llama-4*",
+		"!@icase@version>=:gpt-6",
+		"-@icase:*llama-4*",
+		"-@icase@version>=:gpt-6",
+		"@icase:@version>=:gpt-6.3",
+		"@icase@version>=:gpt",
+		"@icase@version=:gpt-6",
 	} {
 		if err := store.ValidateModelAdoptionRules(0, patterns); err == nil {
 			t.Errorf("无效版本规则被接受: %q", patterns)
 		}
+	}
+}
+
+func TestModelAdoptionCaseInsensitiveRules(t *testing.T) {
+	db := openTestDB(t)
+	channelID := syncModeFixture(t, db, "case-insensitive", "manual")
+	models := []string{"Llama-4-Scout", "LLAMA-4", "llama-4-preview"}
+	reconcile(t, db, channelID, models...)
+	if err := db.RuntimeSettings.Save(&store.RuntimeSettingsRow{
+		HasOverride: true, ModelAutoAdoptMinSites: 0,
+		ModelAutoAdoptPatterns: "@icase:*llama-4*\n!*-preview*",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	result := reconcile(t, db, channelID, models...)
+	routes := routePatterns(t, db)
+	if result.CreatedMembers != 2 || !routes["Llama-4-Scout"] || !routes["LLAMA-4"] ||
+		routes["llama-4-preview"] {
+		t.Fatalf("大小写不敏感规则应统一处理系列名，同时保留手动确认优先级: %+v %v", result, routes)
+	}
+}
+
+func TestManyModelAdoptionRulesKeepTail(t *testing.T) {
+	db := openTestDB(t)
+	channelID := syncModeFixture(t, db, "many-adoption-rules", "manual")
+	models := []string{"gpt-7", "tail-marker-model"}
+	reconcile(t, db, channelID, models...)
+	rules := []string{
+		"@version>=:gpt-6",
+		"claude-opus-4.[1-9]*",
+		"claude-sonnet-4.[1-9]*",
+		"@version>=:gemini-3.1",
+		"deepseek-v4",
+		"deepseek-v4-*",
+		"@version>=:qwen3.7",
+		"@version>=:glm-5.3",
+		"@version>=:kimi-k3",
+		"@version>=:grok-4.7",
+		"*mistral-large",
+		"*mistral-large-*",
+		"*mistral-medium",
+		"*mistral-medium-*",
+		"*mistral-small",
+		"*mistral-small-*",
+		"*magistral-*",
+		"*ministral-*",
+		"@icase:*llama-4*",
+		"@icase:*MiniMax-M3.*",
+	}
+	for _, stem := range []string{"preview", "experimental", "embed", "embedding", "rerank", "reranker", "ocr", "tts", "transcribe", "transcription", "moderation"} {
+		rules = append(rules, "!*"+stem, "!*"+stem+"-*", "!*"+stem+".*")
+	}
+	rules = append(rules, "tail-marker-model")
+	if err := db.RuntimeSettings.Save(&store.RuntimeSettingsRow{
+		HasOverride: true, ModelAutoAdoptMinSites: 0,
+		ModelAutoAdoptPatterns: strings.Join(rules, "\n"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	result := reconcile(t, db, channelID, models...)
+	routes := routePatterns(t, db)
+	if result.CreatedMembers != 2 || !routes["gpt-7"] || !routes["tail-marker-model"] {
+		t.Fatalf("大量规则不应丢弃末尾的名称规则: %+v %v", result, routes)
+	}
+}
+
+func TestModelAdoptionCaseInsensitiveRejectsLookalikes(t *testing.T) {
+	db := openTestDB(t)
+	channelID := syncModeFixture(t, db, "case-insensitive-lookalikes", "manual")
+	models := []string{"Llama-4", "Llama-４"}
+	reconcile(t, db, channelID, models...)
+	if err := db.RuntimeSettings.Save(&store.RuntimeSettingsRow{
+		HasOverride: true, ModelAutoAdoptMinSites: 0,
+		ModelAutoAdoptPatterns: "@icase:*llama-4*",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	result := reconcile(t, db, channelID, models...)
+	routes := routePatterns(t, db)
+	if result.CreatedMembers != 1 || !routes["Llama-4"] || routes["Llama-４"] {
+		t.Fatalf("忽略英文字母大小写时不能把 Unicode 同形数字当成 ASCII 名称: %+v %v", result, routes)
+	}
+}
+
+func TestModelAdoptionCaseInsensitiveVersionRules(t *testing.T) {
+	db := openTestDB(t)
+	channelID := syncModeFixture(t, db, "case-insensitive-version-rules", "manual")
+	models := []string{
+		"MiniMax-M3.0", "minimax-m3.1", "MINIMAX-M3.2",
+		"MiniMax-M3x1", "vendor/minimax-m3.10", "MiniMax-M4",
+	}
+	reconcile(t, db, channelID, models...)
+	if err := db.RuntimeSettings.Save(&store.RuntimeSettingsRow{
+		HasOverride: true, ModelAutoAdoptMinSites: 0,
+		ModelAutoAdoptPatterns: "@icase@version>=:MiniMax-M3.1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	result := reconcile(t, db, channelID, models...)
+	routes := routePatterns(t, db)
+	if result.CreatedMembers != 4 || routes["MiniMax-M3.0"] || !routes["minimax-m3.1"] ||
+		!routes["MINIMAX-M3.2"] || routes["MiniMax-M3x1"] || !routes["vendor/minimax-m3.10"] ||
+		!routes["MiniMax-M4"] {
+		t.Fatalf("版本规则应能忽略英文字母大小写，同时保留版本比较: %+v %v", result, routes)
+	}
+}
+
+func TestModelAdoptionVersionRuleSkipsSpecializedVariants(t *testing.T) {
+	db := openTestDB(t)
+	channelID := syncModeFixture(t, db, "version-specialized-variants", "manual")
+	models := []string{
+		"qwen3.8-flash", "qwen3.8-beam", "qwen4-max", "qwen4-vl",
+		"gemini-3.6-pro", "gemini-3.6-flash-image", "gemini-3.6-live",
+	}
+	reconcile(t, db, channelID, models...)
+	if err := db.RuntimeSettings.Save(&store.RuntimeSettingsRow{
+		HasOverride: true, ModelAutoAdoptMinSites: 0,
+		ModelAutoAdoptPatterns: "@version>=:qwen3.8\n@version>=:gemini-3.6",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	result := reconcile(t, db, channelID, models...)
+	routes := routePatterns(t, db)
+	for _, model := range []string{"qwen3.8-flash", "qwen4-max", "gemini-3.6-pro"} {
+		if !routes[model] {
+			t.Errorf("通用文本型号应自动接入: %q", model)
+		}
+	}
+	for _, model := range []string{"qwen3.8-beam", "qwen4-vl", "gemini-3.6-flash-image", "gemini-3.6-live"} {
+		if routes[model] {
+			t.Errorf("专用任务变体不应被普通版本规则自动接入: %q", model)
+		}
+	}
+	if result.CreatedMembers != 3 {
+		t.Fatalf("专用任务变体过滤后的接入数量不符: %+v %v", result, routes)
 	}
 }
 

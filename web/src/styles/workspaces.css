@@ -557,9 +557,10 @@
 .adoption-list code { color: var(--muted-strong); font-size: 12px; }
 .adoption-list .icon-button.button--icon-only { width: 28px; height: 28px; min-width: 28px; min-height: 28px; color: var(--muted-strong); }
 .adoption-list .icon-button:hover { color: var(--danger); background: var(--danger-soft); }
-.adoption-auto, .adoption-manual { border-radius: 6px; padding: 3px 7px; white-space: nowrap; font-size: 12px; font-weight: 550; }
+.adoption-auto, .adoption-manual, .adoption-reject { border-radius: 6px; padding: 3px 7px; white-space: nowrap; font-size: 12px; font-weight: 550; }
 .adoption-auto { background: var(--success-soft); color: var(--success); }
 .adoption-manual { background: var(--primary-soft); color: var(--primary-ink); }
+.adoption-reject { background: var(--danger-soft); color: var(--danger); }
 @container adoption-editor (max-width: 325px) {
   .adoption-builder { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .adoption-model-entry { display: grid; grid-template-columns: minmax(0, 1fr); }
