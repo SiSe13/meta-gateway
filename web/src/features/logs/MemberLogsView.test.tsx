@@ -149,15 +149,13 @@ it("prevents exporting previous rows while a changed filter is loading", async (
   } as ProxyLog;
   const slowRow = { ...fastRow, id: 2, request_id: "slow-id", model: "slow-model" };
   let resolveFiltered: ((rows: ProxyLog[]) => void) | undefined;
-  const logs = vi
-    .fn()
-    .mockResolvedValueOnce([fastRow])
-    .mockImplementationOnce(
-      () =>
-        new Promise<ProxyLog[]>((resolve) => {
+  const logs = vi.fn().mockImplementation((filters: LogFilters) =>
+    filters.model === "slow-model"
+      ? new Promise<ProxyLog[]>((resolve) => {
           resolveFiltered = resolve;
-        }),
-    );
+        })
+      : Promise.resolve([fastRow]),
+  );
   const source: LogsSource = { logs, keys: vi.fn().mockResolvedValue([]) };
   render(
     <QueryClientProvider
@@ -175,7 +173,9 @@ it("prevents exporting previous rows while a changed filter is loading", async (
   const modelInput = screen.getByRole("textbox", { name: "Model" });
   fireEvent.change(modelInput, { target: { value: "slow-model" } });
   fireEvent.submit(modelInput.closest("form")!);
-  await waitFor(() => expect(logs).toHaveBeenCalledTimes(2));
+  await waitFor(() =>
+    expect(logs.mock.calls.some(([filters]) => filters.model === "slow-model")).toBe(true),
+  );
 
   const exportButton = screen.getByRole("button", { name: "Export CSV" });
   expect(exportButton).toBeDisabled();
