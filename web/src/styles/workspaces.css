@@ -1199,19 +1199,11 @@
 .theme-metapi .models-page-actions .action-menu-copy > [data-slot="description"] { max-width: 280px; color: var(--muted); font-size: 11px; line-height: 1.45; white-space: normal; }
 .theme-metapi .ops-detail-card.is-compact { max-height: none; padding: 24px; }
 @media (min-width: 761px) {
-  .theme-metapi .console-main:has(.models-page) { height: calc(100dvh - 64px); min-height: 0; overflow: hidden; }
-  .theme-metapi .console-main:has(.models-page) > .console-content { display: flex; flex-direction: column; min-height: 0; padding-bottom: 0; }
-  .theme-metapi .models-page {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    height: auto;
-    min-height: 0;
-  }
-  .theme-metapi .models-page > .models-catalog { flex: 1 1 auto; min-height: 0; gap: 12px; overflow: hidden; }
+  .theme-metapi .console-main:has(.models-page) > .console-content { padding-bottom: 0; }
+  .theme-metapi .models-page > .models-catalog { gap: 12px; }
   .theme-metapi .models-page > .models-catalog > .telemetry-strip { margin-bottom: 0; }
-  /* 两栏共享剩余高度，短窗口或上方提示展开时保留可操作的最小高度。 */
-  .theme-metapi .models-catalog > .models-split { flex: 1 1 480px; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  /* 两栏按视口固定等高；上方面板展开时页面整体向下滚动，两栏内部各自滚动。 */
+  .theme-metapi .models-catalog > .models-split { flex: none; height: max(480px, calc(100dvh - 206px)); min-height: 0; grid-template-rows: minmax(0, 1fr); }
   .theme-metapi .models-split > .ops-detail-card { display: flex; flex-direction: column; min-height: 0; padding-block: 16px; }
   .theme-metapi .models-split .detail-head { margin-bottom: 12px; }
   .theme-metapi .models-split > .ops-detail-card.is-compact > .detail-primary-bar { position: static; padding-bottom: 0; }

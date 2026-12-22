@@ -235,6 +235,15 @@
   color: var(--danger);
   background: var(--danger-soft);
 }
+.model-change-ignore-harmless {
+  color: var(--warning);
+  background: var(--warning-soft);
+  border-color: var(--warning-glow);
+}
+.model-change-ignore-harmless:not(:disabled):hover {
+  color: var(--warning);
+  background: var(--warning-glow);
+}
 @container (min-width: 440px) {
   .is-addition .model-change-actions {
     grid-area: 1 / 2 / 3;

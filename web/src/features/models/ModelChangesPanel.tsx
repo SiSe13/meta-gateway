@@ -543,6 +543,7 @@ export function ModelChangesPanel({
                 </>
               ) : harmlessVisible.length ? (
                 <Button
+                  className="model-change-ignore-harmless"
                   variant="secondary"
                   disabled={busy}
                   title={t("modelChanges.ignoreHarmlessHint")}
