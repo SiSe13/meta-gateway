@@ -236,13 +236,19 @@
   background: var(--danger-soft);
 }
 .model-change-ignore-harmless {
+  /* HeroUI paints buttons from these variables, so setting only color/background
+     is not enough when the secondary variant supplies its own palette. */
+  --button-bg: var(--warning-soft);
+  --button-bg-hover: var(--warning-glow);
+  --button-bg-pressed: var(--warning-glow);
+  --button-fg: var(--warning);
+  border: 1px solid var(--warning-glow);
   color: var(--warning);
-  background: var(--warning-soft);
-  border-color: var(--warning-glow);
 }
 .model-change-ignore-harmless:not(:disabled):hover {
+  --button-bg-hover: var(--warning-glow);
+  --button-fg: var(--warning);
   color: var(--warning);
-  background: var(--warning-glow);
 }
 @container (min-width: 440px) {
   .is-addition .model-change-actions {
