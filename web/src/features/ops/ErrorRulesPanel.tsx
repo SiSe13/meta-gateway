@@ -116,6 +116,15 @@ export function ErrorRulesPanel() {
                   : `${rule.status_code || t("ops.errorRules.any4xx")} · ${rule.keyword || "*"}`}
               </code>
               {rule.model_glob ? <code className="error-rule-cond">{rule.model_glob}</code> : null}
+              {rule.action === "failover" ? (
+                <InfoTip
+                  label={t("ops.errorRules.failoverRiskBadge")}
+                  triggerLabel={t("ops.errorRules.failoverRiskBadge")}
+                  content={t("ops.errorRules.toolFailoverRisk")}
+                >
+                  <span className="error-rule-risk">{t("ops.errorRules.failoverRiskBadge")}</span>
+                </InfoTip>
+              ) : null}
               {!rule.enabled ? (
                 <span className="error-rule-off">{t("common.disabled")}</span>
               ) : null}
@@ -271,6 +280,11 @@ function ErrorRuleEditor({
       {transport && form.action === "failover" && (
         <p className="warning" role="status">
           {t("ops.errorRules.transportRisk")}
+        </p>
+      )}
+      {!transport && form.action === "failover" && (
+        <p className="warning" role="status">
+          {t("ops.errorRules.toolFailoverRisk")}
         </p>
       )}
       {!transport && form.action === "rewrite" ? (

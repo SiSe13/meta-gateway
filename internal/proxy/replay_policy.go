@@ -297,45 +297,175 @@ func (risk replayRisk) stopReason(result *relay.Result, inputMismatch bool) stri
 		return ""
 	}
 	if result.Err == nil {
-		// 额度/余额不足是上游在执行前就拒绝的明确信号，换渠道是安全的。
-		if isQuotaExhaustionText(modelNotFoundText(result)) {
+		// 只放行能确认发生在执行前的请求/额度/路由/能力拒绝；普通 4xx/5xx
+		// 仍可能在上游已经执行工具之后才返回，不能仅凭状态码重放。
+		if explicitToolRefusal(result, inputMismatch) {
 			return ""
-		}
-		switch result.StatusCode {
-		case http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests:
-			return ""
-		case 400, 404, 405, 415, 422:
-			if inputMismatch {
-				return ""
-			}
-		case http.StatusServiceUnavailable:
-			// 普通 503 也可能发生在工具已执行之后；只有明确过载拒绝才可重放。
-			if result.Body != nil {
-				var refusal struct {
-					Error struct{ Code, Type string } `json:"error"`
-				}
-				if json.Unmarshal(bufferedErrorBody(result), &refusal) == nil &&
-					(refusal.Error.Code == "overloaded_error" || refusal.Error.Type == "overloaded_error") {
-					return ""
-				}
-			}
 		}
 	}
 	return "tool_execution_uncertain"
 }
 
-// 识别常见的额度/余额耗尽表述（中英文、各站不同的错误码）。
-func isQuotaExhaustionText(text string) bool {
-	lower := strings.ToLower(text)
+// explicitToolRefusal 识别上游在进入模型执行前给出的明确拒绝。返回 true 只
+// 表示当前请求可以换候选，不代表同一渠道应当重复发送。
+func explicitToolRefusal(result *relay.Result, inputMismatch bool) bool {
+	if result == nil || result.Err != nil {
+		return false
+	}
+	// 同一渠道不会因为工具请求而重复发送；这里只决定能否进入下一候选。
+	switch result.StatusCode {
+	case http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusForbidden, http.StatusTooManyRequests:
+		return true
+	case http.StatusBadRequest:
+		if inputMismatch {
+			return true
+		}
+		// custom 工具的拒绝必须与真实请求形状匹配；错误正文本身可能被上游
+		// 错配返回，不能仅凭这句文案放行。
+		return explicitRefusalBody(result) && !strings.Contains(strings.ToLower(modelNotFoundText(result)), "custom tools are not supported")
+	case http.StatusUnprocessableEntity:
+		return explicitRefusalBody(result) && !strings.Contains(strings.ToLower(modelNotFoundText(result)), "custom tools are not supported")
+	case http.StatusNotFound, http.StatusMethodNotAllowed:
+		return inputMismatch || explicitRefusalBody(result)
+	case http.StatusUnsupportedMediaType:
+		return true
+	case http.StatusServiceUnavailable:
+		return explicitRefusalBody(result)
+	}
+	return explicitRefusalBody(result)
+}
+
+// explicitRefusalBody 只接受强语义的供应商错误码/类型或执行前拒绝文案。
+// 例如 503 "upstream returned HTTP 503" 只是摘要，必须继续保守拦截；
+// 而 insufficient_quota、no_available_accounts、service_closed 可以安全换渠道。
+func explicitRefusalBody(result *relay.Result) bool {
+	raw := bufferedErrorBody(result)
+	if len(raw) == 0 {
+		return false
+	}
+	identifiers, messages := refusalSignals(raw)
+	normalizedIdentifiers := normalizeRefusalText(identifiers)
+	normalizedMessages := normalizeRefusalText(messages)
 	for _, marker := range []string{
-		"insufficient_user_quota", "insufficient_quota", "insufficient balance",
-		"quota exhausted", "credit exhausted", "余额不足", "额度不足", "预扣费额度失败",
+		"invalid_request", "invalid_parameter", "invalid_value",
+		"missing_required_parameter", "missing_required_field",
+		"unsupported_parameter", "unsupported_value", "unknown_parameter",
+		"model_not_found", "unknown_model", "model_does_not_exist",
+		"context_length_exceeded", "request_too_large", "invalid_prompt",
+		"content_policy_violation", "malformed_json", "invalid_json",
+		"insufficient_quota", "insufficient_user_quota", "insufficient_balance",
+		"insufficient_funds", "quota_exhausted", "quota_exceeded",
+		"credit_exhausted", "billing_hard_limit_reached", "billing_not_active",
+		"overloaded_error", "capacity_exceeded", "no_available_accounts",
+		"no_available_account", "no_available_channel", "no_available_channels",
+		"no_available_provider", "no_available_providers", "service_closed",
+		"rate_limit_exceeded", "rate_limited",
 	} {
-		if strings.Contains(lower, marker) {
+		if strings.Contains(normalizedIdentifiers, marker) ||
+			(marker == "service_closed" && strings.Contains(normalizedMessages, marker)) {
+			return true
+		}
+	}
+	for _, marker := range []string{
+		"invalid request", "invalid parameter", "invalid value",
+		"missing required", "unsupported parameter", "unsupported value",
+		"unknown parameter", "model not found", "unknown model", "no such model",
+		"context length", "request too large",
+		"tools are not supported", "function calling is not supported",
+		"tool is not supported", "method not allowed", "endpoint not found",
+		"route not found", "unsupported endpoint",
+		"insufficient quota", "insufficient balance", "insufficient funds",
+		"quota exhausted", "quota exceeded", "credit exhausted",
+		"billing hard limit", "billing not active", "overloaded", "capacity exceeded",
+		"no available account", "no available channel", "no available provider",
+		"service closed", "余额不足", "额度不足", "预扣费额度失败",
+	} {
+		if strings.Contains(strings.ToLower(messages), marker) {
 			return true
 		}
 	}
 	return false
+}
+
+// refusalSignals 只收集错误结构中的安全字段，不能扫描整个 JSON：上游可能
+// 把请求体或工具参数回显在错误对象里，其中的文本不能证明本次请求未执行。
+func refusalSignals(raw []byte) (identifiers, messages string) {
+	var root any
+	if json.Unmarshal(raw, &root) != nil {
+		return "", strings.ToLower(string(raw))
+	}
+	var idBuilder, messageBuilder strings.Builder
+	// 顶层结构是包装层，从这里进入业务错误字段；跳过请求体/工具回显。
+	collectRefusalSignals(root, &idBuilder, &messageBuilder, true)
+	return idBuilder.String(), messageBuilder.String()
+}
+
+func collectRefusalSignals(value any, identifiers, messages *strings.Builder, allowErrorBody bool) {
+	switch current := value.(type) {
+	case map[string]any:
+		for key, child := range current {
+			key = strings.ToLower(strings.TrimSpace(key))
+			switch key {
+			case "code", "type", "error_code", "error_type":
+				appendRefusalSignal(identifiers, child)
+			case "message", "error_message", "detail", "description", "reason":
+				appendRefusalSignal(messages, child)
+			case "error":
+				if text, ok := child.(string); ok {
+					appendRefusalSignal(messages, text)
+					continue
+				}
+				collectRefusalSignals(child, identifiers, messages, false)
+			case "data", "response", "result", "body":
+				if nested, ok := child.(map[string]any); ok && isErrorContainer(nested) {
+					collectRefusalSignals(nested, identifiers, messages, false)
+				}
+			default:
+				if allowErrorBody && key == "error" {
+					collectRefusalSignals(child, identifiers, messages, false)
+				}
+			}
+		}
+	case []any:
+		for _, child := range current {
+			if mapChild, ok := child.(map[string]any); ok && isErrorContainer(mapChild) {
+				collectRefusalSignals(mapChild, identifiers, messages, false)
+			}
+		}
+	case string:
+		if allowErrorBody {
+			appendRefusalSignal(messages, current)
+		}
+	}
+}
+
+func isErrorContainer(value map[string]any) bool {
+	for key := range value {
+		switch strings.ToLower(strings.TrimSpace(key)) {
+		case "code", "type", "error_code", "error_type", "message", "error_message",
+			"detail", "description", "reason", "error":
+			return true
+		}
+	}
+	return false
+}
+
+func appendRefusalSignal(builder *strings.Builder, value any) {
+	switch current := value.(type) {
+	case string:
+		builder.WriteByte(' ')
+		builder.WriteString(strings.ToLower(strings.TrimSpace(current)))
+	case []any:
+		for _, child := range current {
+			appendRefusalSignal(builder, child)
+		}
+	}
+}
+
+func normalizeRefusalText(text string) string {
+	text = strings.ToLower(text)
+	text = strings.NewReplacer("-", "_", " ", "_", "\t", "_", "\n", "_", "\r", "_", ".", "_", "/", "_", ":", "_").Replace(text)
+	return strings.TrimSpace(text)
 }
 
 func replayStage(result *relay.Result) string {

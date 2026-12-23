@@ -5,7 +5,13 @@ import { Fragment, useMemo, useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { DiscoveryPanel } from "./ops";
 import { api } from "../api/client";
-import type { BillingEvidence, BillingExplanation, ProxyLog, ProxyLogAttempt } from "../api/types";
+import type {
+  BillingEvidence,
+  BillingExplanation,
+  DecisionSnapshot,
+  ProxyLog,
+  ProxyLogAttempt,
+} from "../api/types";
 import { EmptyHero } from "../components/EmptyHero";
 import { Drawer } from "../components/Drawer";
 import { SearchableSelect, type SelectOption } from "../components/SearchableSelect";
@@ -166,12 +172,15 @@ function DecisionSnapshotView({ requestId, attempt }: { requestId: string; attem
             const reason = decision.reason_code || decision.error_class || decision.stage || "";
             const reasonKey = `logsPage.replayReason.${reason}`;
             const translatedReason = t(reasonKey);
+            const canFailover = decision.allow_cross_channel_failover === true;
+            const noAlternative = reason === "no_alternative_candidate";
+            // 记录里只有一份选择和失败原因：即使策略允许重试，也不能显示
+            // “会切换”，否则会掩盖当前路由没有第二个渠道的事实。
+            const willFailover = canFailover && !noAlternative;
             return (
               <li key={index}>
                 <strong>
-                  {decision.allow_cross_channel_failover
-                    ? t("logsPage.replayWillFailover")
-                    : t("logsPage.replayStopped")}
+                  {willFailover ? t("logsPage.replayWillFailover") : t("logsPage.replayStopped")}
                 </strong>
                 {reason ? (
                   <span>{translatedReason === reasonKey ? reason : translatedReason}</span>
@@ -1054,15 +1063,18 @@ function RequestDiagnosticView({
   log,
   channelName,
   keyName,
+  decisionSnapshot,
 }: {
   log: ProxyLog;
   channelName: Map<number, string>;
   keyName: Map<number, string>;
+  decisionSnapshot?: DecisionSnapshot;
 }) {
   const { t } = useI18n();
   const hops: Array<ProxyLogAttempt | ProxyLog> = log.attempts?.length ? log.attempts : [log];
   const ingressPath = log.path ? (log.path.startsWith("/") ? log.path : `/v1/${log.path}`) : "—";
   const localTime = formatDate(log.created_at);
+  const streamFailed = log.stream && log.completion_outcome === "failed";
   const clientFamily = log.client_family
     ? t(`logsPage.clientFamily.${log.client_family.toLowerCase()}`)
     : "";
@@ -1075,6 +1087,10 @@ function RequestDiagnosticView({
     log.mapped_reasoning_effort?.trim() && log.mapped_reasoning_effort.trim() !== effort
       ? log.mapped_reasoning_effort.trim()
       : "";
+  const replayDecisions = decisionSnapshot?.payload?.replay_decisions ?? [];
+  const hasNoAlternativeCandidate = replayDecisions.some(
+    (decision) => decision.reason_code === "no_alternative_candidate",
+  );
   const clientItems: DiagnosticFact[] = [
     { label: t("logsPage.requestIp"), value: diagnosticCode(log.client_ip) },
     { label: t("common.clientFamily"), value: diagnosticCode(clientFamily) },
@@ -1176,6 +1192,14 @@ function RequestDiagnosticView({
             label: t("requestDiagnostics.result"),
             value: <HttpStatus status={log.status} />,
           },
+          ...(streamFailed
+            ? [
+                {
+                  label: t("requestDiagnostics.streamCompletion"),
+                  value: t("logsPage.streamCompletionFailed"),
+                },
+              ]
+            : []),
           { label: t("requestDiagnostics.ingressPath"), value: diagnosticCode(ingressPath) },
           { label: t("requestDiagnostics.latency"), value: `${log.latency_ms} ms` },
           {
@@ -1192,6 +1216,19 @@ function RequestDiagnosticView({
       <DiagnosticFacts title={t("requestDiagnostics.client")} items={clientItems} />
 
       <DiagnosticFacts title={t("requestDiagnostics.routing")} items={routingItems} />
+
+      {hasNoAlternativeCandidate ? (
+        <DiagnosticFacts
+          title={t("requestDiagnostics.routing")}
+          items={[
+            {
+              label: t("logsPage.decisionTitle"),
+              value: <span>{t("logsPage.replayReason.no_alternative_candidate")}</span>,
+              wide: true,
+            },
+          ]}
+        />
+      ) : null}
 
       <DiagnosticFacts
         title={t("requestDiagnostics.usage")}
@@ -1328,7 +1365,20 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
   const [expandedRequest, setExpandedRequest] = useState<string | null>(null);
   const [diagnosticLog, setDiagnosticLog] = useState<ProxyLog | null>(null);
   const [diagnosticCopyStatus, setDiagnosticCopyStatus] = useState<"copied" | "failed" | "">("");
-  const diagnosticText = diagnosticLog ? buildRequestDiagnostic(diagnosticLog) : "";
+  const diagnosticSnapshot = useQuery({
+    queryKey: ["diagnostic-decision-snapshot", diagnosticLog?.request_id, diagnosticLog?.attempt],
+    queryFn: ({ signal }) =>
+      source.decisionSnapshot!(diagnosticLog!.request_id, diagnosticLog!.attempt, signal),
+    enabled: Boolean(diagnosticLog && source.decisionSnapshot),
+    retry: false,
+  });
+  const diagnosticHasNoAlternative =
+    diagnosticSnapshot.data?.payload.replay_decisions?.some(
+      (decision) => decision.reason_code === "no_alternative_candidate",
+    ) ?? false;
+  const diagnosticText = diagnosticLog
+    ? buildRequestDiagnostic(diagnosticLog, diagnosticHasNoAlternative)
+    : "";
   const copyDiagnostic = async () => {
     try {
       await navigator.clipboard.writeText(diagnosticText);
@@ -1931,13 +1981,14 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                 ]}
               >
                 {pageRows.map((log, rowIndex) => {
+                  const streamFailed = log.stream && log.completion_outcome === "failed";
                   const expansionKey = log.request_id
                     ? `request:${log.request_id}`
                     : `log:${log.id}`;
                   return (
                     <Fragment key={log.id}>
                       <tr
-                        className={`${log.status >= 400 ? "row-failed" : ""}${rowIndex % 2 === 1 ? " is-striped" : ""} log-row-clickable${expandedRequest === expansionKey ? " is-expanded" : ""}`}
+                        className={`${log.status >= 400 || streamFailed ? "row-failed" : ""}${rowIndex % 2 === 1 ? " is-striped" : ""} log-row-clickable${expandedRequest === expansionKey ? " is-expanded" : ""}`}
                         onClick={() =>
                           setExpandedRequest((current) =>
                             current === expansionKey ? null : expansionKey,
@@ -2032,20 +2083,24 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                         <td className="log-status-cell">
                           <div className="log-status-stack">
                             <span
-                              className={`log-status-line${log.status >= 400 ? " is-bad" : log.status >= 300 ? " is-warn" : " is-ok"}`}
+                              className={`log-status-line${log.status >= 400 || streamFailed ? " is-bad" : log.status >= 300 ? " is-warn" : " is-ok"}`}
                             >
                               <span
-                                className={`log-status-light${log.status >= 400 ? " is-bad" : log.status >= 300 ? " is-warn" : " is-ok"}`}
+                                className={`log-status-light${log.status >= 400 || streamFailed ? " is-bad" : log.status >= 300 ? " is-warn" : " is-ok"}`}
                                 aria-hidden="true"
                               />
                               <StatusBadge
-                                value={log.status >= 400 ? "failed" : String(log.status)}
+                                value={
+                                  log.status >= 400 || streamFailed ? "failed" : String(log.status)
+                                }
                               />
-                              {log.error_brief ? (
+                              {log.error_brief || streamFailed ? (
                                 <span className="log-error-label" title={log.error_brief}>
-                                  {isTransportType(log.error_detail)
-                                    ? t(`ops.errorRules.type.${log.error_detail}`)
-                                    : errorLabel(log.error_brief)}
+                                  {streamFailed
+                                    ? t("logsPage.streamCompletionFailed")
+                                    : isTransportType(log.error_detail)
+                                      ? t(`ops.errorRules.type.${log.error_detail}`)
+                                      : errorLabel(log.error_brief)}
                                 </span>
                               ) : null}
                             </span>
@@ -2252,7 +2307,12 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
             </div>
           }
         >
-          <RequestDiagnosticView log={diagnosticLog} channelName={channelName} keyName={keyName} />
+          <RequestDiagnosticView
+            log={diagnosticLog}
+            channelName={channelName}
+            keyName={keyName}
+            decisionSnapshot={diagnosticSnapshot.data}
+          />
         </Drawer>
       ) : null}
     </>

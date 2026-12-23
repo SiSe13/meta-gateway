@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"sync/atomic"
+	"time"
 
 	"github.com/lan/balbo/internal/proxy"
 	"github.com/lan/balbo/internal/relay"
@@ -55,6 +56,7 @@ func (b *observedBody) Read(data []byte) (int, error) {
 func (h *RelayHandler) writeObservedUpstreamResult(w http.ResponseWriter, ctx context.Context,
 	req proxy.Request, meta *proxy.AttemptMeta, result *relay.Result, stream bool,
 	onUsage func(usage.Tokens, int, int, int64), onProgress func(int64), onStreamError func(), estimate ...bool) {
+	started := time.Now()
 	tracked := &observedWriter{ResponseWriter: w}
 	var body *observedBody
 	if result != nil && result.Body != nil {
@@ -95,7 +97,17 @@ func (h *RelayHandler) writeObservedUpstreamResult(w http.ResponseWriter, ctx co
 			log.Printf("availability: final request: %v", err)
 		}
 		if meta != nil && meta.AttemptLogID > 0 {
-			_, err := h.db.Exec(`UPDATE proxy_logs SET completion_outcome = ? WHERE id = ?`, outcome, meta.AttemptLogID)
+			errorBrief, errorDetail := "", ""
+			if outcome == "failed" && result != nil && result.Err != nil &&
+				result.StatusCode >= http.StatusOK && result.StatusCode < http.StatusMultipleChoices {
+				errorBrief = "stream_interrupted"
+				errorDetail = "upstream_stream_interrupted"
+			}
+			latencyMs := int(time.Since(started).Milliseconds())
+			if result != nil && result.LatencyMs > 0 {
+				latencyMs += result.LatencyMs
+			}
+			err := h.db.ProxyLog.CompleteStreamByID(meta.AttemptLogID, latencyMs, outcome, errorBrief, errorDetail)
 			if err != nil {
 				log.Printf("availability: attempt completion: %v", err)
 			}

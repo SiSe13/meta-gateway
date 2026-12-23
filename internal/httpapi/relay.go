@@ -1131,6 +1131,7 @@ func writeUpstreamResult(w http.ResponseWriter, requestCtx context.Context, requ
 	tee := usage.NewTee(io.NopCloser(result.Body), stream)
 	bytesWritten, copyErr := copyUpstreamBody(w, tee, stream, onProgress)
 	if copyErr != nil {
+		result.Err = copyErr
 		log.Printf("relay: copy upstream response request_id=%s: %v", requestID, copyErr)
 		if stream && onStreamError != nil {
 			onStreamError()

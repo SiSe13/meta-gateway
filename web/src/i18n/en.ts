@@ -2437,6 +2437,7 @@ export const en: Dict = {
   "requestDiagnostics.protocol": "Upstream protocol",
   "requestDiagnostics.latency": "Total latency",
   "requestDiagnostics.stream": "Streaming request",
+  "requestDiagnostics.streamCompletion": "Stream completion",
   "requestDiagnostics.client": "Client origin",
   "requestDiagnostics.userAgent": "User-Agent",
   "requestDiagnostics.session": "Session ID",
@@ -2467,6 +2468,7 @@ export const en: Dict = {
   "logsPage.stat.p99": "99% of requests finish within",
   "logsPage.duration": "Duration",
   "logsPage.durationTotal": "Total time",
+  "logsPage.streamCompletionFailed": "Stream incomplete",
   "logsPage.latency": "Latency",
   "logsPage.outputTps": "Output TPS",
   "logsPage.requestType": "Type",
@@ -2506,6 +2508,8 @@ export const en: Dict = {
   "logsPage.replayStopped": "Cross-channel retry is not permitted",
   "logsPage.replayReason.cross_channel_retry_allowed":
     "The request passes cross-channel retry policy (an eligible candidate must still exist)",
+  "logsPage.replayReason.no_alternative_candidate":
+    "The request allows failover, but there is no other eligible channel",
   "logsPage.replayReason.existing_retry_policy":
     "The current request may be resent on the same key",
   "logsPage.replayReason.key_rotation_after_refusal":
@@ -3962,6 +3966,9 @@ export const en: Dict = {
   "ops.errorRules.stop": "Stop retries",
   "ops.errorRules.transportRisk":
     "Chat and completion requests can switch channels only before output reaches the client. Resending may duplicate tool execution or charges if the upstream already processed the request.",
+  "ops.errorRules.toolFailoverRisk":
+    "For requests carrying tools, forced failover may run tools or charge twice. Use it only when the error is known to happen before execution, or when you accept that risk.",
+  "ops.errorRules.failoverRiskBadge": "Tool replay risk",
   "ops.errorRules.hint":
     "Use a specific 4xx/5xx status code; 0 still means any 4xx. Match by an error-body keyword: passthrough or rewrite stops failover; failover on match allows switching subject to request replay safety and records the channel failure; ignore monitor keeps failover without cooldown or failure counters. Responses 503 only switches channels when a keyword rule matches and selects failover or ignore monitor; unmatched 503 responses are not replayed across channels. Changes apply immediately.",
   "ops.errorRules.empty":

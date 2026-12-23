@@ -174,7 +174,7 @@ func (s *Service) recordAttempt(req Request, candidate domain.RoutingCandidate, 
 	// The idle clock starts here, before the probe early-return below: a probe is
 	// synthetic to us but it is a real request to the site, and it resets the
 	// same counter a client request would.
-	if result != nil && result.StatusCode > 0 {
+	if result != nil && result.RequestStarted {
 		s.markRealCall(candidate.Channel.ID, s.now())
 	}
 	// Probes are synthetic; logging them would flood the proxy log with
@@ -190,7 +190,12 @@ func (s *Service) recordAttempt(req Request, candidate domain.RoutingCandidate, 
 		status = http.StatusOK
 	}
 	errorBrief := ""
-	if result.Err != nil || isRetryableStatus(result.StatusCode) || category == "refresh_retry" {
+	// error_brief 是事实字段：所有非 2xx 上游尝试和传输失败都应保留原因，
+	// 不能只在“有资格自动重试”时填写，否则 400/402/422 等被重放安全门
+	// 拦下后会在日志里只剩一个状态码，看不出为什么没有换渠道。
+	failedAttempt := result.Err != nil || status < http.StatusOK || status >= http.StatusMultipleChoices ||
+		category == "refresh_retry"
+	if failedAttempt && errorBrief == "" {
 		errorBrief = category
 	}
 	logID, err := s.db.ProxyLog.Insert(&domain.ProxyLog{
@@ -448,5 +453,8 @@ func (s *Service) RecordStreamFailure(memberID int64) {
 	cooldown := time.Duration(s.cooldownNs.Load())
 	if err := s.db.RouteMember.RecordFailure(memberID, s.now(), cooldown, "stream_interrupted"); err != nil {
 		log.Printf("proxy: record stream failure member_id=%d: %v", memberID, err)
+	}
+	if member, err := s.db.RouteMember.GetByID(memberID); err == nil && member != nil {
+		s.recordChannelFailure(member.ChannelID)
 	}
 }

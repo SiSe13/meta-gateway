@@ -151,7 +151,11 @@ func wrapStreamBody(result *relay.Result, path, adapterName string, wrap func() 
 	wrapped, err := wrap()
 	if err != nil {
 		_ = result.Body.Close()
-		return &relay.Result{Header: result.Header, LatencyMs: result.LatencyMs, Err: err}
+		return &relay.Result{
+			Header:    result.Header,
+			LatencyMs: result.LatencyMs,
+			Err:       fmt.Errorf("%w: %w", adapters.ErrResponseTranslation, err),
+		}
 	}
 	result.Body = wrapped
 	if result.Header == nil {

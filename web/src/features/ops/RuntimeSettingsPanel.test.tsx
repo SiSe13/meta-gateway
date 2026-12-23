@@ -185,9 +185,15 @@ it("shows the same Chinese failover action in the rule list and editor", async (
   );
   mount(<RuntimeSettingsPanel />, undefined, ["/settings?tab=runtime&section=errorRules"], "zh-CN");
   expect(await screen.findByText("匹配后故障转移")).toBeVisible();
+  expect(screen.getByText("工具重复执行风险")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "编辑" }));
   const dialog = within(await screen.findByRole("dialog", { name: "编辑规则" }));
   expect(dialog.getByText("匹配后故障转移")).toBeVisible();
+  expect(
+    dialog.getByText(
+      "对携带工具的请求，强制故障转移可能重复执行工具或重复计费；仅在该错误能确认发生在执行前，或你接受该风险时使用。",
+    ),
+  ).toBeVisible();
 });
 
 it("creates a transport error rule without HTTP-only match fields", async () => {

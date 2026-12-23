@@ -19,16 +19,20 @@ function valueOrDash(value: string | number | undefined): string | number {
 }
 
 /** A shareable incident summary. Deliberately excludes request bodies and identities. */
-export function buildRequestDiagnostic(log: ProxyLog): string {
+export function buildRequestDiagnostic(log: ProxyLog, noAlternativeCandidate = false): string {
   const hops = log.attempts?.length ? log.attempts : [log];
   const lines = [
     "# Balbo request diagnostics",
     `- Request ID: ${valueOrDash(log.request_id)}`,
     `- Time (UTC): ${valueOrDash(log.created_at)}`,
     `- Result: HTTP ${log.status}`,
+    ...(log.stream && log.completion_outcome
+      ? [`- Stream completion: ${log.completion_outcome}`]
+      : []),
     `- Model: ${valueOrDash(log.model)}`,
     `- Client API: ${valueOrDash(log.path)}`,
     `- Stream: ${log.stream ? "yes" : "no"}`,
+    ...(noAlternativeCandidate ? [`- Routing: no other eligible candidate channel`] : []),
     `- Total latency: ${log.latency_ms} ms`,
     "",
     "## Upstream attempts",

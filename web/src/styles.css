@@ -7515,6 +7515,19 @@ label.check input[type="checkbox"]:not(.switch) {
   font-size: 11px;
 }
 
+.error-rule-risk {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 2px 7px;
+  border: 1px solid color-mix(in srgb, var(--warning) 35%, var(--line));
+  color: var(--warning);
+  background: var(--warning-soft);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
 .error-rule-edit,
 .error-rule-del {
   padding: 4px 6px;

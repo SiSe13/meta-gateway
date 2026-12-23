@@ -141,6 +141,9 @@ func (c *ComposeForwardAdapter) ExtractUsage(openAIPath string, body []byte) (us
 }
 
 func (c *ComposeForwardAdapter) TransformRequest(openAIPath string, body []byte) (string, []byte, error) {
+	if c.From.PivotPath(openAIPath) != "chat/completions" {
+		return "", nil, ErrUnsupportedPath
+	}
 	pivotPath, pivotBody, err := c.From.ToOpenAI(openAIPath, body)
 	if err != nil {
 		return "", nil, err
@@ -167,6 +170,11 @@ func (c *ComposeForwardAdapter) TransformResponse(openAIPath string, body []byte
 // path is always "chat/completions": composition serves the chat contract only;
 // other paths fail in the upstream adapter with ErrUnsupportedPath.
 func (c *ComposeForwardAdapter) WrapStream(openAIPath string, source io.ReadCloser) (io.ReadCloser, error) {
+	// 组合适配器只服务经过 OpenAI pivot 的 chat 契约；其他路径应视作该
+	// 上游能力不支持，而不是在运行时拼出错误的流转换。
+	if c.From.PivotPath(openAIPath) != "chat/completions" {
+		return nil, ErrUnsupportedPath
+	}
 	openaiStream, err := c.Upstream.WrapStream(c.From.PivotPath(openAIPath), source)
 	if err != nil {
 		return nil, err

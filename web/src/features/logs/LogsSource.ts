@@ -1,4 +1,10 @@
-import type { Channel, DownstreamKey, LatencyHistogram, ProxyLog } from "../../api/types";
+import type {
+  Channel,
+  DecisionSnapshot,
+  DownstreamKey,
+  LatencyHistogram,
+  ProxyLog,
+} from "../../api/types";
 
 /** Log filters, as the page builds them from the URL. */
 export type LogFilters = {
@@ -35,7 +41,11 @@ export type LogsSource = {
   channels?: (signal?: AbortSignal) => Promise<Channel[]>;
   keys: (signal?: AbortSignal) => Promise<DownstreamKey[]>;
   /** On-demand routing decision for one request (console only). */
-  decisionSnapshot?: (requestId: string, attempt: number, signal?: AbortSignal) => Promise<unknown>;
+  decisionSnapshot?: (
+    requestId: string,
+    attempt: number,
+    signal?: AbortSignal,
+  ) => Promise<DecisionSnapshot>;
 };
 
 export type LogsCapabilities = {

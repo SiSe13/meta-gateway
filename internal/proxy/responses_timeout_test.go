@@ -148,7 +148,7 @@ func TestResponsesTimeoutRetainsReplayBoundaries(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			upstream := &queuedRelay{results: []*relay.Result{
-				{Err: context.DeadlineExceeded, WrittenWithoutReply: true},
+				{RequestStarted: true, Err: context.DeadlineExceeded, WrittenWithoutReply: true},
 				response(http.StatusOK, `{"object":"response","status":"completed","output":[]}`),
 			}}
 			service, _, highMemberID, _ := setupProxy(t, upstream)
@@ -255,5 +255,45 @@ func TestAcceptedStreamFailureCoolsMemberWithoutReplaying(t *testing.T) {
 	}
 	if result.Body != nil {
 		_ = result.Body.Close()
+	}
+}
+
+// 流式 2xx 后断流不应重放，但必须同时计入渠道连续失败，供自动禁用和告警使用。
+func TestAcceptedStreamFailureCountsTowardChannelFailure(t *testing.T) {
+	upstream := &queuedRelay{results: []*relay.Result{
+		response(http.StatusOK, `data: {"choices":[{"delta":{"content":"x"}}]}`),
+	}}
+	service, db, highMemberID, _ := setupProxy(t, upstream)
+	service.SetAutoDisableThreshold(1)
+	service.SetChannelRetryTimes(0)
+	member, err := db.RouteMember.GetByID(highMemberID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	channelID := member.ChannelID
+	if _, err := db.Exec(`UPDATE channels SET consecutive_failures=0 WHERE id=?`, channelID); err != nil {
+		t.Fatal(err)
+	}
+	result, _ := service.ForwardWithMeta(t.Context(), Request{
+		RequestID: "accepted-stream-counts", Model: "model", Method: http.MethodPost,
+		OpenAIPath: "responses", DownstreamProtocol: "responses", Stream: true,
+		Body: []byte(`{"model":"model","stream":true,"input":"hi"}`),
+	})
+	if result == nil || result.StatusCode != http.StatusOK || result.Err == nil || len(upstream.calls) != 1 {
+		if result != nil && result.Body != nil {
+			_ = result.Body.Close()
+		}
+		t.Fatalf("result=%+v calls=%v, want one accepted-but-empty Responses stream", result, upstream.calls)
+	}
+	if result.Body != nil {
+		_ = result.Body.Close()
+	}
+	service.RecordStreamFailure(highMemberID)
+	channel, err := db.Channel.GetByID(channelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if channel.ConsecutiveFailures != 1 {
+		t.Fatalf("channel consecutive_failures=%d, want 1", channel.ConsecutiveFailures)
 	}
 }

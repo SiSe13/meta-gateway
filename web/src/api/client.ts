@@ -57,6 +57,7 @@ import type {
   ModelReplacementRequest,
   ModelReplacementPreview,
   ErrorPassRule,
+  DecisionSnapshot,
   DBGCResult,
   AlertRule,
   PromptGuardRule,
@@ -1167,39 +1168,7 @@ export const api = (client: ApiClient) => ({
       signal,
     ),
   decisionSnapshot: (requestId: string, attempt?: number, signal?: AbortSignal) =>
-    client.get<{
-      id: number;
-      request_id: string;
-      model: string;
-      route_id: number;
-      selected_channel_id: number;
-      attempt?: number;
-      payload: {
-        model?: string;
-        route_id?: number;
-        routing_mode?: string;
-        selected_priority?: number | null;
-        sticky_channel_id?: number | null;
-        sticky_hit?: boolean;
-        sticky_reason?: string;
-        stable_first_hit?: boolean;
-        candidates?: Array<{
-          eligible: boolean;
-          reasons?: string[];
-          score?: number;
-          candidate?: { channel?: { id?: number; name?: string } };
-        }>;
-        replay_decisions?: Array<{
-          stage?: string;
-          error_class?: string;
-          allow_same_key_retry?: boolean;
-          allow_key_rotation?: boolean;
-          allow_cross_channel_failover?: boolean;
-          reason_code?: string;
-        }>;
-      };
-      created_at: string;
-    }>(
+    client.get<DecisionSnapshot>(
       `/admin/decision-snapshot?request_id=${encodeURIComponent(requestId)}${
         attempt && attempt > 0 ? `&attempt=${attempt}` : ""
       }`,

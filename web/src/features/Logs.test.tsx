@@ -99,6 +99,12 @@ function renderLogs(initialEntry = "/logs", rows?: unknown[]) {
             ],
             replay_decisions: [
               {
+                stage: "upstream_response_received_downstream_not_started",
+                error_class: "upstream_status_402",
+                allow_cross_channel_failover: true,
+                reason_code: "no_alternative_candidate",
+              },
+              {
                 stage: "no_response",
                 error_class: "replay_stopped_upstream_accepted_stream_failed",
                 allow_cross_channel_failover: false,
@@ -634,8 +640,9 @@ describe("log row drill-down", () => {
     expect(screen.getByText("极高 (xhigh) → 高 (high)")).toBeInTheDocument();
     expect(screen.getByText("延迟优先")).toBeInTheDocument();
     expect(screen.getByText("粘性未中：冷却中")).toBeInTheDocument();
-    expect(screen.getByText("跨渠道重试未获准")).toBeInTheDocument();
+    expect(screen.getAllByText("跨渠道重试未获准").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("允许跨渠道重试（如仍有可用渠道）")).toBeInTheDocument();
+    expect(screen.getByText("请求允许切换，但当前没有其他可用渠道")).toBeInTheDocument();
     expect(screen.getByText("当前失败允许尝试 Key 池中的下一个密钥")).toBeInTheDocument();
     expect(
       screen.getByText("上游已返回 2xx，但流首字节超时；为避免重复执行和重复计费，已停止切换"),
@@ -1043,6 +1050,11 @@ describe("log row drill-down", () => {
     ).toHaveTextContent("429");
     expect(within(drawer).getByText(/upstream_status: rate limited/)).toBeInTheDocument();
     expect(within(drawer).getAllByText("upstream timeout").length).toBeGreaterThan(0);
+    expect(
+      await within(drawer).findByText(
+        "The request allows failover, but there is no other eligible channel",
+      ),
+    ).toBeInTheDocument();
     expect(within(drawer).queryByText(/# Balbo request diagnostics/)).not.toBeInTheDocument();
     expect(within(drawer).queryByText("password")).not.toBeInTheDocument();
     expect(within(drawer).queryByText("token=secret")).not.toBeInTheDocument();
@@ -1054,6 +1066,7 @@ describe("log row drill-down", () => {
     const report = writeText.mock.calls[0]?.[0] as string;
     expect(report).toContain("messages");
     expect(report).toContain("https://example.com/v1/messages");
+    expect(report).toContain("Routing: no other eligible candidate channel");
     expect(report).not.toContain("password");
     expect(report).not.toContain("token=secret");
     expect(report).not.toContain("203.0.113.7");
@@ -1079,6 +1092,23 @@ describe("diagnostic report builder", () => {
     expect(report).toContain("https://host.test/path");
     expect(report).not.toContain("secret");
     expect(report).not.toContain("private");
+  });
+
+  it("writes a no-alternative routing fact only when the snapshot recorded it", () => {
+    const base = {
+      id: 1,
+      request_id: "req-no-alt",
+      channel_id: 1,
+      model: "m",
+      status: 402,
+      latency_ms: 4,
+      attempt: 1,
+      created_at: "2026-12-21T00:00:00Z",
+    };
+    expect(buildRequestDiagnostic(base)).not.toContain("Routing:");
+    expect(buildRequestDiagnostic(base, true)).toContain(
+      "Routing: no other eligible candidate channel",
+    );
   });
 });
 

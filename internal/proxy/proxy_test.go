@@ -61,7 +61,7 @@ func (r *queuedRelay) ForwardContext(_ context.Context, _, upstreamURL, _ string
 }
 
 func response(status int, body string) *relay.Result {
-	return &relay.Result{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header), LatencyMs: 2}
+	return &relay.Result{RequestStarted: true, StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header), LatencyMs: 2}
 }
 
 func setupProxy(t *testing.T, upstream Relay) (*Service, *store.DB, int64, int64) {
@@ -328,6 +328,9 @@ func TestInvalidBaseURLIsLocalFailureWithoutHealthMutation(t *testing.T) {
 	}
 	if freshChannel.ConsecutiveFailures != 0 {
 		t.Fatalf("invalid URL mutated channel health: %+v", freshChannel)
+	}
+	if freshChannel.LastRealCallAt != nil {
+		t.Fatalf("local invalid URL must not mark a real upstream call: %+v", freshChannel.LastRealCallAt)
 	}
 }
 
@@ -1137,6 +1140,16 @@ func TestIsRetryableForChannelUsesPrecompiledRegex(t *testing.T) {
 	// Global defaults still apply on top of channel config.
 	if !isRetryableForChannel(429, "anything", cfg) {
 		t.Fatal("default retryable status must remain retryable")
+	}
+}
+
+func TestUpstreamErrorTextIncludesStructuredCodeAndType(t *testing.T) {
+	result := response(http.StatusBadRequest, `{"error":{"code":"quota_exhausted","type":"billing_error","message":"request refused"}}`)
+	got := upstreamErrorText(result)
+	for _, want := range []string{"quota_exhausted", "billing_error", "request refused"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("upstreamErrorText = %q, want %q", got, want)
+		}
 	}
 }
 

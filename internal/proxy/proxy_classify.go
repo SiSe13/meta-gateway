@@ -307,16 +307,30 @@ func upstreamErrorText(result *relay.Result) string {
 	var payload struct {
 		Error struct {
 			Message string `json:"message"`
+			Code    string `json:"code"`
+			Type    string `json:"type"`
 		} `json:"error"`
 		Message string `json:"message"`
+		Code    string `json:"code"`
+		Type    string `json:"type"`
 	}
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		return string(raw)
 	}
-	if payload.Error.Message != "" {
-		return payload.Error.Message
+	parts := make([]string, 0, 4)
+	for _, value := range []string{
+		payload.Error.Code, payload.Error.Type, payload.Error.Message,
+		payload.Code, payload.Type, payload.Message,
+	} {
+		value = strings.TrimSpace(value)
+		if value != "" {
+			parts = append(parts, value)
+		}
 	}
-	return payload.Message
+	if len(parts) == 0 {
+		return string(raw)
+	}
+	return strings.Join(parts, " ")
 }
 
 // 限量读取并还原错误正文，供结构化拒绝判断和既有文本分类共同使用。

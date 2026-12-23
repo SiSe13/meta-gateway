@@ -736,6 +736,21 @@ func TestExplicitUpstreamProtocolResponseConversionFailureIsLocal(t *testing.T) 
 	}
 }
 
+func TestStreamWrapFailureIsLocalConversionError(t *testing.T) {
+	result := wrapStreamBody(
+		&relay.Result{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(""))},
+		"responses", "anthropic",
+		func() (io.ReadCloser, error) { return nil, errors.New("cannot wrap stream") },
+	)
+	if result.Err == nil || !errors.Is(result.Err, adapters.ErrResponseTranslation) {
+		t.Fatalf("err=%v, want ErrResponseTranslation", result.Err)
+	}
+	category, retryable := classifyForChannel(result, domain.RetryConfig{})
+	if category != "protocol_translation" || retryable || !isLocalFailure(result.Err) {
+		t.Fatalf("classification category=%q retryable=%v local=%v", category, retryable, isLocalFailure(result.Err))
+	}
+}
+
 func TestResponsesDirectChatByChannelAndUpstreamModel(t *testing.T) {
 	const native = `{"id":"resp_1","object":"response","output":[]}`
 	upstream := &queuedRelay{results: []*relay.Result{

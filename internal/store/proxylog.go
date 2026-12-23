@@ -148,6 +148,24 @@ func (s *ProxyLogStore) UpdateMetaByRequestID(requestID string, firstByteMs int,
 	return nil
 }
 
+// CompleteStreamByID 补记响应流传输完成后的耗时与安全错误分类。
+func (s *ProxyLogStore) CompleteStreamByID(id int64, latencyMs int, outcome, errorBrief, errorDetail string) error {
+	if id <= 0 {
+		return nil
+	}
+	_, err := s.db.Exec(
+		`UPDATE proxy_logs SET latency_ms = ?, completion_outcome = ?,
+		 error_brief = CASE WHEN ? = '' THEN error_brief ELSE ? END,
+		 error_detail = CASE WHEN ? = '' THEN error_detail ELSE ? END
+		 WHERE id = ?`,
+		latencyMs, outcome, errorBrief, errorBrief, errorDetail, errorDetail, id,
+	)
+	if err != nil {
+		return fmt.Errorf("proxylog complete stream: %w", err)
+	}
+	return nil
+}
+
 // List returns the newest proxy logs up to limit (legacy unfiltered path).
 func (s *ProxyLogStore) List(limit int) ([]domain.ProxyLog, error) {
 	return s.ListFilter(ProxyLogFilter{Limit: limit})

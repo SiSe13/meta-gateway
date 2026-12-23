@@ -224,6 +224,9 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 	stickyStore := s.sticky.Load()
 	var last *relay.Result
 	var lastMeta *AttemptMeta
+	// 单渠道路由没有跨渠道候选；后续审计用这个事实区分“策略拒绝”与
+	// “策略允许但当前没有第二个渠道”。
+	hasAlternativeCandidate := false
 	// responsesRefusal records why the Responses→chat fallback could not be
 	// built. It is only used at the very end: when every channel answered 404 to
 	// a native /v1/responses, the client needs this reason instead of the
@@ -374,6 +377,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 			(!allowCrossChannelRetries || crossChannelRetries >= maxCrossChannelRetries) {
 			break
 		}
+		hasAlternativeCandidate = auditHasEligibleCrossChannel(decision, candidate.Channel.ID)
 		// A same-channel variant fallback is not a cross-channel retry and must
 		// remain available even when the cross-channel gate or budget is closed.
 		snapshotID = s.insertDecisionSnapshot(req, decision, attempt+1)
@@ -929,8 +933,15 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 				// 才能开启例外，避免把含义不明的所有 503 都当成可重放拒绝。
 				responsesServiceUnavailable := normalizedRelayPath(req.OpenAIPath) == "responses" &&
 					result != nil && result.Err == nil && result.StatusCode == http.StatusServiceUnavailable
-				if responsesServiceUnavailable {
+				// 普通 503 仍按含义不明的服务端失败处理；只有正文给出明确的
+				// 过载/无可用账号/关闭等前置拒绝时，才保留后续候选资格。
+				if responsesServiceUnavailable && attemptRisk == accountRequest {
 					canTryNextCandidate = false
+				} else if responsesServiceUnavailable && !explicitRefusalBody(result) {
+					canTryNextCandidate = false
+				} else if responsesServiceUnavailable && explicitRefusalBody(result) && attemptRisk != accountRequest {
+					// 明确的容量/账号前置拒绝允许无状态 Responses 进入下一候选。
+					canTryNextCandidate = true
 				}
 				configuredToolServiceUnavailable := false
 				configuredFailoverRule := false
@@ -1067,7 +1078,14 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 					result != nil && result.Err == nil &&
 					(result.StatusCode == http.StatusNotFound || result.StatusCode == http.StatusMethodNotAllowed)
 				replayStopReason := attemptRisk.stopReason(result, responsesInputMismatch || responsesToolShapeRefused || responsesEndpointRejected)
-				if streamInterrupted && result != nil && result.StatusCode >= 200 && result.StatusCode < 300 {
+				// 已收到 2xx 响应头再失败，说明上游已经开始执行；即使
+				// 当前渠道的重试预算或开关允许重放，也不能二次发送。
+				if result != nil && result.StatusCode >= 200 && result.StatusCode < 300 &&
+					result.Err != nil && !isLocalFailure(result.Err) && !imagesReplayUncertain {
+					replayStopReason = "upstream_accepted_stream_failed"
+				}
+				if streamInterrupted && result != nil && result.StatusCode >= 200 && result.StatusCode < 300 &&
+					!isLocalFailure(result.Err) {
 					replayStopReason = "upstream_accepted_stream_failed"
 				}
 				if imageMutation(req) && imagesReplayUncertain {
@@ -1088,17 +1106,34 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 					result.StatusCode == http.StatusServiceUnavailable && configuredToolServiceUnavailable {
 					replayStopReason = ""
 				}
-				if replayStopReason != "" && !(result.Err == nil && result.StatusCode >= 200 && result.StatusCode < 300) {
-					stopWalk = true
-					retryable = false
-					canTryNextCandidate = false
-					category = "replay_stopped_" + replayStopReason
+				if replayStopReason != "" {
+					acceptedStreamFailure := result != nil && result.StatusCode >= 200 && result.StatusCode < 300 &&
+						result.Err != nil && !isLocalFailure(result.Err)
+					if acceptedStreamFailure || !(result.Err == nil && result.StatusCode >= 200 && result.StatusCode < 300) {
+						stopWalk = true
+						retryable = false
+						canTryNextCandidate = false
+						previousCategory := category
+						category = "replay_stopped_" + replayStopReason
+						// 对 2xx 之后的失败，上面只守住当前请求不重放；日志仍
+						// 保留原始上游状态和明确的流中止原因。
+						if acceptedStreamFailure {
+							category = "stream_interrupted"
+						}
+						if len(replayDecisions) > 0 {
+							replayDecisions[len(replayDecisions)-1].ErrorClass = previousCategory
+							if acceptedStreamFailure {
+								replayDecisions[len(replayDecisions)-1].ReasonCode = "upstream_accepted_stream_failed"
+							}
+						}
+					}
 				}
 				toolKeyFailover = attemptRisk == toolRequest && replayStopReason == "" &&
 					result.Err == nil && (result.StatusCode == http.StatusUnauthorized || result.StatusCode == http.StatusForbidden)
 				if attemptRisk == toolRequest && replayStopReason == "" && result.Err == nil &&
 					(result.StatusCode == http.StatusUnauthorized || result.StatusCode == http.StatusForbidden ||
-						result.StatusCode == http.StatusTooManyRequests || result.StatusCode == http.StatusServiceUnavailable ||
+						result.StatusCode == http.StatusPaymentRequired || result.StatusCode == http.StatusTooManyRequests ||
+						result.StatusCode == http.StatusServiceUnavailable ||
 						responsesInputMismatch || responsesToolShapeRefused || responsesEndpointRejected) {
 					canTryNextCandidate = true
 				}
@@ -1112,18 +1147,20 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 						ctx.Err() == nil && !attemptDeadlineFired
 					audit.AllowKeyRotation = !directChannelFailover && replayStopReason == "" && keyIndex+1 < len(apiKeys) &&
 						(retryable || toolKeyFailover)
+					// AllowCrossChannelFailover 表示当前策略允许重放；实际是否
+					// 存在下一候选由 no_alternative_candidate 另行标注。
 					audit.AllowCrossChannelFailover = replayStopReason == "" && canTryNextCandidate &&
 						ctx.Err() == nil && allowCrossChannelRetries && crossChannelRetries < maxCrossChannelRetries &&
 						!pinnedUpstream(req) &&
-						(retryable || result.Err == nil && result.StatusCode >= 400 && result.StatusCode < 500)
+						(retryable || result.Err == nil && result.StatusCode >= 400 && result.StatusCode < 500) &&
+						!(result != nil && result.StatusCode >= 200 && result.StatusCode < 300 && result.Err != nil)
 					switch {
 					case replayStopReason != "":
 						audit.ReasonCode = replayStopReason
 					case imageReplayStopReason != "":
 						audit.ReasonCode = imageReplayStopReason
 					case attemptRisk == toolRequest && (toolKeyFailover || result.Err == nil &&
-						(result.StatusCode == http.StatusTooManyRequests || result.StatusCode == http.StatusServiceUnavailable ||
-							responsesInputMismatch || responsesToolShapeRefused || responsesEndpointRejected)):
+						explicitToolRefusal(result, responsesInputMismatch || responsesToolShapeRefused || responsesEndpointRejected)):
 						audit.ReasonCode = "explicit_refusal"
 					case result.Err == nil && result.StatusCode >= 200 && result.StatusCode < 300:
 						audit.ReasonCode = "upstream_succeeded"
@@ -1139,6 +1176,9 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 						audit.ReasonCode = "same_key_retry_budget_exhausted"
 					default:
 						audit.ReasonCode = "retry_policy_terminal"
+					}
+					if audit.AllowCrossChannelFailover && !hasAlternativeCandidate {
+						audit.ReasonCode = "no_alternative_candidate"
 					}
 					if errorRulePassthrough {
 						audit.AllowSameKeyRetry = false
@@ -1521,6 +1561,17 @@ func (s *Service) refreshCredentialAndReplay(ctx context.Context, candidate *dom
 // that did not choose the channel must not inherit the affinity).
 func pinnedUpstream(req Request) bool {
 	return req.PreferChannelID > 0 || req.PreferMemberID > 0
+}
+
+// 判断当次路由快照中是否还存在可切换的其他渠道；同渠道的其他成员只算
+// 变体回退，不算第二个跨渠道候选。
+func auditHasEligibleCrossChannel(decision routing.Decision, currentChannelID int64) bool {
+	for _, evaluation := range decision.Candidates {
+		if evaluation.Eligible && evaluation.Candidate.Channel.ID != currentChannelID {
+			return true
+		}
+	}
+	return false
 }
 
 func pickPreferred(decision routing.Decision, channelID, memberID int64) (domain.RoutingCandidate, bool) {

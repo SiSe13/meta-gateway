@@ -66,8 +66,18 @@ func TestReplayRiskStopReasonMatrix(t *testing.T) {
 		{"tool timeout ambiguity", toolRequest, response(http.StatusGatewayTimeout, ""), false, "tool_execution_uncertain"},
 		{"accepted stream timed out before first byte", ordinaryRequest, &relay.Result{StatusCode: http.StatusOK, Err: errFirstByteTimeout}, false, "upstream_accepted_stream_failed"},
 		{"accepted stream ended empty", ordinaryRequest, &relay.Result{StatusCode: http.StatusOK, Err: ErrEmptyCompletion}, false, "upstream_accepted_stream_failed"},
+		{"tool payment required refusal", toolRequest, response(http.StatusPaymentRequired, `{"error":{"message":"insufficient balance"}}`), false, ""},
 		{"tool 429 refusal", toolRequest, response(http.StatusTooManyRequests, ""), false, ""},
 		{"tool auth refusal", toolRequest, response(http.StatusUnauthorized, ""), false, ""},
+		{"tool 400 explicit validation refusal", toolRequest, response(http.StatusBadRequest, `{"error":{"code":"invalid_request","message":"missing required parameter"}}`), false, ""},
+		{"tool 422 validation refusal", toolRequest, response(http.StatusUnprocessableEntity, `{"error":{"code":"invalid_parameter","message":"invalid tools shape"}}`), false, ""},
+		{"tool 415 media refusal", toolRequest, response(http.StatusUnsupportedMediaType, `{"error":{"message":"unsupported content type"}}`), false, ""},
+		{"tool 503 no available accounts refusal", toolRequest, response(http.StatusServiceUnavailable, `{"error":{"message":"No available accounts"}}`), false, ""},
+		{"tool 503 service closed refusal", toolRequest, response(http.StatusServiceUnavailable, `{"error":{"message":"service_closed"}}`), false, ""},
+		{"tool 503 wrapped upstream summary stays ambiguous", toolRequest, response(http.StatusServiceUnavailable, `{"error":{"message":"upstream returned HTTP 503"}}`), false, "tool_execution_uncertain"},
+		{"tool 503 replayed request body text is not a refusal", toolRequest, response(http.StatusServiceUnavailable, `{"error":{"message":"upstream failed"},"request":{"messages":[{"content":"invalid request quota exhausted"}]}}`), false, "tool_execution_uncertain"},
+		{"tool cloudflare 524 timeout stays ambiguous", toolRequest, response(524, `{"error":{"message":"upstream returned HTTP 524"}}`), false, "tool_execution_uncertain"},
+		{"tool 400 plain bad request stays ambiguous", toolRequest, response(http.StatusBadRequest, `{"error":{"message":"bad request"}}`), false, "tool_execution_uncertain"},
 		{"tool structured overload refusal", toolRequest, response(http.StatusServiceUnavailable, `{"error":{"type":"overloaded_error"}}`), false, ""},
 		{"tool generic 503 is ambiguous", toolRequest, response(http.StatusServiceUnavailable, `{"error":{"message":"Service temporarily unavailable, please retry later"}}`), false, "tool_execution_uncertain"},
 		{"account-bound service unavailable", accountRequest, response(http.StatusServiceUnavailable, `{"error":{"message":"temporarily unavailable"}}`), false, "account_bound"},
@@ -98,7 +108,7 @@ func TestReplayRiskStopReasonMatrix(t *testing.T) {
 // TestToolRequestPreWriteTransportFailureFailsOver 验证 relay 确认未写出请求时可安全切换渠道。
 func TestToolRequestPreWriteTransportFailureFailsOver(t *testing.T) {
 	upstream := &queuedRelay{results: []*relay.Result{
-		{Err: errors.New("dial tcp 10.0.0.1:443: connect: connection refused")},
+		{RequestStarted: true, Err: errors.New("dial tcp 10.0.0.1:443: connect: connection refused")},
 		response(http.StatusOK, `{"choices":[{"message":{"content":"backup answer"}}]}`),
 	}}
 	service, _, _, lowMemberID := setupProxy(t, upstream)
@@ -125,27 +135,47 @@ func TestToolRequestPreWriteTransportFailureFailsOver(t *testing.T) {
 func TestToolRequestServiceUnavailableRequiresExplicitRefusalOrRule(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
+		body         string
 		errorBody    string
 		rule         bool
 		wantFailover bool
 	}{
 		{
 			name:      "generic 503 without rule",
+			body:      `{"model":"model","input":"run","tools":[{"type":"function","name":"run"}]}`,
 			errorBody: `{"error":{"message":"Service temporarily unavailable, please retry later"}}`,
 		},
 		{
 			name:         "generic 503 with explicit rule",
+			body:         `{"model":"model","input":"run","tools":[{"type":"function","name":"run"}]}`,
 			errorBody:    `{"error":{"message":"Service temporarily unavailable, please retry later"}}`,
 			rule:         true,
 			wantFailover: true,
 		},
 		{
 			name:         "structured overload refusal",
+			body:         `{"model":"model","input":"run","tools":[{"type":"function","name":"run"}]}`,
 			errorBody:    `{"error":{"type":"overloaded_error"}}`,
+			wantFailover: true,
+		},
+		{
+			name:         "no available accounts refusal",
+			body:         `{"model":"model","input":"run","tools":[{"type":"function","name":"run"}]}`,
+			errorBody:    `{"error":{"message":"No available accounts"}}`,
+			wantFailover: true,
+		},
+		{
+			name:         "stateless response no available accounts refusal",
+			body:         `{"model":"model","input":"run"}`,
+			errorBody:    `{"error":{"message":"No available accounts"}}`,
 			wantFailover: true,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			path, protocol := "chat/completions", "chat"
+			if strings.HasPrefix(tc.body, `{"model":"model","input"`) {
+				path, protocol = "responses", "responses"
+			}
 			upstream := &queuedRelay{results: []*relay.Result{
 				response(http.StatusServiceUnavailable, tc.errorBody),
 				response(http.StatusOK, `{"choices":[{"message":{"content":"ok"}}]}`),
@@ -162,9 +192,8 @@ func TestToolRequestServiceUnavailableRequiresExplicitRefusalOrRule(t *testing.T
 			}
 			result, _ := service.ForwardWithMeta(t.Context(), Request{
 				RequestID: "tool-503-" + strings.ReplaceAll(tc.name, " ", "-"),
-				Method:    http.MethodPost, Model: "model", OpenAIPath: "chat/completions",
-				Body: []byte(`{"model":"model","messages":[{"role":"user","content":"run this"}],` +
-					`"tools":[{"type":"function","function":{"name":"run"}}]}`),
+				Method:    http.MethodPost, Model: "model", OpenAIPath: path,
+				DownstreamProtocol: protocol, Body: []byte(tc.body),
 			})
 			if result != nil && result.Body != nil {
 				defer result.Body.Close()
@@ -332,6 +361,160 @@ func TestToolQuotaExhaustionFailsOverToAnotherChannel(t *testing.T) {
 	}
 	if len(upstream.calls) != 2 || upstream.calls[0] == upstream.calls[1] {
 		t.Fatalf("quota failover calls = %v, want distinct channels", upstream.calls)
+	}
+}
+
+// 明确的上游账号/服务容量拒绝要允许工具请求跨渠道；普通 503 仍不可重放。
+func TestToolServiceRefusalBodyFailsOverToAnotherChannel(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		want bool
+	}{
+		{"no available accounts", `{"error":{"message":"No available accounts"}}`, true},
+		{"service closed", `{"error":{"message":"service_closed"}}`, true},
+		{"upstream returned summary", `{"error":{"message":"upstream returned HTTP 503"}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := &queuedRelay{results: []*relay.Result{
+				response(http.StatusServiceUnavailable, tc.body),
+				response(http.StatusOK, `{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`),
+			}}
+			service, db, _, _ := setupProxy(t, upstream)
+			requestID := "tool-service-refusal-" + strings.ReplaceAll(tc.name, " ", "-")
+			result, _ := service.ForwardWithMeta(t.Context(), Request{
+				RequestID: requestID, Model: "model", Method: http.MethodPost,
+				OpenAIPath: "chat/completions",
+				Body:       []byte(`{"model":"model","messages":[{"role":"user","content":"run"}],"tools":[{"type":"function","function":{"name":"run"}}]}`),
+			})
+			if result != nil && result.Body != nil {
+				defer result.Body.Close()
+			}
+			if tc.want {
+				if result == nil || result.StatusCode != http.StatusOK || len(upstream.calls) != 2 {
+					t.Fatalf("result=%+v calls=%v, want backup success", result, upstream.calls)
+				}
+				snapshot, err := db.DecisionSnapshotForAttempt(requestID, 1)
+				if err != nil || snapshot == nil {
+					t.Fatalf("snapshot=%v err=%v", snapshot, err)
+				}
+				var audit struct {
+					ReplayDecisions []ReplayDecision `json:"replay_decisions"`
+				}
+				if err := json.Unmarshal(snapshot.Payload, &audit); err != nil {
+					t.Fatal(err)
+				}
+				if len(audit.ReplayDecisions) != 1 || !audit.ReplayDecisions[0].AllowCrossChannelFailover ||
+					audit.ReplayDecisions[0].ReasonCode != "explicit_refusal" {
+					t.Fatalf("audit=%+v, want explicit refusal failover", audit.ReplayDecisions)
+				}
+				return
+			}
+			if result == nil || result.StatusCode != http.StatusServiceUnavailable || len(upstream.calls) != 1 {
+				t.Fatalf("result=%+v calls=%v, want one ambiguous 503", result, upstream.calls)
+			}
+		})
+	}
+}
+
+// 402 是执行前的计费拒绝，工具请求也必须切换到下一个渠道。
+func TestToolPaymentRequiredFailsOverToAnotherChannel(t *testing.T) {
+	upstream := &queuedRelay{results: []*relay.Result{
+		response(http.StatusPaymentRequired, `{"error":{"message":"payment required"}}`),
+		response(http.StatusOK, `{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`),
+	}}
+	service, db, _, _ := setupProxy(t, upstream)
+	requestID := "tool-payment-required-failover"
+	result, _ := service.ForwardWithMeta(t.Context(), Request{
+		RequestID: requestID, Model: "model", Method: http.MethodPost,
+		OpenAIPath: "chat/completions",
+		Body:       []byte(`{"model":"model","messages":[{"role":"user","content":"run"}],"tools":[{"type":"function","function":{"name":"run"}}]}`),
+	})
+	if result == nil || result.StatusCode != http.StatusOK {
+		t.Fatalf("result = %+v, want backup channel's 200", result)
+	}
+	if result.Body != nil {
+		_ = result.Body.Close()
+	}
+	if len(upstream.calls) != 2 || upstream.calls[0] == upstream.calls[1] {
+		t.Fatalf("payment-required failover calls = %v, want distinct channels", upstream.calls)
+	}
+
+	snapshot, err := db.DecisionSnapshotForAttempt(requestID, 1)
+	if err != nil || snapshot == nil {
+		t.Fatalf("decision snapshot = %v, err=%v", snapshot, err)
+	}
+	var audit struct {
+		ReplayDecisions []ReplayDecision `json:"replay_decisions"`
+	}
+	if err := json.Unmarshal(snapshot.Payload, &audit); err != nil {
+		t.Fatal(err)
+	}
+	if len(audit.ReplayDecisions) != 1 || !audit.ReplayDecisions[0].AllowCrossChannelFailover ||
+		audit.ReplayDecisions[0].ReasonCode != "explicit_refusal" {
+		t.Fatalf("payment-required cross-channel audit = %+v", audit.ReplayDecisions)
+	}
+}
+
+func TestToolFailoverWithoutAlternativeRecordsNoAlternativeCandidate(t *testing.T) {
+	upstream := &queuedRelay{results: []*relay.Result{
+		response(http.StatusPaymentRequired, `{"error":{"message":"payment required"}}`),
+	}}
+	service, db, highMemberID, lowMemberID := setupProxy(t, upstream)
+	// 删除备用成员，保留单条路由，模拟只有一个绑定渠道的真实配置。
+	if _, err := db.Exec(`DELETE FROM route_members WHERE id=?`, lowMemberID); err != nil {
+		t.Fatal(err)
+	}
+	_ = highMemberID
+	requestID := "tool-no-alternative-candidate"
+	result, _ := service.ForwardWithMeta(t.Context(), Request{
+		RequestID: requestID, Model: "model", Method: http.MethodPost,
+		OpenAIPath: "chat/completions",
+		Body:       []byte(`{"model":"model","messages":[{"role":"user","content":"run"}],"tools":[{"type":"function","function":{"name":"run"}}]}`),
+	})
+	if result != nil && result.Body != nil {
+		defer result.Body.Close()
+	}
+	if result == nil || result.StatusCode != http.StatusPaymentRequired || len(upstream.calls) != 1 {
+		t.Fatalf("result=%+v calls=%v, want one refusal without a second channel", result, upstream.calls)
+	}
+	snapshot, err := db.DecisionSnapshotForAttempt(requestID, 1)
+	if err != nil || snapshot == nil {
+		t.Fatalf("snapshot=%v err=%v", snapshot, err)
+	}
+	var audit struct {
+		ReplayDecisions []ReplayDecision `json:"replay_decisions"`
+	}
+	if err := json.Unmarshal(snapshot.Payload, &audit); err != nil {
+		t.Fatal(err)
+	}
+	if len(audit.ReplayDecisions) != 1 || !audit.ReplayDecisions[0].AllowCrossChannelFailover ||
+		audit.ReplayDecisions[0].ReasonCode != "no_alternative_candidate" {
+		t.Fatalf("audit=%+v, want no_alternative_candidate while policy allows failover", audit.ReplayDecisions)
+	}
+}
+
+// Codex Responses 携带工具时，402 也必须沿用明确拒绝的跨渠道策略。
+func TestResponsesToolPaymentRequiredFailsOverToAnotherChannel(t *testing.T) {
+	upstream := &queuedRelay{results: []*relay.Result{
+		response(http.StatusPaymentRequired, `{"error":{"message":"insufficient balance"}}`),
+		response(http.StatusOK, `{"object":"response","status":"completed","output":[]}`),
+	}}
+	service, _, _, _ := setupProxy(t, upstream)
+	service.SetAdapterRegistry(adapters.NewRegistry(nil))
+	result, _ := service.ForwardWithMeta(t.Context(), Request{
+		RequestID: "responses-tool-payment-required-failover", Model: "model", Method: http.MethodPost,
+		OpenAIPath: "responses", DownstreamProtocol: "responses",
+		Body: []byte(`{"model":"model","input":"run","tools":[{"type":"function","name":"run"}]}`),
+	})
+	if result == nil || result.StatusCode != http.StatusOK {
+		t.Fatalf("result = %+v, want backup channel's 200", result)
+	}
+	if result.Body != nil {
+		_ = result.Body.Close()
+	}
+	if len(upstream.calls) != 2 || upstream.calls[0] == upstream.calls[1] {
+		t.Fatalf("Responses payment-required failover calls = %v, want distinct channels", upstream.calls)
 	}
 }
 

@@ -57,6 +57,16 @@ func TestObservedDeliveryDistinguishesCompleteBrokenAndCanceled(t *testing.T) {
 			if err := db.QueryRow(`SELECT completion_outcome FROM proxy_logs WHERE request_id=?`, tc.name).Scan(&logOutcome); err != nil {
 				t.Fatal(err)
 			}
+			if tc.name == "broken" {
+				var status int
+				var brief, detail string
+				if err := db.QueryRow(`SELECT status, error_brief, error_detail FROM proxy_logs WHERE request_id=?`, tc.name).Scan(&status, &brief, &detail); err != nil {
+					t.Fatal(err)
+				}
+				if status != 200 || brief != "stream_interrupted" || detail != "upstream_stream_interrupted" {
+					t.Fatalf("broken stream log = status %d brief %q detail %q", status, brief, detail)
+				}
+			}
 			if outcome != tc.want || logOutcome != tc.want {
 				t.Fatalf("outcome=%s log=%s want %s", outcome, logOutcome, tc.want)
 			}

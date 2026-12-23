@@ -1790,6 +1790,7 @@ export const zh: Dict = {
   "logsPage.replayWillFailover": "允许跨渠道重试（如仍有可用渠道）",
   "logsPage.replayStopped": "跨渠道重试未获准",
   "logsPage.replayReason.cross_channel_retry_allowed": "满足跨渠道重试策略（仍需存在可用渠道）",
+  "logsPage.replayReason.no_alternative_candidate": "请求允许切换，但当前没有其他可用渠道",
   "logsPage.replayReason.existing_retry_policy": "当前请求可按既有策略重发同一 Key",
   "logsPage.replayReason.key_rotation_after_refusal": "当前失败允许尝试 Key 池中的下一个密钥",
   "logsPage.replayReason.same_key_retry_budget_exhausted": "同一 Key 的重发次数已用完",
@@ -1832,6 +1833,7 @@ export const zh: Dict = {
   "requestDiagnostics.protocol": "上游协议",
   "requestDiagnostics.latency": "总耗时",
   "requestDiagnostics.stream": "流式请求",
+  "requestDiagnostics.streamCompletion": "流完成状态",
   "requestDiagnostics.client": "客户端来源",
   "requestDiagnostics.userAgent": "User-Agent",
   "requestDiagnostics.session": "会话编号",
@@ -1917,6 +1919,7 @@ export const zh: Dict = {
   "logsPage.stat.p99": "99% 请求不超过",
   "logsPage.duration": "耗时",
   "logsPage.durationTotal": "总耗时",
+  "logsPage.streamCompletionFailed": "流未完成",
   "logsPage.latency": "延迟",
   "logsPage.outputTps": "输出 TPS",
   "logsPage.requestType": "类型",
@@ -3649,6 +3652,9 @@ export const zh: Dict = {
   "ops.errorRules.stop": "停止重试",
   "ops.errorRules.transportRisk":
     "仅对尚未向客户端输出的对话和补全请求尝试直接换渠道。上游可能已执行工具或计费，重发可能导致重复执行或扣费。",
+  "ops.errorRules.toolFailoverRisk":
+    "对携带工具的请求，强制故障转移可能重复执行工具或重复计费；仅在该错误能确认发生在执行前，或你接受该风险时使用。",
+  "ops.errorRules.failoverRiskBadge": "工具重复执行风险",
   "ops.errorRules.hint":
     "状态码可填写具体 4xx/5xx；0 仍表示任意 4xx。按错误内容关键词匹配：透传或改写会停止故障转移；“匹配后故障转移”会允许该错误按请求安全策略切换渠道并记录故障；“跳过监控”会继续故障转移但不触发冷却和失败计数。Responses 的 503 只有命中关键词规则且选择其中一个继续故障转移的动作才会切换渠道；未匹配的 503 不会跨渠道重放。保存后立即生效。",
   "ops.errorRules.empty": "尚无规则；错误按各请求类型的默认重试与故障转移策略处理。",

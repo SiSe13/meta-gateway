@@ -59,6 +59,8 @@ func NewWithClient(client *http.Client) *Relay {
 
 // Result captures the outcome of a relayed request.
 type Result struct {
+	// RequestStarted 标记请求已进入上游 HTTP 发送流程；本地构造/转换拒绝为 false。
+	RequestStarted bool
 	// WrittenWithoutReply 表示传输已进入请求写出阶段但未收到响应；用于保守判断重放风险。
 	WrittenWithoutReply bool
 	// WriteIncomplete 表示已开始上传，但未确认完整写出，不能当作等待响应头超时。
@@ -159,7 +161,7 @@ func (r *Relay) ForwardWithHeaders(ctx context.Context, method, upstreamURL stri
 	if err != nil {
 		attempted := writeAttempted.Load()
 		return &Result{
-			LatencyMs: latency, WrittenWithoutReply: attempted, WriteIncomplete: attempted && !writeComplete.Load(),
+			RequestStarted: true, LatencyMs: latency, WrittenWithoutReply: attempted, WriteIncomplete: attempted && !writeComplete.Load(),
 			Err: fmt.Errorf("relay: do: %w", err),
 		}
 	}
@@ -168,10 +170,11 @@ func (r *Relay) ForwardWithHeaders(ctx context.Context, method, upstreamURL stri
 		resp.Body = boundErrorBody(resp.Body, errorBodyTimeout)
 	}
 	return &Result{
-		StatusCode: resp.StatusCode,
-		Body:       resp.Body,
-		Header:     resp.Header.Clone(),
-		LatencyMs:  latency,
+		RequestStarted: true,
+		StatusCode:     resp.StatusCode,
+		Body:           resp.Body,
+		Header:         resp.Header.Clone(),
+		LatencyMs:      latency,
 	}
 }
 
