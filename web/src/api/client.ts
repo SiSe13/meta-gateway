@@ -888,6 +888,10 @@ export const api = (client: ApiClient) => ({
   saveAnnouncement: (announcement: Partial<Announcement>) =>
     client.post<Announcement>("/admin/announcements", announcement),
   deleteAnnouncement: (id: number) => client.delete(`/admin/announcements/${id}`),
+  setSiteNewsEnabled: (siteId: number, enabled: boolean) =>
+    client.put<{ site_id: number; enabled: boolean }>(`/admin/site-news/sites/${siteId}`, {
+      enabled,
+    }),
   unifyApply: (groups: UnifyGroup[], deleteOriginals = true) =>
     client.post<UnifyApplyResult>("/admin/models/unify/apply", {
       // Removing the originals is what actually unifies a name: a parked

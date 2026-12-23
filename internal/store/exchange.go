@@ -291,6 +291,12 @@ func importExchangeItem(ctx context.Context, tx *sql.Tx, item ExchangeImportItem
 	if err != nil {
 		return 0, "", fmt.Errorf("exchange channel id: %w", err)
 	}
+	if _, err := tx.ExecContext(ctx, `UPDATE sites SET site_news_enabled = 1, updated_at = datetime('now')
+		WHERE id = ? AND site_news_enabled = 0
+		  AND NOT EXISTS (SELECT 1 FROM channels WHERE site_id = ? AND id <> ?)`,
+		siteID, siteID, channelID); err != nil {
+		return 0, "", fmt.Errorf("exchange channel site news: %w", err)
+	}
 	return channelID, "created", nil
 }
 
@@ -390,7 +396,17 @@ func reattachOrphanFingerprint(ctx context.Context, tx *sql.Tx, credentialID int
 	if err != nil {
 		return 0, fmt.Errorf("exchange orphan channel create: %w", err)
 	}
-	return res.LastInsertId()
+	channelID, err = res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE sites SET site_news_enabled = 1, updated_at = datetime('now')
+		WHERE id = ? AND site_news_enabled = 0
+		  AND NOT EXISTS (SELECT 1 FROM channels WHERE site_id = ? AND id <> ?)`,
+		siteID, siteID, channelID); err != nil {
+		return 0, fmt.Errorf("exchange orphan site news: %w", err)
+	}
+	return channelID, nil
 }
 
 func updateExchangeAsset(ctx context.Context, tx *sql.Tx, credentialID, channelID int64, item ExchangeImportItem, preserveSecret bool) error {

@@ -370,7 +370,9 @@ func (db *DB) ListUnusedSites() ([]domain.Site, error) {
 // DeleteUnusedSite removes a site nothing routes through. The check is repeated
 // inside the statement rather than trusted from the caller: a channel created
 // between the listing and the delete would otherwise be silently cascaded away
-// (the site_id foreign keys are ON DELETE CASCADE).
+// (the site_id foreign keys are ON DELETE CASCADE). The stored announcements
+// are removed in the same transaction because site_announcements has no
+// foreign key to sites.
 func (db *DB) DeleteUnusedSite(siteID int64) (bool, error) {
 	return db.deleteDisconnectedSite(siteID, false)
 }

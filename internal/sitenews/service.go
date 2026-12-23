@@ -91,11 +91,21 @@ type SiteCoverage struct {
 	Reported int `json:"reported"`
 }
 
+// SiteRef identifies one muted upstream site so the console can offer to
+// resume its collection.
+type SiteRef struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
 // Feed is what the console renders.
 type Feed struct {
-	Items       []store.SiteAnnouncement `json:"items"`
-	Sites       SiteCoverage             `json:"sites"`
-	LastFetched string                   `json:"last_fetched,omitempty"`
+	Items []store.SiteAnnouncement `json:"items"`
+	Sites SiteCoverage             `json:"sites"`
+	// DisabledSites are board-readable sites the operator muted. They are not
+	// polled, but stay listed so the console can switch collection back on.
+	DisabledSites []SiteRef `json:"disabled_sites,omitempty"`
+	LastFetched   string    `json:"last_fetched,omitempty"`
 }
 
 // RefreshResult is what one round did, for the manual button and the log.
@@ -121,6 +131,10 @@ func (s *Service) Feed(limit int) (Feed, error) {
 	if err != nil {
 		return Feed{}, err
 	}
+	disabledSites, err := s.disabledSites()
+	if err != nil {
+		return Feed{}, err
+	}
 	siteByID := make(map[int64]domain.Site, len(sites))
 	for _, site := range sites {
 		siteByID[site.ID] = site
@@ -135,9 +149,10 @@ func (s *Service) Feed(limit int) (Feed, error) {
 		return Feed{}, err
 	}
 	return Feed{
-		Items:       items,
-		Sites:       SiteCoverage{Readable: len(sites), Reported: reported},
-		LastFetched: last,
+		Items:         items,
+		Sites:         SiteCoverage{Readable: len(sites), Reported: reported},
+		DisabledSites: disabledSites,
+		LastFetched:   last,
 	}, nil
 }
 
@@ -189,11 +204,36 @@ func (s *Service) readableSites() ([]domain.Site, error) {
 	}
 	out := make([]domain.Site, 0, len(sites))
 	for _, site := range sites {
-		if _, _, ok := boardURL(site); ok {
-			out = append(out, site)
+		if _, _, ok := boardURL(site); !ok || !site.SiteNewsEnabled {
+			continue
 		}
+		out = append(out, site)
 	}
 	return out, nil
+}
+
+// disabledSites lists muted sites that still have a readable notice board.
+func (s *Service) disabledSites() ([]SiteRef, error) {
+	sites, err := s.db.Site.ListNewsSources()
+	if err != nil {
+		return nil, err
+	}
+	disabled := make([]SiteRef, 0)
+	for _, site := range sites {
+		if site.SiteNewsEnabled {
+			continue
+		}
+		if _, _, ok := boardURL(site); ok {
+			disabled = append(disabled, SiteRef{ID: site.ID, Name: site.Name})
+		}
+	}
+	return disabled, nil
+}
+
+// SetSiteEnabled flips the per-site collection switch. It reports false when
+// no site carries that id.
+func (s *Service) SetSiteEnabled(siteID int64, enabled bool) (bool, error) {
+	return s.db.Site.SetSiteNewsEnabled(siteID, enabled)
 }
 
 // boardURL resolves the site's notice board, or reports that it has none.

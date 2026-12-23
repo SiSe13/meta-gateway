@@ -18,8 +18,9 @@ var ErrChannelSiteDisabled = errors.New("cannot enable a channel while its site 
 
 // ChannelStore provides CRUD operations for channels.
 type ChannelStore struct {
-	db            *sql.DB
-	onSiteDeleted func(int64)
+	db             *sql.DB
+	onSiteDeleted  func(int64)
+	onSitesChanged func()
 }
 
 // channelSelectColumns is the one projection of a channel row: exactly the
@@ -452,8 +453,19 @@ func (s *ChannelStore) Create(c *domain.Channel) (int64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("channel create id: %w", err)
 	}
+	if c.SiteID != nil && *c.SiteID > 0 {
+		if _, err := tx.Exec(`UPDATE sites SET site_news_enabled = 1, updated_at = datetime('now')
+			WHERE id = ? AND site_news_enabled = 0
+			  AND NOT EXISTS (SELECT 1 FROM channels WHERE site_id = ? AND id <> ?)`,
+			*c.SiteID, *c.SiteID, id); err != nil {
+			return 0, fmt.Errorf("channel create site news: %w", err)
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("channel create commit: %w", err)
+	}
+	if c.SiteID != nil && *c.SiteID > 0 && s.onSitesChanged != nil {
+		s.onSitesChanged()
 	}
 	return id, nil
 }
@@ -733,6 +745,9 @@ func (s *ChannelStore) Delete(id int64) error {
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("channel delete commit: %w", err)
+	}
+	if siteID > 0 && s.onSitesChanged != nil {
+		s.onSitesChanged()
 	}
 	return nil
 }

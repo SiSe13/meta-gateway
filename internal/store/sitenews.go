@@ -149,7 +149,8 @@ func (db *DB) SiteAnnouncements(limit int) ([]SiteAnnouncement, error) {
 // SiteNewsStatus 按公告列表的范围统计站点数和最近采集时间。
 func (db *DB) SiteNewsStatus() (reported int, lastFetched string, err error) {
 	row := db.QueryRow(`SELECT COUNT(DISTINCT a.site_id), COALESCE(MAX(a.fetched_at),'')
-		FROM site_announcements a JOIN site_news_sources s ON s.id = a.site_id`)
+		FROM site_announcements a JOIN site_news_sources s ON s.id = a.site_id
+		WHERE s.site_news_enabled = 1`)
 	if err := row.Scan(&reported, &lastFetched); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return 0, "", fmt.Errorf("site news: status: %w", err)
 	}
