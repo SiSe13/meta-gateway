@@ -48,7 +48,7 @@ import { formatCost, formatSeconds, formatUnitPrice } from "../lib/format";
 import { positiveId } from "../lib/positiveId";
 import { downloadText, timestampedName, toCSV } from "../lib/csv";
 import { LiveTracePanel } from "./LiveTracePanel";
-import { buildRequestDiagnostic, safeUpstreamUrl } from "./logs/diagnostic";
+import { buildRequestDiagnostic, logTotalLatencyMs, safeUpstreamUrl } from "./logs/diagnostic";
 
 /** Latency bucket labels mirror store.LatencyBucketBounds (ms upper bounds). */
 const HISTOGRAM_LABELS = [
@@ -1201,7 +1201,10 @@ function RequestDiagnosticView({
               ]
             : []),
           { label: t("requestDiagnostics.ingressPath"), value: diagnosticCode(ingressPath) },
-          { label: t("requestDiagnostics.latency"), value: `${log.latency_ms} ms` },
+          {
+            label: t("requestDiagnostics.latency"),
+            value: `${logTotalLatencyMs(log)} ms`,
+          },
           {
             label: t("common.firstByte"),
             value: log.first_byte_ms == null ? "—" : `${log.first_byte_ms} ms`,
@@ -1613,7 +1616,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
       log.reasoning_effort ?? "",
       log.total_tokens ?? 0,
       `${log.cache_read_tokens ?? 0}/${log.cache_creation_tokens ?? 0}`,
-      t("logsPage.seconds", { n: formatSeconds(log.latency_ms) }),
+      t("logsPage.seconds", { n: formatSeconds(logTotalLatencyMs(log)) }),
       log.first_byte_ms ? t("logsPage.seconds", { n: formatSeconds(log.first_byte_ms) }) : "",
       log.tokens_per_second ?? "",
       log.cost ?? "",
@@ -2176,7 +2179,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                         ) : null}
                         <td className="log-latency-cell">
                           <div
-                            className={`log-latency-stack${log.latency_ms >= 9000 ? " is-slow" : log.latency_ms >= 5000 ? " is-warn" : ""}`}
+                            className={`log-latency-stack${logTotalLatencyMs(log) >= 9000 ? " is-slow" : logTotalLatencyMs(log) >= 5000 ? " is-warn" : ""}`}
                             title={t("logsPage.durationHint")}
                           >
                             <span className="log-latency-line is-first-byte">
@@ -2188,10 +2191,10 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                               </strong>
                             </span>
                             <span
-                              className={`log-latency-line log-duration${log.latency_ms >= 9000 ? " is-slow" : log.latency_ms >= 5000 ? " is-warn" : ""}`}
+                              className={`log-latency-line log-duration${logTotalLatencyMs(log) >= 9000 ? " is-slow" : logTotalLatencyMs(log) >= 5000 ? " is-warn" : ""}`}
                             >
                               <span>{t("logsPage.durationTotal")}</span>
-                              <strong>{formatLatency(log.latency_ms)}</strong>
+                              <strong>{formatLatency(logTotalLatencyMs(log))}</strong>
                             </span>
                             <span className="log-latency-line is-throughput">
                               <span>{t("logsPage.outputTps")}</span>

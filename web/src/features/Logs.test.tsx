@@ -6,7 +6,7 @@ import { I18nProvider } from "../i18n";
 import { SessionProvider, useSession } from "../session";
 import { ToastProvider } from "../toast";
 import { Logs } from "./Logs";
-import { buildRequestDiagnostic } from "./logs/diagnostic";
+import { buildRequestDiagnostic, logTotalLatencyMs } from "./logs/diagnostic";
 
 function LocationProbe() {
   const location = useLocation();
@@ -1077,6 +1077,42 @@ describe("log row drill-down", () => {
 });
 
 describe("diagnostic report builder", () => {
+  it("adds every attempt when reporting total latency", () => {
+    const log = {
+      id: 1,
+      request_id: "req-total-latency",
+      channel_id: 2,
+      model: "m",
+      status: 400,
+      latency_ms: 2523,
+      attempt: 2,
+      created_at: "2026-12-24T06:37:32Z",
+      attempts: [
+        {
+          log_id: 1,
+          attempt: 1,
+          channel_id: 1,
+          model: "m",
+          status: 502,
+          latency_ms: 62169,
+          created_at: "2026-12-24T06:37:32Z",
+        },
+        {
+          log_id: 2,
+          attempt: 2,
+          channel_id: 2,
+          model: "m",
+          status: 400,
+          latency_ms: 2523,
+          created_at: "2026-12-24T06:37:34Z",
+          final: true,
+        },
+      ],
+    };
+    expect(logTotalLatencyMs(log)).toBe(64692);
+    expect(buildRequestDiagnostic(log)).toContain("- Total latency: 64692 ms");
+  });
+
   it("strips credentials, query, and fragment from upstream URLs", () => {
     const report = buildRequestDiagnostic({
       id: 1,

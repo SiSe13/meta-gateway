@@ -18,9 +18,15 @@ function valueOrDash(value: string | number | undefined): string | number {
   return value === undefined || value === "" ? "—" : value;
 }
 
+export function logTotalLatencyMs(log: ProxyLog): number {
+  const hops = log.attempts?.length ? log.attempts : [log];
+  return hops.reduce((total, hop) => total + Math.max(0, hop.latency_ms || 0), 0);
+}
+
 /** A shareable incident summary. Deliberately excludes request bodies and identities. */
 export function buildRequestDiagnostic(log: ProxyLog, noAlternativeCandidate = false): string {
   const hops = log.attempts?.length ? log.attempts : [log];
+  const totalLatency = logTotalLatencyMs(log);
   const lines = [
     "# Balbo request diagnostics",
     `- Request ID: ${valueOrDash(log.request_id)}`,
@@ -33,7 +39,7 @@ export function buildRequestDiagnostic(log: ProxyLog, noAlternativeCandidate = f
     `- Client API: ${valueOrDash(log.path)}`,
     `- Stream: ${log.stream ? "yes" : "no"}`,
     ...(noAlternativeCandidate ? [`- Routing: no other eligible candidate channel`] : []),
-    `- Total latency: ${log.latency_ms} ms`,
+    `- Total latency: ${totalLatency} ms`,
     "",
     "## Upstream attempts",
   ];
