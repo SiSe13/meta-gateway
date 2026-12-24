@@ -62,7 +62,7 @@
 | `OUTBOUND_ALLOW_CIDRS` | 逗号分隔 CIDR | — | — |
 | `OUTBOUND_ALLOW_HOSTS` | 逗号分隔主机名 | — | — |
 | `OUTBOUND_CONNECT_TIMEOUT_SECONDS` | 整数（秒） | 10 | — |
-| `OUTBOUND_HEADER_TIMEOUT_SECONDS` | 整数（秒） | 60 | — |
+| `OUTBOUND_HEADER_TIMEOUT_SECONDS` | 整数（秒） | 90 | — |
 | `OUTBOUND_IMAGE_HEADER_TIMEOUT_SECONDS` | 整数（秒） | 300 | OutboundImageHeaderTimeout is the response-header ceiling for the image endpoints, which are slower by nature and never retried. |
 | `OUTBOUND_MAX_IDLE_CONNS` | 整数 | 512 | OutboundMaxIdleConns is the total outbound idle connection ceiling. |
 | `OUTBOUND_MAX_IDLE_CONNS_PER_HOST` | 整数 | 64 | OutboundMaxIdleConnsPerHost is the per-upstream-host idle connection ceiling. |

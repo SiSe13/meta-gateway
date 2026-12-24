@@ -3285,7 +3285,7 @@ export const zh: Dict = {
   "ops.runtime.outboundConnectTimeoutHint": "建立 TCP/TLS 连接的上限。0 = 部署默认（默认 10）。",
   "ops.runtime.outboundHeaderTimeout": "响应头超时（秒）",
   "ops.runtime.outboundHeaderTimeoutHint":
-    "等待上游响应头的上限（不含流式正文）。0 = 部署默认（默认 60）；正文很慢但不流式的上游要调大。",
+    "等待上游响应头的上限（不含流式正文）。0 = 部署默认（默认 90）；正文很慢但不流式的上游要调大。",
   "ops.runtime.outboundReasoningTimeout": "长推理等待时间（秒）",
   "ops.runtime.outboundReasoningTimeoutHint":
     "xhigh、max、Responses 持续推理和后台请求可延长响应头、首字节和流式空闲等待。0 使用部署默认值（默认 300 秒），最长 3600 秒。持续推理和后台任务不自动重放。",

@@ -51,7 +51,7 @@ curl -s -H "Authorization: Bearer <session_token>" \
 
 | 现象 | 闸门 |
 | --- | --- |
-| 发出请求后很久才有响应头 | `OUTBOUND_HEADER_TIMEOUT_SECONDS`（默认 60s） |
+| 发出请求后很久才有响应头 | `OUTBOUND_HEADER_TIMEOUT_SECONDS`（默认 90s） |
 | 拿到 `200` 后一直没有第一个分片 | 首字节超时（固定 30s） |
 | 非流式慢请求被掐 | 渠道的 `non_stream_timeout_seconds` |
 

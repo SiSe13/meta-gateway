@@ -321,7 +321,7 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	headerTimeout, err := envDurationSeconds("OUTBOUND_HEADER_TIMEOUT_SECONDS", 60, 1, 3600)
+	headerTimeout, err := envDurationSeconds("OUTBOUND_HEADER_TIMEOUT_SECONDS", 90, 1, 3600)
 	if err != nil {
 		return nil, err
 	}

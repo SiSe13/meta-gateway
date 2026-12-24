@@ -20,7 +20,7 @@ flush_interval -1
 
 | 闸门 | 值 | 作用点 | 触发后的行为 |
 | --- | --- | --- | --- |
-| 上游响应头超时 | `OUTBOUND_HEADER_TIMEOUT_SECONDS`，默认 60s | 发出请求 → 收到响应头 | 该次尝试判定失败，按重试预算换渠道 |
+| 上游响应头超时 | `OUTBOUND_HEADER_TIMEOUT_SECONDS`，默认 90s | 发出请求 → 收到响应头 | 该次尝试判定失败，按重试预算换渠道 |
 | 首字节超时 | 默认 30s | 收到 `200` 响应头 → 第一个流式分片 | 判定为「卡死的 200 流」，该次尝试失败 |
 | Responses 语义停滞 | 默认 10m | `response.created` / keepalive 之后 → 下一个实际响应事件 | 发送 `response.failed`、记为失败并触发渠道故障保护 |
 | SSE 保活间隔 | 固定 15s | 流式过程中网关与客户端之间 | 注入一帧 SSE 注释 `: keepalive` |

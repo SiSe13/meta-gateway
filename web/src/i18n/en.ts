@@ -3576,7 +3576,7 @@ export const en: Dict = {
   "ops.runtime.outboundConnectTimeoutHint": "TCP/TLS connect ceiling. 0 = deployment default (10).",
   "ops.runtime.outboundHeaderTimeout": "Response-header timeout (s)",
   "ops.runtime.outboundHeaderTimeoutHint":
-    "How long to wait for upstream response headers (streaming bodies are not covered). 0 = deployment default (60); raise it for a slow non-streaming upstream.",
+    "How long to wait for upstream response headers (streaming bodies are not covered). 0 = deployment default (90); raise it for a slow non-streaming upstream.",
   "ops.runtime.outboundReasoningTimeout": "Long reasoning wait (s)",
   "ops.runtime.outboundReasoningTimeoutHint":
     "Extends header, first-byte and stream idle waits for xhigh, max, persistent reasoning and background Responses. 0 uses the deployment default (300 seconds). Maximum 3600 seconds. Persistent and background tasks are never replayed automatically.",
