@@ -739,7 +739,8 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 				}
 				if responsesPassthroughFallback && !responsesFallbackTried {
 					responsesInputMismatch = s.responsesInputFallback(req, candidate.Channel.ID, result) ||
-						s.responsesToolVariantFallback(req, requestBody, candidate.Channel.ID, result)
+						s.responsesToolVariantFallback(req, requestBody, candidate.Channel.ID, result) ||
+						responsesUnsupportedFieldRefusal(result)
 					// 语法约束 custom 工具被明确拒绝是发送前的形状拒绝：不转 Chat 丢工具，
 					// 保留原始请求，让下一渠道按原生 Responses 形状接手。
 					responsesToolShapeRefused = !responsesInputMismatch &&

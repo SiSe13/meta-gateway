@@ -70,6 +70,7 @@ func TestReplayRiskStopReasonMatrix(t *testing.T) {
 		{"tool 429 refusal", toolRequest, response(http.StatusTooManyRequests, ""), false, ""},
 		{"tool auth refusal", toolRequest, response(http.StatusUnauthorized, ""), false, ""},
 		{"tool 400 explicit validation refusal", toolRequest, response(http.StatusBadRequest, `{"error":{"code":"invalid_request","message":"missing required parameter"}}`), false, ""},
+		{"tool 400 unsupported prompt cache key", toolRequest, response(http.StatusBadRequest, `{"error":{"code":"invalid_request_error","message":"Responses field 'prompt_cache_key' requires unsupported platform state"}}`), false, ""},
 		{"tool 422 validation refusal", toolRequest, response(http.StatusUnprocessableEntity, `{"error":{"code":"invalid_parameter","message":"invalid tools shape"}}`), false, ""},
 		{"tool 415 media refusal", toolRequest, response(http.StatusUnsupportedMediaType, `{"error":{"message":"unsupported content type"}}`), false, ""},
 		{"tool 503 no available accounts refusal", toolRequest, response(http.StatusServiceUnavailable, `{"error":{"message":"No available accounts"}}`), false, ""},

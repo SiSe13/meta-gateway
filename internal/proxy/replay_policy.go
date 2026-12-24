@@ -370,6 +370,7 @@ func explicitRefusalBody(result *relay.Result) bool {
 		"invalid request", "invalid parameter", "invalid value",
 		"missing required", "unsupported parameter", "unsupported value",
 		"unknown parameter", "model not found", "unknown model", "no such model",
+		"requires unsupported platform state",
 		"context length", "request too large",
 		"tools are not supported", "function calling is not supported",
 		"tool is not supported", "method not allowed", "endpoint not found",

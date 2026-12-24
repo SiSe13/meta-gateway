@@ -1379,6 +1379,40 @@ func TestResponsesGrammarToolRefusalFailsOverNatively(t *testing.T) {
 	}
 }
 
+// prompt_cache_key 的平台状态拒绝是 Responses 字段不兼容，应在同一渠道回退到 Chat。
+func TestResponsesPromptCacheKeyRefusalFailsOverNatively(t *testing.T) {
+	const promptCacheRejection = `{"error":{"code":"invalid_request_error","message":"Responses field 'prompt_cache_key' requires unsupported platform state"}}`
+	const success = `{"object":"response","status":"completed","output":[]}`
+	const body = `{"model":"model","input":"hi","prompt_cache_key":"cache-session"}`
+
+	upstream := &queuedRelay{results: []*relay.Result{
+		response(http.StatusBadRequest, promptCacheRejection),
+		response(http.StatusOK, success),
+	}}
+	service, _, _, _ := setupProxy(t, upstream)
+	service.SetAdapterRegistry(adapters.NewRegistry(nil))
+	service.SetChannelRetryTimes(0)
+
+	result, _ := service.ForwardWithMeta(t.Context(), Request{
+		RequestID:          "responses-prompt-cache-refusal",
+		Method:             http.MethodPost,
+		Model:              "model",
+		OpenAIPath:         "responses",
+		DownstreamProtocol: "responses",
+		Body:               []byte(body),
+	})
+	if result != nil && result.Body != nil {
+		defer result.Body.Close()
+	}
+	if result == nil || result.StatusCode != http.StatusOK ||
+		len(upstream.calls) != 2 ||
+		upstream.calls[1] != "https://high.example/v1/chat/completions" ||
+		strings.Contains(string(upstream.bodies[1]), "prompt_cache_key") {
+		t.Fatalf("result=%+v calls=%v bodies=%s, want same-channel Chat fallback without the rejected field",
+			result, upstream.calls, upstream.bodies)
+	}
+}
+
 // TestResponsesFallbackOnceOnly guards the fallback against loops: a 404 on
 // the translated attempt is a channel failure, not another fallback.
 func TestResponsesFallbackOnceOnly(t *testing.T) {

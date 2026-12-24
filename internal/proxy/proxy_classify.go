@@ -201,6 +201,19 @@ func (s *Service) responsesInputFallback(req Request, channelID int64, result *r
 	return true
 }
 
+// Responses 字段被上游明确判定为当前平台不支持时，属于发送前的协议形状
+// 拒绝；当请求本身可无损转为 Chat 时，应在同一渠道改走 Chat 兼容路径。
+func responsesUnsupportedFieldRefusal(result *relay.Result) bool {
+	if result == nil || result.Err != nil || result.StatusCode != http.StatusBadRequest {
+		return false
+	}
+	text := strings.ToLower(modelNotFoundText(result))
+	return strings.Contains(text, "prompt_cache_key") &&
+		(strings.Contains(text, "unsupported platform state") ||
+			strings.Contains(text, "unsupported platform") ||
+			strings.Contains(text, "not supported"))
+}
+
 // 仅把上游明确拒绝 Responses 工具类型的无状态请求协商为 Chat。
 func (s *Service) responsesToolVariantFallback(req Request, body []byte, channelID int64, result *relay.Result) bool {
 	if result == nil || result.Err != nil || req.Method != http.MethodPost ||
