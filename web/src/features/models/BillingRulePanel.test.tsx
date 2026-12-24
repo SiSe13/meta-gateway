@@ -315,7 +315,7 @@ it("uses the browser IANA zone for a new rule instead of the server's UTC defaul
   render(wrap(<BillingRulePanel model="m" />));
   await screen.findByText("Unpriced");
   toggle(document.querySelector("details.billing-change") as HTMLDetailsElement, true);
-  expect(await screen.findByLabelText("Billing timezone")).toHaveValue("Asia/Shanghai");
+  expect(screen.queryByLabelText("Billing timezone")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /How it is charged/ }));
   fireEvent.click(await screen.findByRole("option", { name: "Custom price" }));
   expect(await screen.findByLabelText("Billing timezone")).toHaveValue("Asia/Shanghai");
@@ -352,6 +352,11 @@ it("keeps the server's effective timezone when a rule is already in force", asyn
     ),
   );
   render(wrap(<BillingRulePanel model="m" />));
+  await screen.findByText(/Charging now/);
+  toggle(document.querySelector("details.billing-change") as HTMLDetailsElement, true);
+  expect(screen.queryByLabelText("Billing timezone")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /How it is charged/ }));
+  fireEvent.click(await screen.findByRole("option", { name: "Custom price" }));
   expect(await screen.findByLabelText("Billing timezone")).toHaveValue("UTC");
   resolved.mockRestore();
 });

@@ -406,16 +406,18 @@ function BillingEditor({
           (raw, i) =>
             !invalidNumber(raw, i < 2 && draft.tiers.filter((x) => !blankTier(x)).length === 0),
         )));
-  try {
-    new Intl.DateTimeFormat(undefined, { timeZone: draft.timezone }).format();
-  } catch {
-    valid = false;
+  if (draft.state === "explicit") {
+    try {
+      new Intl.DateTimeFormat(undefined, { timeZone: draft.timezone }).format();
+    } catch {
+      valid = false;
+    }
   }
   const submit = () => {
     const rule: BillingRule = {
       state: draft.state,
       mode: draft.mode,
-      timezone: draft.timezone,
+      timezone: draft.state === "explicit" ? draft.timezone : initial.timezone,
       source: "manual",
       revision,
     };
@@ -639,12 +641,14 @@ function BillingEditor({
               <p className="field-hint">{t("billing.presenceHint")}</p>
             </>
           ) : null}
-          <Field label={t("billing.timezone")}>
-            <HeroInput
-              value={draft.timezone}
-              onChange={(e) => setDraft({ ...draft, timezone: e.target.value })}
-            />
-          </Field>
+          {draft.state === "explicit" ? (
+            <Field label={t("billing.timezone")}>
+              <HeroInput
+                value={draft.timezone}
+                onChange={(e) => setDraft({ ...draft, timezone: e.target.value })}
+              />
+            </Field>
+          ) : null}
           {draft.state === "explicit" ? (
             <details className="billing-advanced">
               <summary>{t("billing.advanced")}</summary>
