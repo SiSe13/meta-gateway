@@ -293,6 +293,69 @@ it("promotes a legacy Local timezone into a supported IANA zone", async () => {
   );
 });
 
+it("uses the browser IANA zone for a new rule instead of the server's UTC default", async () => {
+  const resolved = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(
+    (() =>
+      ({
+        format: () => "",
+        resolvedOptions: () => ({ timeZone: "Asia/Shanghai" }),
+      }) as unknown as Intl.DateTimeFormat) as unknown as typeof Intl.DateTimeFormat,
+  );
+  const original = fetch;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string, init?: RequestInit) =>
+      path.startsWith("/admin/billing-rule") && !init?.method
+        ? new Response(JSON.stringify({ ...view, effective_state: "unpriced" }), {
+            status: 200,
+          })
+        : original(path, init),
+    ),
+  );
+  render(wrap(<BillingRulePanel model="m" />));
+  await screen.findByText("Unpriced");
+  toggle(document.querySelector("details.billing-change") as HTMLDetailsElement, true);
+  expect(await screen.findByLabelText("Billing timezone")).toHaveValue("Asia/Shanghai");
+  fireEvent.click(screen.getByRole("button", { name: /How it is charged/ }));
+  fireEvent.click(await screen.findByRole("option", { name: "Custom price" }));
+  expect(await screen.findByLabelText("Billing timezone")).toHaveValue("Asia/Shanghai");
+  fireEvent.change(screen.getByLabelText("Ordinary input (USD / 1M tokens)"), {
+    target: { value: "3" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect((calls[0]!.body.rule as Record<string, unknown>).timezone).toBe("Asia/Shanghai");
+  resolved.mockRestore();
+});
+
+it("keeps the server's effective timezone when a rule is already in force", async () => {
+  const resolved = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(
+    (() =>
+      ({
+        format: () => "",
+        resolvedOptions: () => ({ timeZone: "Asia/Shanghai" }),
+      }) as unknown as Intl.DateTimeFormat) as unknown as typeof Intl.DateTimeFormat,
+  );
+  const original = fetch;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string, init?: RequestInit) =>
+      path.startsWith("/admin/billing-rule") && !init?.method
+        ? new Response(
+            JSON.stringify({
+              ...view,
+              effective_state: "explicit",
+              effective_rates: { ...view.effective_rates, timezone: "UTC" },
+            }),
+          )
+        : original(path, init),
+    ),
+  );
+  render(wrap(<BillingRulePanel model="m" />));
+  expect(await screen.findByLabelText("Billing timezone")).toHaveValue("UTC");
+  resolved.mockRestore();
+});
+
 it("edits the model multiplier without altering a member rule", async () => {
   render(wrap(<BillingRulePanel model="m" memberId={17} />));
   // The multiplier control sits with the price it scales, so it appears once

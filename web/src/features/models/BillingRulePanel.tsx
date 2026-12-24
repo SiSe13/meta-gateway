@@ -48,6 +48,19 @@ const tokenFields = [
 const fieldLabels = ["billing.input", "billing.output", "billing.cacheRead", "billing.cacheWrite"];
 const amount = (raw: string) => (raw.trim() === "" ? undefined : Number(raw));
 
+function localBillingTimezone(): string {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  try {
+    if (zone) {
+      new Intl.DateTimeFormat(undefined, { timeZone: zone }).format();
+      return zone;
+    }
+  } catch {
+    // Fall through to the portable UTC fallback below.
+  }
+  return "UTC";
+}
+
 export function BillingRuleDialog({ onClose, ...target }: Target & { onClose: () => void }) {
   const { t } = useI18n();
   const [dirty, setDirty] = useState(false);
@@ -331,10 +344,12 @@ function BillingEditor({
       ),
       fee: String(r?.per_request ?? rates.per_request),
       timezone:
-        r?.timezone ??
-        (rates.timezone && rates.timezone !== "Local"
-          ? rates.timezone
-          : Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"),
+        r?.timezone ||
+        (view.effective_state === "unpriced"
+          ? localBillingTimezone()
+          : rates.timezone && rates.timezone !== "Local"
+            ? rates.timezone
+            : localBillingTimezone()),
       tiers: r?.tiers ?? view.tiers ?? [],
       windows: r?.windows ?? view.windows ?? [],
     };
