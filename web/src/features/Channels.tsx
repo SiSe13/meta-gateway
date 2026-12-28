@@ -27,7 +27,7 @@ import { useToast } from "../toast";
 import { formatErrorMessage } from "../formatError";
 import { useSession } from "../session";
 
-import { channelHealthState, channelNeedsAttention, isChannelReady } from "./channelHealth";
+import { channelHealthRank, channelNeedsAttention, isChannelReady } from "./channelHealth";
 import { ChannelDetail } from "./channels/ChannelDetail";
 import {
   isMissingAPIKey,
@@ -667,23 +667,11 @@ export function Channels() {
       Date.parse(siteById.get(channel.site_id ?? 0)?.created_at ?? "") ||
       Date.parse(channel.created_at) ||
       0;
-    const healthRank = (overview: ChannelOverview) => {
-      switch (channelHealthState(overview)) {
-        case "healthy":
-          return 0;
-        case "unknown":
-          return 1;
-        case "degraded":
-          return 2;
-        case "unhealthy":
-          return 3;
-        case "disabled":
-          return 4;
-      }
-    };
     filtered.sort(
       (a, b) =>
-        healthRank(a) - healthRank(b) || createdAt(b) - createdAt(a) || b.channel.id - a.channel.id,
+        channelHealthRank(a) - channelHealthRank(b) ||
+        createdAt(b) - createdAt(a) ||
+        b.channel.id - a.channel.id,
     );
     const ordered = sortChannelsByPin(filtered, (overview) => String(overview.channel.id));
     return stageMessage

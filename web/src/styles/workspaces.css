@@ -1942,6 +1942,32 @@
 .cockpit-chart-title strong { white-space: nowrap; }
 .chart-window-caption { margin-left: auto; font: 11px var(--font); color: var(--muted); font-variant-numeric: tabular-nums; }
 .model-rank-meta strong.is-warn { color: var(--danger, #b42318); }
+/* 双列布局下日志面板也可能很窄，按列表实际宽度为模型名留出整行。 */
+.cockpit-log-list { container-type: inline-size; }
+@container (max-width: 480px) {
+  .cockpit-log-item {
+    display: grid;
+    grid-template-columns: 6px minmax(0, 1fr);
+    gap: 5px 8px;
+    padding-inline: 8px;
+  }
+  .cockpit-log-status {
+    align-self: start;
+    margin-top: 6px;
+  }
+  .cockpit-log-model {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 18px;
+  }
+  .cockpit-log-right {
+    grid-column: 2;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+  .cockpit-log-right .mono-value { white-space: nowrap; }
+  .cockpit-log-time { margin-inline-start: auto; }
+}
 .theme-metapi .cockpit-panel-header,
 .theme-metapi .cockpit-chart-header {
   padding: 0 0 16px;

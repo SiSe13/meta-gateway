@@ -38,7 +38,7 @@ import {
   formatTokens,
   relativeTime,
 } from "../lib/format";
-import { channelHealthState } from "./channelHealth";
+import { channelHealthRank, channelHealthState } from "./channelHealth";
 import { SiteNewsPanel } from "./SiteNewsPanel";
 
 /** Bucket labels are formatted here so they follow the viewer's timezone. */
@@ -358,6 +358,16 @@ export function DashboardView({
     const healthy = all.filter((c) => channelHealthState(c) === "healthy").length;
     return { total: all.length, enabled, healthy };
   }, [channels.data]);
+  const orderedChannels = useMemo(() => {
+    const list = [...(channels.data ?? [])];
+    list.sort(
+      (a, b) =>
+        channelHealthRank(a) - channelHealthRank(b) ||
+        (Date.parse(b.channel.created_at) || 0) - (Date.parse(a.channel.created_at) || 0) ||
+        b.channel.id - a.channel.id,
+    );
+    return list;
+  }, [channels.data]);
 
   const summary = rangeSummary.data;
   const matrix = (zoom ? zoomSummary.data : undefined) ?? summary;
@@ -596,7 +606,7 @@ export function DashboardView({
                     </span>
                   </div>
                   <ul className="cockpit-channel-list">
-                    {(channels.data ?? []).map((c) => {
+                    {orderedChannels.map((c) => {
                       const health = channelHealthState(c);
                       const tone =
                         health === "healthy"

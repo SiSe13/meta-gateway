@@ -60,13 +60,23 @@ function renderDashboard(initialEntry = "/") {
           { model: "gemini-flash", requests: 4, total_tokens: 400, cost: 0.4, failed: 0 },
         ];
       } else if (path === "/admin/channels/overview") {
-        body = [
-          {
-            channel: { id: 1, name: "relay-a", status: "enabled" },
-            member_count: 0,
-            enabled_members: 0,
-            healthy_members: 0,
+        const relay = (id: number, health: string, date: string) => ({
+          channel: {
+            id,
+            name: `relay-${health}-${id}`,
+            status: health === "disabled" ? "disabled" : "enabled",
+            created_at: `${date}T00:00:00Z`,
           },
+          health_state: health,
+        });
+        body = [
+          relay(1, "degraded", "2026-09-17"),
+          relay(7, "healthy", "2026-09-11"),
+          relay(2, "healthy", "2026-09-16"),
+          relay(3, "unhealthy", "2026-09-15"),
+          relay(4, "disabled", "2026-09-14"),
+          relay(5, "unknown", "2026-09-13"),
+          relay(6, "healthy", "2026-09-16"),
         ];
       } else if (path === "/admin/channels" || path === "/admin/downstream-keys") {
         body = [];
@@ -144,6 +154,20 @@ describe("dashboard time range", () => {
     expect(screen.queryByText("#54")).not.toBeInTheDocument();
     expect(screen.getByText("0.900 s")).toBeInTheDocument();
     expect(screen.queryByText("900ms")).not.toBeInTheDocument();
+  });
+
+  it("orders channels by health, then newest first and highest ID for ties", async () => {
+    renderDashboard();
+    const links = await screen.findAllByRole("link", { name: /^relay-/ });
+    expect(links.map((link) => link.textContent)).toEqual([
+      "relay-healthy-6",
+      "relay-healthy-2",
+      "relay-healthy-7",
+      "relay-unknown-5",
+      "relay-degraded-1",
+      "relay-unhealthy-3",
+      "relay-disabled-4",
+    ]);
   });
 
   it("re-anchors every windowed query when a preset is picked", async () => {

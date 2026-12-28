@@ -70,6 +70,22 @@ export function channelHealthState(overview: ChannelOverview): ChannelHealthStat
   return "unknown";
 }
 
+/** Stable display order shared by the dashboard and channel management page. */
+export function channelHealthRank(overview: ChannelOverview): number {
+  switch (channelHealthState(overview)) {
+    case "healthy":
+      return 0;
+    case "unknown":
+      return 1;
+    case "degraded":
+      return 2;
+    case "unhealthy":
+      return 3;
+    case "disabled":
+      return 4;
+  }
+}
+
 /**
  * Returns the credential-layer verdict (access_token/session probes). The
  * backend derives account_state from last_account_probe_*; the fallback only
