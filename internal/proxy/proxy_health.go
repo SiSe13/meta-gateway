@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/lan/balbo/internal/domain"
@@ -198,6 +199,9 @@ func (s *Service) recordAttempt(req Request, candidate domain.RoutingCandidate, 
 	if failedAttempt && errorBrief == "" {
 		errorBrief = category
 	}
+	if isUpstreamConcurrencyLimit(result) {
+		errorBrief = "upstream_concurrency_limit"
+	}
 	logID, err := s.db.ProxyLog.Insert(&domain.ProxyLog{
 		RequestID: req.RequestID,
 		ChannelID: candidate.Channel.ID,
@@ -215,13 +219,18 @@ func (s *Service) recordAttempt(req Request, candidate domain.RoutingCandidate, 
 			}
 			return "traffic"
 		}(),
-		Model:                 req.Model,
-		UpstreamModel:         req.UpstreamModel,
-		UpstreamURL:           req.UpstreamURLActual,
-		UpstreamProtocol:      req.UpstreamProtocolActual,
-		ClientIP:              req.ClientIP,
-		Status:                status,
-		LatencyMs:             result.LatencyMs,
+		Model:            req.Model,
+		UpstreamModel:    req.UpstreamModel,
+		UpstreamURL:      req.UpstreamURLActual,
+		UpstreamProtocol: req.UpstreamProtocolActual,
+		ClientIP:         req.ClientIP,
+		Status:           status,
+		LatencyMs:        result.LatencyMs,
+		// Start every attempt row without a whole-request value. ForwardWithMeta
+		// stamps ElapsedMs onto its named final result; recordAttempt only sees
+		// that value on the final return path, never on earlier failover hops.
+		ElapsedMs:             result.ElapsedMs,
+		QueueMs:               result.QueueMs,
 		Attempt:               attempt,
 		KeyRetries:            req.KeyRetries,
 		ErrorBrief:            errorBrief,
@@ -269,7 +278,28 @@ func attemptErrorDetail(result *relay.Result) string {
 	if result == nil || result.Err != nil || result.StatusCode < http.StatusBadRequest {
 		return ""
 	}
+	if isUpstreamConcurrencyLimit(result) {
+		return "upstream reported that its concurrency limit was reached"
+	}
 	return fmt.Sprintf("upstream returned HTTP %d", result.StatusCode)
+}
+
+// isUpstreamConcurrencyLimit recognizes a small set of refusal phrases while
+// keeping the raw upstream body out of persisted logs.
+func isUpstreamConcurrencyLimit(result *relay.Result) bool {
+	if result == nil || result.Err != nil || result.StatusCode < http.StatusBadRequest {
+		return false
+	}
+	text := strings.ToLower(upstreamErrorText(result))
+	for _, marker := range []string{
+		"concurrency limit", "concurrent request limit", "too many concurrent",
+		"您已达到并发上限", "达到并发上限", "并发请求数已达上限",
+	} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // RecordUsage persists metered tokens for a completed relay response.
@@ -322,19 +352,20 @@ func (s *Service) RecordUsage(req Request, channelID int64, status int, tokens u
 	// Billing: local unit prices × model ratio, computed and persisted at
 	// record time so bills are stable even if prices are edited later.
 	record := &domain.UsageRecord{
-		UserID:              req.UserID,
-		RequestID:           req.RequestID,
-		DownstreamKeyID:     req.DownstreamKeyID,
-		ChannelID:           channelID,
-		Model:               req.Model,
-		Path:                req.OpenAIPath,
-		Stream:              req.Stream,
-		PromptTokens:        tokens.PromptTokens,
-		CompletionTokens:    tokens.CompletionTokens,
-		TotalTokens:         total,
-		CacheReadTokens:     tokens.CacheReadTokens,
-		CacheCreationTokens: tokens.CacheCreationTokens,
-		Status:              status,
+		UserID:                  req.UserID,
+		RequestID:               req.RequestID,
+		DownstreamKeyID:         req.DownstreamKeyID,
+		ChannelID:               channelID,
+		Model:                   req.Model,
+		Path:                    req.OpenAIPath,
+		Stream:                  req.Stream,
+		PromptTokens:            tokens.PromptTokens,
+		CompletionTokens:        tokens.CompletionTokens,
+		TotalTokens:             total,
+		PromptIncludesCacheRead: tokens.PromptIncludesCacheRead,
+		CacheReadTokens:         tokens.CacheReadTokens,
+		CacheCreationTokens:     tokens.CacheCreationTokens,
+		Status:                  status,
 	}
 	// Tenant group for group-quota accrual (same transaction).
 	if req.DownstreamKeyID > 0 && s.db.DownstreamKey != nil {

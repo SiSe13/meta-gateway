@@ -1129,6 +1129,49 @@ func TestPreserveTruncatesErrorBodyOnly(t *testing.T) {
 	}
 }
 
+func TestPreserveKeepsAttemptTimingMetadata(t *testing.T) {
+	original := response(http.StatusServiceUnavailable, `{"error":"retry"}`)
+	original.RequestStarted = true
+	original.WrittenWithoutReply = true
+	original.WriteIncomplete = true
+	original.QueueMs = 700
+	original.FirstByteMs = 2100
+	original.LatencyMs = 900
+
+	preserved := preserve(original)
+	if !preserved.RequestStarted || !preserved.WrittenWithoutReply || !preserved.WriteIncomplete {
+		t.Fatalf("transport flags were lost: %+v", preserved)
+	}
+	if preserved.QueueMs != 700 || preserved.FirstByteMs != 2100 || preserved.LatencyMs != 900 {
+		t.Fatalf("timing metadata was lost: %+v", preserved)
+	}
+}
+
+func TestResultErrorKeepsAttemptMetadata(t *testing.T) {
+	original := response(http.StatusOK, `{"ok":true}`)
+	original.RequestStarted = true
+	original.WrittenWithoutReply = true
+	original.WriteIncomplete = true
+	original.AttemptLogID = 81
+	original.QueueMs = 640
+	original.FirstByteMs = 1800
+	original.LatencyMs = 1200
+
+	failed := resultError(original, http.StatusBadGateway, io.ErrUnexpectedEOF)
+	if failed.StatusCode != http.StatusBadGateway || !errors.Is(failed.Err, io.ErrUnexpectedEOF) {
+		t.Fatalf("failure result = %+v", failed)
+	}
+	if failed.Body != nil {
+		t.Fatal("failure result must not retain the consumed body")
+	}
+	if failed.AttemptLogID != 81 || !failed.RequestStarted || !failed.WrittenWithoutReply || !failed.WriteIncomplete {
+		t.Fatalf("attempt metadata was lost: %+v", failed)
+	}
+	if failed.QueueMs != 640 || failed.FirstByteMs != 1800 || failed.LatencyMs != 1200 {
+		t.Fatalf("timing metadata was lost: %+v", failed)
+	}
+}
+
 func TestIsRetryableForChannelUsesPrecompiledRegex(t *testing.T) {
 	cfg := domain.ParseRetryConfig(`{"error_patterns":[{"pattern":"ov[ae]rloaded","regex":true}]}`)
 	if !isRetryableForChannel(0, "provider overloaded", cfg) {

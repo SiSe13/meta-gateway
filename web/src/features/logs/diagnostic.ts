@@ -19,14 +19,40 @@ function valueOrDash(value: string | number | undefined): string | number {
 }
 
 export function logTotalLatencyMs(log: ProxyLog): number {
+  if (typeof log.elapsed_ms === "number" && log.elapsed_ms > 0) {
+    return Math.max(0, log.elapsed_ms);
+  }
+  // Each hop is one serial upstream attempt. The final hop's latency is
+  // completed after body delivery and includes its queue. Earlier hops retain
+  // only their upstream time, so add their separately recorded queue time.
+  if (typeof log.attempts_total_latency_ms === "number") {
+    return Math.max(0, log.attempts_total_latency_ms);
+  }
+  if (!log.attempts?.length) return Math.max(0, log.latency_ms || 0);
+  const hops = log.attempts;
+  return hops.reduce(
+    (total, hop) =>
+      total +
+      Math.max(0, hop.latency_ms || 0) +
+      ("final" in hop && hop.final ? 0 : Math.max(0, hop.queue_ms || 0)),
+    0,
+  );
+}
+
+/** Returns queue time across all serial attempts in this request. */
+export function logQueueMs(log: ProxyLog): number {
+  if (typeof log.attempts_total_queue_ms === "number") {
+    return Math.max(0, log.attempts_total_queue_ms);
+  }
   const hops = log.attempts?.length ? log.attempts : [log];
-  return hops.reduce((total, hop) => total + Math.max(0, hop.latency_ms || 0), 0);
+  return hops.reduce((total, hop) => total + Math.max(0, hop.queue_ms || 0), 0);
 }
 
 /** A shareable incident summary. Deliberately excludes request bodies and identities. */
 export function buildRequestDiagnostic(log: ProxyLog, noAlternativeCandidate = false): string {
   const hops = log.attempts?.length ? log.attempts : [log];
   const totalLatency = logTotalLatencyMs(log);
+  const queueMs = logQueueMs(log);
   const lines = [
     "# Balbo request diagnostics",
     `- Request ID: ${valueOrDash(log.request_id)}`,
@@ -40,6 +66,7 @@ export function buildRequestDiagnostic(log: ProxyLog, noAlternativeCandidate = f
     `- Stream: ${log.stream ? "yes" : "no"}`,
     ...(noAlternativeCandidate ? [`- Routing: no other eligible candidate channel`] : []),
     `- Total latency: ${totalLatency} ms`,
+    ...(queueMs ? [`- Local concurrency queue: ${queueMs} ms`] : []),
     "",
     "## Upstream attempts",
   ];

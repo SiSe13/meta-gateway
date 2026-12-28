@@ -79,6 +79,74 @@ func TestUsageSummaryRangeExcludesOutsideWindow(t *testing.T) {
 	}
 }
 
+// A response that delivered HTTP 200 but failed while streaming must not be
+// presented as a success by the dashboard aggregates.
+func TestUsageSummaryAndSeriesMarkDeliveryFailure(t *testing.T) {
+	db := openTestDB(t)
+	now := time.Now().UTC().Truncate(time.Minute)
+	since := now.Add(-time.Hour)
+	until := now.Add(time.Minute)
+
+	seedUsage(t, db, "delivery-success", "gpt-a", 10, 200, 0.1, now.Add(-10*time.Minute))
+	seedUsage(t, db, "delivery-failed", "gpt-a", 10, 200, 0.1, now.Add(-9*time.Minute))
+	seedUsage(t, db, "legacy", "gpt-a", 10, 200, 0.1, now.Add(-8*time.Minute))
+	seedUsage(t, db, "delivery-canceled", "gpt-a", 10, 200, 0.1, now.Add(-7*time.Minute))
+	seedUsage(t, db, "delivery-pending", "gpt-a", 10, 200, 0.1, now.Add(-6*time.Minute))
+
+	insertLog := func(requestID string, outcome string, latency int) int64 {
+		t.Helper()
+		id, err := db.ProxyLog.Insert(&domain.ProxyLog{
+			RequestID: requestID, ChannelID: 1, Model: "gpt-a",
+			Status: 200, LatencyMs: latency, CompletionOutcome: outcome,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		backdate(t, db, "proxy_logs", id, now.Add(-time.Minute))
+		return id
+	}
+	insertLog("delivery-success", "ok", 100000)
+	finalID := insertLog("delivery-success", "ok", 100)
+	if err := db.ProxyLog.MarkSuperseded("delivery-success", finalID); err != nil {
+		t.Fatal(err)
+	}
+	insertLog("delivery-failed", "failed", 20)
+	insertLog("delivery-canceled", "canceled", 30)
+	insertLog("delivery-pending", "pending", 40)
+
+	summary, err := db.Usage.SummaryRange(store.UsageScope{}, &since, &until)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.RequestCount != 5 || summary.OkCount != 2 ||
+		summary.ServerErrorCount != 0 || summary.OtherCount != 3 {
+		t.Fatalf("summary = %+v, want 5 requests / 2 ok / 3 incomplete deliveries", summary)
+	}
+	if summary.AvgLatencyMs != 100 {
+		t.Fatalf("avg latency = %d, want 100 (failed delivery must be excluded)", summary.AvgLatencyMs)
+	}
+
+	series, err := db.Usage.Series(store.UsageScope{}, since, until, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var failed int
+	for _, value := range series.Failed {
+		failed += value
+	}
+	if failed != 3 {
+		t.Fatalf("series failed count = %d, want 3", failed)
+	}
+
+	rows, err := db.Usage.TopModels(store.UsageScope{}, &since, &until, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Failed != 3 {
+		t.Fatalf("top model failed count = %+v, want 3", rows)
+	}
+}
+
 // KeyUsageByWindow 应按令牌分别计算今日和近 30 天的 token 与费用。
 func TestUsageKeyWindowTotals(t *testing.T) {
 	db := openTestDB(t)
@@ -285,6 +353,16 @@ func TestUsageSummaryAverageLatency(t *testing.T) {
 	insertLog("req-fast", 200, 100, now.Add(-30*time.Minute))
 	insertLog("req-slow", 500, 9000, now.Add(-21*time.Minute))
 	insertLog("req-slow", 200, 300, now.Add(-20*time.Minute))
+	// The end-to-end wall clock is the aggregate's latency when present, while
+	// the row's own upstream latency remains independent.
+	endToEnd, err := db.ProxyLog.Insert(&domain.ProxyLog{
+		RequestID: "req-end-to-end", ChannelID: 1, Model: "gpt-a",
+		Status: 200, LatencyMs: 0, ElapsedMs: 1000, Attempt: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	backdate(t, db, "proxy_logs", endToEnd, now.Add(-19*time.Minute))
 	// Only the final row represents the request in aggregate views. A
 	// superseded 2xx hop must not add a second latency sample.
 	seedUsage(t, db, "req-repeated-success", "gpt-a", 10, 200, 0.01, now.Add(-10*time.Minute))
@@ -337,8 +415,8 @@ func TestUsageSummaryAverageLatency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if summary.AvgLatencyMs != 1250 {
-		t.Fatalf("avg latency = %d, want 1250 ((100+300+600+4000)/4)", summary.AvgLatencyMs)
+	if summary.AvgLatencyMs != 1200 {
+		t.Fatalf("avg latency = %d, want 1200 ((100+300+600+4000+1000)/5)", summary.AvgLatencyMs)
 	}
 	keyID := int64(99)
 	scoped, err := db.Usage.SummaryRange(store.UsageScope{DownstreamKeyID: &keyID}, &since, &until)
@@ -359,5 +437,29 @@ func TestUsageSummaryAverageLatency(t *testing.T) {
 	_ = emptyWindow
 	if none.OkCount != 0 || none.AvgLatencyMs != 0 {
 		t.Fatalf("empty window = %+v, want no samples", none)
+	}
+}
+
+func TestCompleteStreamRecalculatesTokensPerSecond(t *testing.T) {
+	db := openTestDB(t)
+	id, err := db.ProxyLog.Insert(&domain.ProxyLog{
+		RequestID: "stream-tps", Model: "gpt-a", Status: 200, Stream: true,
+		CompletionTokens: 100,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ProxyLog.UpdateMetaByRequestID("stream-tps", 1000, "cli", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ProxyLog.CompleteStreamByID(id, 3000, 3000, 500, "ok", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	var tps float64
+	if err := db.QueryRow(`SELECT tokens_per_second FROM proxy_logs WHERE id=?`, id).Scan(&tps); err != nil {
+		t.Fatal(err)
+	}
+	if got := math.Round(tps); got != 67 {
+		t.Fatalf("tokens_per_second = %.3f, want 66.7 (100 tokens / 1.5s after first byte and queue)", tps)
 	}
 }

@@ -539,6 +539,7 @@ func (h *RelayHandler) moderations(w http.ResponseWriter, r *http.Request) {
 // forwardPassthrough relays OpenAI-compatible paths that may be JSON or multipart.
 // model may come from JSON "model" or multipart form field "model".
 func (h *RelayHandler) forwardPassthrough(w http.ResponseWriter, r *http.Request, openAIPath, requiredScope string, allowMultipart bool, maxBytes int64) {
+	started := time.Now()
 	if !auth.HasScope(auth.DownstreamScopes(r), requiredScope) {
 		writeError(w, http.StatusForbidden, "insufficient scope")
 		return
@@ -642,6 +643,7 @@ func (h *RelayHandler) forwardPassthrough(w http.ResponseWriter, r *http.Request
 	watchCtx = withHookOrigin(watchCtx, r.Header)
 
 	proxyReq := proxy.Request{
+		StartedAt:       started,
 		RequestID:       requestID,
 		Model:           modelName,
 		Body:            body,
@@ -826,6 +828,7 @@ func (h *RelayHandler) ensureQuota(w http.ResponseWriter, r *http.Request) bool 
 }
 
 func (h *RelayHandler) forwardModelRequest(w http.ResponseWriter, r *http.Request, openAIPath string, allowStream bool, requiredScope string, downstreamProtocol ...string) {
+	started := time.Now()
 	if !auth.HasScope(auth.DownstreamScopes(r), requiredScope) {
 		writeError(w, http.StatusForbidden, "insufficient scope")
 		return
@@ -925,6 +928,7 @@ func (h *RelayHandler) forwardModelRequest(w http.ResponseWriter, r *http.Reques
 	watchCtx = withHookOrigin(watchCtx, r.Header)
 
 	proxyReq := proxy.Request{
+		StartedAt:           started,
 		RequestID:           requestID,
 		Model:               modelName,
 		Body:                body,

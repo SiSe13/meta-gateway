@@ -22,7 +22,7 @@ type Tokens struct {
 	CacheCreationTokens int
 	// PromptIncludesCacheRead identifies protocols whose prompt/input count
 	// already contains cache hits (OpenAI, Responses and Gemini). The original
-	// count remains intact for logs and token quotas; only billing subtracts it.
+	// count remains intact for quotas; billing and console display subtract it.
 	PromptIncludesCacheRead bool
 	Estimated               bool
 }

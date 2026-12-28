@@ -6,7 +6,7 @@ import { I18nProvider } from "../i18n";
 import { SessionProvider, useSession } from "../session";
 import { ToastProvider } from "../toast";
 import { Logs } from "./Logs";
-import { buildRequestDiagnostic, logTotalLatencyMs } from "./logs/diagnostic";
+import { buildRequestDiagnostic, logQueueMs, logTotalLatencyMs } from "./logs/diagnostic";
 
 function LocationProbe() {
   const location = useLocation();
@@ -307,6 +307,29 @@ describe("proxy log filters", () => {
     expect(screen.getByText("High (high)")).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Reasoning effort" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Latency" })).toBeInTheDocument();
+  });
+
+  it("does not call an upstream HTTP rejection an incomplete stream", async () => {
+    renderLogs("/logs", [
+      {
+        id: 45,
+        request_id: "req-concurrency-reject",
+        model: "deepseek-v4.1-flash-1214",
+        status: 400,
+        latency_ms: 12000,
+        queue_ms: 900,
+        attempt: 1,
+        stream: true,
+        completion_outcome: "failed",
+        error_brief: "upstream_concurrency_limit",
+        error_detail: "upstream reported that its concurrency limit was reached",
+        first_byte_ms: 0,
+      },
+    ]);
+    await screen.findByText("deepseek-v4.1-flash-1214");
+    expect(screen.getByText("Upstream concurrency limit")).toBeInTheDocument();
+    expect(screen.queryByText("Stream incomplete")).not.toBeInTheDocument();
+    expect(screen.getByText("0.9s")).toBeInTheDocument();
   });
 
   it("submits the same filters from the form and clears slow-only too", async () => {
@@ -806,7 +829,7 @@ describe("log row drill-down", () => {
     else expect(stack).not.toHaveClass("is-warn", "is-slow");
     expect(duration?.parentElement).toHaveAttribute(
       "title",
-      "Green below 5s, amber from 5s to under 9s, red at 9s and above.",
+      "Total includes upstream attempts, stream delivery, and concurrency queue. Green below 5s, amber from 5s to under 9s, red at 9s and above.",
     );
   });
 
@@ -887,6 +910,7 @@ describe("log row drill-down", () => {
     expect(tokenDetails).toHaveAttribute("aria-expanded", "true");
     expect(await screen.findByText("Total tokens")).toBeInTheDocument();
     expect(screen.getByText("132,992")).toBeInTheDocument();
+    expect(screen.queryByText("Cache write tokens")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Token details" }));
     fireEvent.click(screen.getByRole("button", { name: "Cost details" }));
     expect(await screen.findByText("Input cost")).toBeInTheDocument();
@@ -911,6 +935,53 @@ describe("log row drill-down", () => {
       "data-tone",
       "calculated",
     );
+  });
+
+  it("shows ordinary input separately from cache reads when prompt_tokens includes cache", async () => {
+    const { container } = renderLogs("/logs", [
+      {
+        id: 11,
+        request_id: "req-cache-split",
+        model: "gpt-6.3-astra",
+        status: 200,
+        latency_ms: 1000,
+        prompt_tokens: 69468,
+        prompt_includes_cache_read: true,
+        completion_tokens: 977,
+        total_tokens: 70445,
+        cache_read_tokens: 64512,
+        cache_creation_tokens: 1536,
+        attempt: 1,
+        created_at: new Date().toISOString(),
+      },
+    ]);
+    await screen.findByText("gpt-6.3-astra");
+    const summary = container.querySelector(".log-token-summary");
+    expect(summary).toHaveTextContent("4,956 / 977");
+    expect(summary).toHaveTextContent("64,512");
+    fireEvent.click(screen.getByRole("button", { name: "Token details" }));
+    expect(await screen.findByText("Cache write tokens")).toBeInTheDocument();
+    expect(screen.getByText("1,536")).toBeInTheDocument();
+  });
+
+  it("colors the latency bar independently from first-byte and total latency", async () => {
+    renderLogs("/logs", [
+      {
+        id: 12,
+        request_id: "req-latency-bar",
+        model: "gpt-5",
+        status: 200,
+        stream: true,
+        first_byte_ms: 6200,
+        latency_ms: 11000,
+        attempt: 1,
+      },
+    ]);
+    await screen.findByText("gpt-5");
+    const stack = document.querySelector(".log-latency-stack");
+    expect(stack).toHaveClass("has-first-byte", "first-byte-is-warn", "is-slow");
+    expect(stack?.querySelector(".is-first-byte")).toHaveClass("is-warn");
+    expect(stack?.querySelector(".log-duration")).toHaveClass("is-slow");
   });
 
   // 未命名密钥使用文字兜底，不展示数据库编号。
@@ -1111,6 +1182,109 @@ describe("diagnostic report builder", () => {
     };
     expect(logTotalLatencyMs(log)).toBe(64692);
     expect(buildRequestDiagnostic(log)).toContain("- Total latency: 64692 ms");
+  });
+
+  it("adds queued time from non-final hops and uses the completed final hop", () => {
+    const log = {
+      id: 2,
+      request_id: "req-queued",
+      channel_id: 2,
+      model: "m",
+      status: 200,
+      latency_ms: 12000,
+      queue_ms: 400,
+      attempt: 2,
+      created_at: "2026-12-25T00:00:00Z",
+      attempts: [
+        {
+          log_id: 1,
+          attempt: 1,
+          channel_id: 1,
+          model: "m",
+          status: 503,
+          latency_ms: 2000,
+          queue_ms: 500,
+          created_at: "2026-12-25T00:00:00Z",
+        },
+        {
+          log_id: 2,
+          attempt: 2,
+          channel_id: 2,
+          model: "m",
+          status: 200,
+          latency_ms: 12000,
+          queue_ms: 400,
+          created_at: "2026-12-25T00:00:03Z",
+          final: true,
+        },
+      ],
+    };
+    expect(logTotalLatencyMs(log)).toBe(14500);
+    const report = buildRequestDiagnostic(log);
+    expect(report).toContain("- Local concurrency queue: 900 ms");
+    expect(report.split("Local concurrency queue:").length - 1).toBe(1);
+  });
+
+  it("uses complete-chain aggregates when middle hops were truncated", () => {
+    const log = {
+      id: 2,
+      request_id: "req-truncated",
+      channel_id: 2,
+      model: "m",
+      status: 503,
+      latency_ms: 3000,
+      queue_ms: 300,
+      attempt_count: 45,
+      attempts_total_latency_ms: 63000,
+      attempts_total_queue_ms: 9000,
+      attempts_truncated: true,
+      attempt: 45,
+      created_at: "2026-12-25T00:00:00Z",
+      attempts: [
+        {
+          log_id: 1,
+          attempt: 1,
+          channel_id: 1,
+          model: "m",
+          status: 503,
+          latency_ms: 500,
+          queue_ms: 500,
+          created_at: "2026-12-25T00:00:00Z",
+        },
+        {
+          log_id: 2,
+          attempt: 45,
+          channel_id: 2,
+          model: "m",
+          status: 503,
+          latency_ms: 3000,
+          queue_ms: 300,
+          created_at: "2026-12-25T00:01:00Z",
+          final: true,
+        },
+      ],
+    };
+    expect(logTotalLatencyMs(log)).toBe(63000);
+    expect(logQueueMs(log)).toBe(9000);
+    expect(buildRequestDiagnostic(log)).toContain("- Total latency: 63000 ms");
+  });
+
+  it("prefers the final end-to-end elapsed time over per-hop sums", () => {
+    const log = {
+      id: 3,
+      request_id: "req-elapsed",
+      channel_id: 2,
+      model: "m",
+      status: 200,
+      latency_ms: 12000,
+      elapsed_ms: 13750,
+      queue_ms: 400,
+      attempt: 2,
+      created_at: "2026-12-25T00:00:00Z",
+      attempts_total_latency_ms: 14500,
+      attempts_total_queue_ms: 900,
+    };
+    expect(logTotalLatencyMs(log)).toBe(13750);
   });
 
   it("strips credentials, query, and fragment from upstream URLs", () => {

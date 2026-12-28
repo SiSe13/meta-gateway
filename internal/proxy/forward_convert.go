@@ -55,7 +55,7 @@ func convertSuccessBody(result *relay.Result, in convertInput) *relay.Result {
 		aggregated, aggErr := aggregateChatStream(result.Body)
 		_ = result.Body.Close()
 		if aggErr != nil {
-			result = &relay.Result{StatusCode: result.StatusCode, Header: result.Header, LatencyMs: result.LatencyMs, Err: fmt.Errorf("stream aggregation failed: %w", aggErr)}
+			result = resultError(result, result.StatusCode, fmt.Errorf("stream aggregation failed: %w", aggErr))
 		} else {
 			result.Body = io.NopCloser(bytes.NewReader(aggregated))
 			if result.Header == nil {
@@ -71,7 +71,7 @@ func convertSuccessBody(result *relay.Result, in convertInput) *relay.Result {
 			synthesized, readErr = synthesizeStreamFromCompletion(raw)
 		}
 		if readErr != nil {
-			result = &relay.Result{StatusCode: result.StatusCode, Header: result.Header, LatencyMs: result.LatencyMs, Err: fmt.Errorf("stream synthesis failed: %w", readErr)}
+			result = resultError(result, result.StatusCode, fmt.Errorf("stream synthesis failed: %w", readErr))
 		} else {
 			result.Body = io.NopCloser(bytes.NewReader(synthesized))
 			if result.Header == nil {
@@ -97,12 +97,7 @@ func convertSuccessBody(result *relay.Result, in convertInput) *relay.Result {
 				result = failed
 			} else if converted, convErr := in.translation.Response(in.effectivePath, raw); convErr != nil {
 				convErr = fmt.Errorf("%w: %w", adapters.ErrResponseTranslation, convErr)
-				result = &relay.Result{
-					StatusCode: adapterErrorStatus(convErr, http.StatusBadGateway),
-					Header:     result.Header,
-					LatencyMs:  result.LatencyMs,
-					Err:        fmt.Errorf("proxy: %s response: %w", in.effectivePath, convErr),
-				}
+				result = resultError(result, adapterErrorStatus(convErr, http.StatusBadGateway), fmt.Errorf("proxy: %s response: %w", in.effectivePath, convErr))
 			} else {
 				converted = in.channelMap.mapClientResponse(converted, in.effectivePath)
 				result = replaceBody(result, in.effectivePath, in.adapter.Name(), converted)
@@ -119,22 +114,12 @@ func convertSuccessBody(result *relay.Result, in convertInput) *relay.Result {
 		if failed != nil {
 			result = failed
 		} else if converted, convErr := in.channelMap.ReshapeResponse(raw, in.effectivePath, in.adapter); convErr != nil {
-			result = &relay.Result{
-				StatusCode: adapterErrorStatus(convErr, http.StatusBadGateway),
-				Header:     result.Header,
-				LatencyMs:  result.LatencyMs,
-				Err:        fmt.Errorf("proxy: %s response: %w", in.adapter.Name(), convErr),
-			}
+			result = resultError(result, adapterErrorStatus(convErr, http.StatusBadGateway), fmt.Errorf("proxy: %s response: %w", in.adapter.Name(), convErr))
 		} else if in.effectivePath == "chat/completions" && isEmptyChatSuccess(converted) {
 			// Empty-success check: a 2xx chat completion with no choices or an
 			// empty message is a silent upstream failure — fail over instead of
 			// returning emptiness.
-			result = &relay.Result{
-				StatusCode: result.StatusCode,
-				Header:     result.Header,
-				LatencyMs:  result.LatencyMs,
-				Err:        ErrEmptyCompletion,
-			}
+			result = resultError(result, result.StatusCode, ErrEmptyCompletion)
 		} else {
 			result = replaceBody(result, in.effectivePath, in.adapter.Name(), converted)
 		}
@@ -151,11 +136,7 @@ func wrapStreamBody(result *relay.Result, path, adapterName string, wrap func() 
 	wrapped, err := wrap()
 	if err != nil {
 		_ = result.Body.Close()
-		return &relay.Result{
-			Header:    result.Header,
-			LatencyMs: result.LatencyMs,
-			Err:       fmt.Errorf("%w: %w", adapters.ErrResponseTranslation, err),
-		}
+		return resultError(result, result.StatusCode, fmt.Errorf("%w: %w", adapters.ErrResponseTranslation, err))
 	}
 	result.Body = wrapped
 	if result.Header == nil {
@@ -174,7 +155,7 @@ func readBodyForConversion(result *relay.Result) ([]byte, *relay.Result) {
 	raw, err := readResponseBody(result.Body, preserveBodyReadLimit)
 	_ = result.Body.Close()
 	if err != nil {
-		return nil, &relay.Result{StatusCode: result.StatusCode, Header: result.Header, LatencyMs: result.LatencyMs, Err: err}
+		return nil, resultError(result, result.StatusCode, err)
 	}
 	return raw, nil
 }

@@ -205,10 +205,26 @@ func (s *UsageStore) SummaryRange(scope UsageScope, since, until *time.Time) (do
 		COALESCE(SUM(total_tokens),0),
 		COALESCE(SUM(cache_read_tokens),0),
 		COALESCE(SUM(cache_creation_tokens),0),
-		COALESCE(SUM(CASE WHEN status >= 200 AND status < 300 THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN status >= 200 AND status < 300
+			AND NOT EXISTS (
+				SELECT 1 FROM proxy_logs pl
+				WHERE pl.request_id = usage_records.request_id
+					AND usage_records.request_id <> ''
+					AND pl.merged_into IS NULL
+					AND pl.completion_outcome <> ''
+					AND pl.completion_outcome <> 'ok'
+			) THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN status >= 400 AND status < 500 THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN status >= 500 THEN 1 ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN status < 200 OR (status >= 300 AND status < 400) THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN status < 200 OR (status >= 300 AND status < 400)
+			OR (status >= 200 AND status < 300 AND EXISTS (
+				SELECT 1 FROM proxy_logs pl
+				WHERE pl.request_id = usage_records.request_id
+					AND usage_records.request_id <> ''
+					AND pl.merged_into IS NULL
+					AND pl.completion_outcome <> ''
+					AND pl.completion_outcome <> 'ok'
+			)) THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(cost),0)
 		FROM usage_records`
 	where := []string{}
@@ -263,8 +279,11 @@ func (s *UsageStore) attachAvgLatency(summary *domain.UsageSummary, scope UsageS
 		// latency of zero milliseconds.
 		return nil
 	}
-	query := `SELECT CAST(COALESCE(AVG(latency_ms),0) AS INTEGER) FROM proxy_logs`
-	where := []string{"status >= 200", "status < 300", "merged_into IS NULL"}
+	query := `SELECT CAST(COALESCE(AVG(COALESCE(NULLIF(elapsed_ms, 0), latency_ms)),0) AS INTEGER) FROM proxy_logs`
+	where := []string{
+		"status >= 200", "status < 300", "merged_into IS NULL",
+		"(completion_outcome = '' OR completion_outcome = 'ok')", "request_kind = 'traffic'",
+	}
 	args := []any{}
 	if scope.DownstreamKeyID != nil {
 		where = append(where, "downstream_key_id = ?")
@@ -370,7 +389,14 @@ func (s *UsageStore) Series(scope UsageScope, since, until time.Time, buckets in
 	rows, err := s.db.Query(
 		`SELECT CAST((CAST(strftime('%s', created_at) AS INTEGER) - ?) / ? AS INTEGER) AS idx,
 			COUNT(*),
-			COALESCE(SUM(CASE WHEN status >= 400 THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN status >= 400 OR EXISTS (
+				SELECT 1 FROM proxy_logs pl
+				WHERE pl.request_id = usage_records.request_id
+					AND usage_records.request_id <> ''
+					AND pl.merged_into IS NULL
+					AND pl.completion_outcome <> ''
+					AND pl.completion_outcome <> 'ok'
+			) THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(total_tokens), 0),
 			COALESCE(SUM(prompt_tokens), 0),
 			COALESCE(SUM(completion_tokens), 0),
@@ -445,7 +471,14 @@ func (s *UsageStore) TopModels(scope UsageScope, since, until *time.Time, limit 
 		`SELECT model, COUNT(*),
 			COALESCE(SUM(total_tokens), 0),
 			COALESCE(SUM(cost), 0),
-			COALESCE(SUM(CASE WHEN status >= 400 THEN 1 ELSE 0 END), 0)
+			COALESCE(SUM(CASE WHEN status >= 400 OR EXISTS (
+				SELECT 1 FROM proxy_logs pl
+				WHERE pl.request_id = usage_records.request_id
+					AND usage_records.request_id <> ''
+					AND pl.merged_into IS NULL
+					AND pl.completion_outcome <> ''
+					AND pl.completion_outcome <> 'ok'
+			) THEN 1 ELSE 0 END), 0)
 		FROM usage_records
 		WHERE `+strings.Join(where, " AND ")+`
 		GROUP BY model
@@ -729,7 +762,7 @@ func (db *DB) RecordRelayUsage(record *domain.UsageRecord, keyID int64) error {
 		if _, err := tx.Exec(
 			`UPDATE proxy_logs
 			 SET prompt_tokens = ?, completion_tokens = ?, total_tokens = ?,
-			     cache_read_tokens = ?, cache_creation_tokens = ?,
+			     prompt_includes_cache_read = ?, cache_read_tokens = ?, cache_creation_tokens = ?,
 			     tokens_per_second = CASE
 			       WHEN ? > 0 AND latency_ms > 0
 			         THEN ? / MAX((latency_ms - COALESCE(first_byte_ms, 0)) / 1000.0, 0.01)
@@ -738,7 +771,7 @@ func (db *DB) RecordRelayUsage(record *domain.UsageRecord, keyID int64) error {
 			   SELECT id FROM proxy_logs WHERE request_id = ? ORDER BY id DESC LIMIT 1
 			 )`,
 			record.PromptTokens, record.CompletionTokens, record.TotalTokens,
-			record.CacheReadTokens, record.CacheCreationTokens,
+			boolInt(record.PromptIncludesCacheRead), record.CacheReadTokens, record.CacheCreationTokens,
 			record.CompletionTokens, float64(record.CompletionTokens), record.RequestID,
 		); err != nil {
 			return fmt.Errorf("usage record log backfill: %w", err)

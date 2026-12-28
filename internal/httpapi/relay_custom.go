@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	chimw "github.com/go-chi/chi/v5/middleware"
@@ -57,6 +58,7 @@ const upstreamPathPinHeader = "X-Meta-Upstream-Path"
 
 // customPath relays an unregistered /v1 path verbatim.
 func (h *RelayHandler) customPath(w http.ResponseWriter, r *http.Request) {
+	started := time.Now()
 	path := strings.Trim(strings.TrimSpace(chi.URLParam(r, "*")), "/")
 	if path == "" || !IsSafeUpstreamPathSuffix(path) {
 		writeError(w, http.StatusNotFound, "unknown endpoint")
@@ -144,6 +146,7 @@ func (h *RelayHandler) customPath(w http.ResponseWriter, r *http.Request) {
 	headers[upstreamPathPinHeader] = path
 
 	proxyReq := proxy.Request{
+		StartedAt:          started,
 		RequestID:          requestID,
 		Model:              modelName,
 		Body:               body,

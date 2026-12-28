@@ -216,7 +216,7 @@ func TestProxyLogChainCapKeepsBothEnds(t *testing.T) {
 	for i := 0; i < hops; i++ {
 		recordAttempt(t, db, &domain.ProxyLog{
 			RequestID: requestID, ChannelID: int64(100 + i), Model: "m",
-			Status: 502, LatencyMs: i + 1,
+			Status: 502, LatencyMs: i + 1, QueueMs: 10,
 		})
 	}
 	rows, err := db.ProxyLog.ListFilter(store.ProxyLogFilter{Limit: 50})
@@ -229,6 +229,10 @@ func TestProxyLogChainCapKeepsBothEnds(t *testing.T) {
 	row := rows[0]
 	if !row.AttemptsTruncated {
 		t.Fatal("a 45-hop chain must be flagged truncated")
+	}
+	if row.AttemptCount != hops || row.AttemptsTotalQueue != hops*10 || row.AttemptsTotalLatency != 1475 {
+		t.Fatalf("chain aggregates = count %d total %d ms queue %d ms",
+			row.AttemptCount, row.AttemptsTotalLatency, row.AttemptsTotalQueue)
 	}
 	if len(row.Attempts) != 20 {
 		t.Fatalf("chain hops = %d, want the 20-hop cap", len(row.Attempts))

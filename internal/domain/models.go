@@ -756,7 +756,15 @@ type ProxyLog struct {
 	Model             string `json:"model"`
 	Status            int    `json:"status"`
 	LatencyMs         int    `json:"latency_ms"`
-	Attempt           int    `json:"attempt"`
+	// ElapsedMs is the end-to-end wall-clock duration from relay entry through
+	// downstream delivery. It can exceed LatencyMs because LatencyMs describes
+	// upstream attempts, while conversion and failover gaps are local time.
+	ElapsedMs int `json:"elapsed_ms,omitempty"`
+	// QueueMs is time spent waiting for a local concurrency slot before the
+	// upstream attempt started. Completed request rows include it in LatencyMs;
+	// intermediate attempt rows keep it separate for chain aggregation.
+	QueueMs int `json:"queue_ms,omitempty"`
+	Attempt int `json:"attempt"`
 	// KeyRetries is which same-key re-send this attempt is (0 = the first try on
 	// that upstream key). `attempt` counts channel failovers; this counts the
 	// re-sends CHANNEL_RETRY_TIMES authorises inside one key, so the log can show
@@ -770,6 +778,11 @@ type ProxyLog struct {
 	PromptTokens     int    `json:"prompt_tokens,omitempty"`
 	CompletionTokens int    `json:"completion_tokens,omitempty"`
 	TotalTokens      int    `json:"total_tokens,omitempty"`
+	// PromptIncludesCacheRead means PromptTokens is the raw protocol input
+	// count and already includes CacheReadTokens. The console subtracts it for
+	// display only; quotas and billing retain the raw upstream counts.
+	// It is stored on proxy_logs, not usage_records.
+	PromptIncludesCacheRead bool `json:"prompt_includes_cache_read,omitempty"`
 	// CacheReadTokens / CacheCreationTokens record upstream prompt-cache
 	// accounting (Anthropic cache_read/creation, OpenAI cached_tokens,
 	// Gemini cachedContentTokenCount).
@@ -853,6 +866,11 @@ type ProxyLog struct {
 	// can never drift from the rows that produced it. Populated only in list
 	// responses; always contains at least the row itself.
 	Attempts []ProxyLogAttempt `json:"attempts,omitempty"`
+	// AttemptCount and the aggregate totals cover the complete chain even when
+	// the middle hops are omitted from Attempts by the response cap.
+	AttemptCount         int `json:"attempt_count,omitempty"`
+	AttemptsTotalLatency int `json:"attempts_total_latency_ms,omitempty"`
+	AttemptsTotalQueue   int `json:"attempts_total_queue_ms,omitempty"`
 	// AttemptsTruncated reports that the request made more attempts than the
 	// chain limit, and the middle of the chain was dropped. The first hops and
 	// the final one are always kept: "where did it start" and "what did we
@@ -884,6 +902,7 @@ type ProxyLogAttempt struct {
 	UpstreamModel string `json:"upstream_model,omitempty"`
 	Status        int    `json:"status"`
 	LatencyMs     int    `json:"latency_ms"`
+	QueueMs       int    `json:"queue_ms,omitempty"`
 	ErrorBrief    string `json:"error_brief,omitempty"`
 	// ErrorDetail is the safe HTTP status summary stored on the attempt row.
 	// Raw response bodies and transport errors are never persisted here.
@@ -916,20 +935,21 @@ type BillingExplanation struct {
 
 // UsageRecord is one metered relay completion used for billing summaries.
 type UsageRecord struct {
-	UserID              int64  `json:"user_id,omitempty"`
-	ID                  int64  `json:"id"`
-	RequestID           string `json:"request_id"`
-	DownstreamKeyID     int64  `json:"downstream_key_id"`
-	ChannelID           int64  `json:"channel_id"`
-	Model               string `json:"model"`
-	Path                string `json:"path"`
-	Stream              bool   `json:"stream"`
-	PromptTokens        int    `json:"prompt_tokens"`
-	CompletionTokens    int    `json:"completion_tokens"`
-	TotalTokens         int    `json:"total_tokens"`
-	CacheReadTokens     int    `json:"cache_read_tokens"`
-	CacheCreationTokens int    `json:"cache_creation_tokens"`
-	Status              int    `json:"status"`
+	UserID                  int64  `json:"user_id,omitempty"`
+	ID                      int64  `json:"id"`
+	RequestID               string `json:"request_id"`
+	DownstreamKeyID         int64  `json:"downstream_key_id"`
+	ChannelID               int64  `json:"channel_id"`
+	Model                   string `json:"model"`
+	Path                    string `json:"path"`
+	Stream                  bool   `json:"stream"`
+	PromptTokens            int    `json:"prompt_tokens"`
+	CompletionTokens        int    `json:"completion_tokens"`
+	TotalTokens             int    `json:"total_tokens"`
+	PromptIncludesCacheRead bool   `json:"prompt_includes_cache_read,omitempty"`
+	CacheReadTokens         int    `json:"cache_read_tokens"`
+	CacheCreationTokens     int    `json:"cache_creation_tokens"`
+	Status                  int    `json:"status"`
 	// Cost is the persisted monetary amount for this relay (key unit prices ×
 	// model ratio), computed at record time so bills never depend on later
 	// price edits.

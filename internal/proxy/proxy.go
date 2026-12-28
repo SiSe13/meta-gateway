@@ -220,6 +220,10 @@ type BillingSnapshot struct {
 }
 
 type Request struct {
+	// StartedAt is the relay entry timestamp. Handlers set it before parsing
+	// and authentication so the final request row can report true end-to-end
+	// wall-clock duration, including conversion and failover gaps.
+	StartedAt       time.Time `json:"-"`
 	BillingSnapshot *BillingSnapshot
 	RequestID       string
 	Model           string

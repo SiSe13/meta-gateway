@@ -190,7 +190,7 @@ func TestMigrationsAreTrackedAndIdempotent(t *testing.T) {
 	db := openTestDB(t)
 	// Keep this in step with the newest NNN_*.sql file: it is the tripwire that
 	// catches a migration that silently failed to apply (or applied twice).
-	const wantMigrations = 174
+	const wantMigrations = 177
 	var count int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil {
 		t.Fatal(err)
@@ -1763,20 +1763,21 @@ func TestProxyLogListFilter(t *testing.T) {
 
 func TestProxyLogSlowOnlyFiltersBeforeLimit(t *testing.T) {
 	db := openTestDB(t)
-	insert := func(requestID string, latency int) {
+	insert := func(requestID string, latency, elapsed int) {
 		t.Helper()
 		if _, err := db.ProxyLog.Insert(&domain.ProxyLog{
 			RequestID: requestID,
 			Model:     "slow-filter",
 			Status:    200,
 			LatencyMs: latency,
+			ElapsedMs: elapsed,
 			Attempt:   1,
 		}); err != nil {
 			t.Fatalf("insert %s: %v", requestID, err)
 		}
 	}
-	insert("older-slow", store.SlowRequestThresholdMS)
-	insert("newer-fast", store.SlowRequestThresholdMS-1)
+	insert("older-slow", 10, store.SlowRequestThresholdMS)
+	insert("newer-fast", store.SlowRequestThresholdMS-1, 0)
 
 	rows, err := db.ProxyLog.ListFilter(store.ProxyLogFilter{SlowOnly: true, Limit: 1})
 	if err != nil {
@@ -1793,10 +1794,12 @@ func TestProxyLogStatusTypeAndClientIPFilters(t *testing.T) {
 		{
 			RequestID: "stream-ok", Model: "filter-test", Status: 200, LatencyMs: 10,
 			Attempt: 1, Stream: true, Path: "/v1/responses", ClientIP: "203.0.113.7",
+			CompletionOutcome: "ok",
 		},
 		{
 			RequestID: "compact-ok", Model: "filter-test", Status: 200, LatencyMs: 10,
 			Attempt: 1, Path: "/v1/responses/compact", ClientIP: "203.0.113.7",
+			CompletionOutcome: "ok",
 		},
 		{
 			RequestID: "ordinary-failed", Model: "filter-test", Status: 502, LatencyMs: 10,
@@ -1805,6 +1808,7 @@ func TestProxyLogStatusTypeAndClientIPFilters(t *testing.T) {
 		{
 			RequestID: "other-ip", Model: "filter-test", Status: 200, LatencyMs: 10,
 			Attempt: 1, Stream: true, Path: "/v1/responses", ClientIP: "203.0.113.8",
+			CompletionOutcome: "ok",
 		},
 	}
 	for i := range seed {

@@ -892,7 +892,7 @@ func TestProxyLogsListFilters(t *testing.T) {
 	if _, err := db.ProxyLog.Insert(&domain.ProxyLog{
 		RequestID: "req-filter-details", ChannelID: chA, Model: "gpt-filter",
 		Status: 200, LatencyMs: 120, Attempt: 1, Stream: true,
-		Path: "/v1/responses", ClientIP: "203.0.113.19",
+		Path: "/v1/responses", ClientIP: "203.0.113.19", CompletionOutcome: "ok",
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -138,6 +138,9 @@ func (s *Service) ChatCompletionsWithMeta(ctx context.Context, req Request) (*re
 
 // ForwardWithMeta selects a channel, resolves credentials, and forwards to the OpenAI-compatible path.
 func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult *relay.Result, finalMeta *AttemptMeta) {
+	if req.StartedAt.IsZero() {
+		req.StartedAt = s.now()
+	}
 	// Named results plus one defer carry the plugin decision trail out of every
 	// return path — including the early error returns that have no attempt meta
 	// of their own. Without it the trail would die here: req is a value copy, so
@@ -146,6 +149,12 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 		if finalResult != nil && finalMeta != nil {
 			finalMeta.AttemptLogID = finalResult.AttemptLogID
 			finalMeta.ResolvedModel = req.Model
+		}
+		if finalResult != nil && finalResult.ElapsedMs == 0 {
+			finalResult.ElapsedMs = max(0, int(s.now().Sub(req.StartedAt).Milliseconds()))
+		}
+		if finalMeta != nil && finalResult != nil {
+			finalResult.ElapsedMs = max(finalResult.ElapsedMs, int(s.now().Sub(req.StartedAt).Milliseconds()))
 		}
 		if len(req.HookDecisions) == 0 {
 			return
@@ -181,16 +190,28 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 	}
 	userGateHeld := false
 	var userGateGen uint64
+	var teamQueueMs int
 	if req.TeamAccess != nil && req.TeamAccess.UserID > 0 && s.userGate != nil {
+		queueStarted := s.now()
 		gen, err := s.userGate.Acquire(ctx, req.TeamAccess.UserID, req.TeamAccess.MaxConcurrent)
+		teamQueueMs = int(s.now().Sub(queueStarted).Milliseconds())
 		if err != nil {
-			return &relay.Result{Err: err}, nil
+			return &relay.Result{QueueMs: teamQueueMs, Err: err}, nil
 		}
 		userGateGen = gen
 		userGateHeld = true
 		defer func() {
 			if userGateHeld {
 				s.userGate.Release(req.TeamAccess.UserID, userGateGen)
+			}
+		}()
+	}
+	if teamQueueMs > 0 {
+		// Add local queue time to the result's total, but keep the original
+		// upstream-only latency available for the counter calculation.
+		defer func() {
+			if finalResult != nil {
+				finalResult.QueueMs += teamQueueMs
 			}
 		}()
 	}
@@ -240,11 +261,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 		if result.Body != nil {
 			_ = result.Body.Close()
 		}
-		return preserve(&relay.Result{
-			StatusCode: adapterErrorStatus(responsesRefusal, http.StatusNotImplemented),
-			LatencyMs:  result.LatencyMs,
-			Err:        responsesRefusal,
-		})
+		return preserve(resultError(result, adapterErrorStatus(responsesRefusal, http.StatusNotImplemented), responsesRefusal))
 	}
 	var requestRisk replayRisk
 	var retrySafe bool
@@ -476,12 +493,22 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 		// the channel attempt ends (or, on success, handed to the response
 		// body so concurrent streams are genuinely capped).
 		maxConc := candidate.Channel.MaxConcurrent
+		channelQueueStarted := s.now()
 		acquiredGen, gateErr := s.gate.Acquire(ctx, candidate.Channel.ID, maxConc)
+		channelQueueMs := int(s.now().Sub(channelQueueStarted).Milliseconds())
 		if gateErr != nil {
-			return &relay.Result{Err: gateErr}, meta
+			return &relay.Result{Err: gateErr, QueueMs: channelQueueMs}, meta
 		}
 		gateGen = acquiredGen
 		gateHeld = true
+		channelQueueRecorded := false
+		recordChannelQueue := func(attemptResult *relay.Result) {
+			if attemptResult == nil || channelQueueRecorded {
+				return
+			}
+			attemptResult.QueueMs += channelQueueMs
+			channelQueueRecorded = true
+		}
 		var result *relay.Result
 		var category string
 		var retryable bool
@@ -496,6 +523,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 			replayDecision.ReasonCode = "local_prepare_rejection"
 			replayDecisions = append(replayDecisions, replayDecision)
 			finishReplayAudit()
+			recordChannelQueue(rejected)
 			return rejected, meta
 		}
 		adapter, channelMap, effectivePath := plan.adapter, plan.channelMap, plan.effectivePath
@@ -542,6 +570,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 			replayDecision.ReasonCode = "no_credential"
 			replayDecisions = append(replayDecisions, replayDecision)
 			finishReplayAudit()
+			recordChannelQueue(result)
 			s.recordAttempt(req, candidate, attempt+1, result, category, "", 0)
 			// Health bookkeeping keys on the name the upstream actually saw
 			// (req.UpstreamModel), not the client-facing alias: an alias route
@@ -853,12 +882,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 						// data. The client has not received a byte yet, so this is a
 						// normal retryable failure — fail over to the next key/channel.
 						_ = result.Body.Close()
-						result = &relay.Result{
-							StatusCode: result.StatusCode,
-							Header:     result.Header,
-							LatencyMs:  result.LatencyMs,
-							Err:        fmt.Errorf("proxy: stream closed before first byte: %w", peekErr),
-						}
+						result = resultError(result, result.StatusCode, fmt.Errorf("proxy: stream closed before first byte: %w", peekErr))
 						streamInterrupted = true
 					case silent:
 						// A 200 stream that ended without delivering any content
@@ -866,12 +890,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 						// silent failure — the client would receive an empty
 						// response. Treat it like a first-byte death and fail over.
 						_ = result.Body.Close()
-						result = &relay.Result{
-							StatusCode: result.StatusCode,
-							Header:     result.Header,
-							LatencyMs:  result.LatencyMs,
-							Err:        fmt.Errorf("proxy: stream ended silently before any content: %w", ErrEmptyCompletion),
-						}
+						result = resultError(result, result.StatusCode, fmt.Errorf("proxy: stream ended silently before any content: %w", ErrEmptyCompletion))
 						streamInterrupted = true
 					default:
 						// Replay the buffered prefix, then continue streaming the rest.
@@ -916,6 +935,17 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 					attemptCancel = nil
 				}
 				category, retryable = classifyForChannel(result, domain.ParseRetryConfig(candidate.Channel.RetryConfig))
+				concurrencyRefusal := isUpstreamConcurrencyLimit(result) &&
+					result != nil && result.Err == nil && result.StatusCode == http.StatusBadRequest
+				if concurrencyRefusal {
+					// A 400 mentioning a provider concurrency ceiling is a
+					// pre-generation capacity refusal, not a malformed client
+					// request. Treat it like an overloaded channel so another
+					// candidate can answer instead of returning a bogus 400.
+					category = "upstream_concurrency_limit"
+					retryable = true
+					canTryNextCandidate = attemptRisk != accountRequest && !result.WrittenWithoutReply
+				}
 				if directMessages && result.Err == nil && result.StatusCode >= 200 && result.StatusCode < 300 &&
 					isJSONContentType(result.Header.Get("Content-Type")) {
 					// 非流式直转在转换完成后才走到这里；日志用单独分类区分原样透传。
@@ -1247,6 +1277,7 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 			}
 			if keyIndex == len(apiKeys)-1 || stopWalk || errorRulePassthrough || directChannelFailover || (result.Err == nil && !retryable) ||
 				(attemptRisk == toolRequest && (retryable || toolKeyFailover) && keyIndex+1 < len(apiKeys)) {
+				recordChannelQueue(result)
 				s.recordAttempt(req, candidate, attempt+1, result, category, keyFingerprint(apiKey.Secret), apiKey.CredentialID)
 			}
 			if stopWalk || errorRulePassthrough || directChannelFailover || (!retryable && !toolKeyFailover) {
@@ -1369,6 +1400,13 @@ func (s *Service) ForwardWithMeta(ctx context.Context, req Request) (finalResult
 			return result, meta
 		}
 		if result.Err == nil && result.StatusCode >= 400 && result.StatusCode < 500 {
+			if isUpstreamConcurrencyLimit(result) && result.StatusCode == http.StatusBadRequest &&
+				attemptRisk != accountRequest && !pinnedUpstream(req) {
+				// The capacity refusal was already classified as retryable above.
+				// Continue the normal candidate walk instead of returning 400 to
+				// the caller while healthy candidates remain.
+				goto nextCandidate
+			}
 			if responsesInputMismatch && !retrySafe {
 				// 如果又发出了 Chat 请求，只能根据这次的结果决定是否可以换渠道。
 				switch result.StatusCode {

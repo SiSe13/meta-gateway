@@ -110,9 +110,9 @@ func (s *ProxyLogStore) Insert(log *domain.ProxyLog) (int64, error) {
 		stream = 1
 	}
 	sessionKey := storedSessionKeyDigest(log.SessionKey)
-	res, err := s.db.Exec(`INSERT INTO proxy_logs (request_id, channel_id, route_id, model, status, latency_ms, attempt, key_retries, error_brief, error_detail, downstream_key_id, prompt_tokens, completion_tokens, total_tokens, cache_read_tokens, cache_creation_tokens, stream, path, session_key, reasoning_effort, key_fingerprint, upstream_request_id, mapped_reasoning_effort, upstream_model, upstream_url, upstream_key_id, member_id, request_kind, completion_outcome, client_ip, reasoning_persistent, upstream_protocol) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		log.RequestID, log.ChannelID, log.RouteID, log.Model, log.Status, log.LatencyMs, log.Attempt, log.KeyRetries, log.ErrorBrief, log.ErrorDetail,
-		log.DownstreamKeyID, log.PromptTokens, log.CompletionTokens, log.TotalTokens, log.CacheReadTokens, log.CacheCreationTokens, stream, log.Path, sessionKey, log.ReasoningEffort, log.KeyFingerprint, log.UpstreamRequestID, log.MappedReasoningEffort, log.UpstreamModel, log.UpstreamURL, log.UpstreamKeyID, log.MemberID, requestKind(log.RequestKind), func() string {
+	res, err := s.db.Exec(`INSERT INTO proxy_logs (request_id, channel_id, route_id, model, status, latency_ms, elapsed_ms, queue_ms, attempt, key_retries, error_brief, error_detail, downstream_key_id, prompt_tokens, completion_tokens, total_tokens, prompt_includes_cache_read, cache_read_tokens, cache_creation_tokens, stream, path, session_key, reasoning_effort, key_fingerprint, upstream_request_id, mapped_reasoning_effort, upstream_model, upstream_url, upstream_key_id, member_id, request_kind, completion_outcome, client_ip, reasoning_persistent, upstream_protocol) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		log.RequestID, log.ChannelID, log.RouteID, log.Model, log.Status, log.LatencyMs, log.ElapsedMs, log.QueueMs, log.Attempt, log.KeyRetries, log.ErrorBrief, log.ErrorDetail,
+		log.DownstreamKeyID, log.PromptTokens, log.CompletionTokens, log.TotalTokens, boolInt(log.PromptIncludesCacheRead), log.CacheReadTokens, log.CacheCreationTokens, stream, log.Path, sessionKey, log.ReasoningEffort, log.KeyFingerprint, log.UpstreamRequestID, log.MappedReasoningEffort, log.UpstreamModel, log.UpstreamURL, log.UpstreamKeyID, log.MemberID, requestKind(log.RequestKind), func() string {
 			if log.CompletionOutcome != "" {
 				return log.CompletionOutcome
 			}
@@ -149,16 +149,35 @@ func (s *ProxyLogStore) UpdateMetaByRequestID(requestID string, firstByteMs int,
 }
 
 // CompleteStreamByID 补记响应流传输完成后的耗时与安全错误分类。
-func (s *ProxyLogStore) CompleteStreamByID(id int64, latencyMs int, outcome, errorBrief, errorDetail string) error {
+// latencyMs is the end-to-end response time used by the console, while
+// first_byte_ms is measured from the start of the upstream attempt. Removing
+// only the local queue wait keeps the TPS denominator aligned with the
+// upstream generation interval.
+func (s *ProxyLogStore) CompleteStreamByID(id int64, latencyMs, elapsedMs, queueMs int, outcome, errorBrief, errorDetail string) error {
 	if id <= 0 {
 		return nil
 	}
+	if latencyMs < 0 {
+		latencyMs = 0
+	}
+	if elapsedMs < 0 {
+		elapsedMs = 0
+	}
+	if queueMs < 0 {
+		queueMs = 0
+	}
 	_, err := s.db.Exec(
-		`UPDATE proxy_logs SET latency_ms = ?, completion_outcome = ?,
+		`UPDATE proxy_logs SET latency_ms = ?, elapsed_ms = ?, queue_ms = ?, completion_outcome = ?,
+		 tokens_per_second = CASE
+		   WHEN completion_tokens > 0 AND ? > 0
+		     THEN completion_tokens / MAX((? - ? - COALESCE(first_byte_ms, 0)) / 1000.0, 0.01)
+		   ELSE 0 END,
 		 error_brief = CASE WHEN ? = '' THEN error_brief ELSE ? END,
 		 error_detail = CASE WHEN ? = '' THEN error_detail ELSE ? END
 		 WHERE id = ?`,
-		latencyMs, outcome, errorBrief, errorBrief, errorDetail, errorDetail, id,
+		latencyMs, elapsedMs, queueMs, outcome,
+		latencyMs, latencyMs, queueMs,
+		errorBrief, errorBrief, errorDetail, errorDetail, id,
 	)
 	if err != nil {
 		return fmt.Errorf("proxylog complete stream: %w", err)
@@ -232,7 +251,8 @@ func (s *ProxyLogStore) FailRate(since time.Time) (total, failed int) {
 	// request that failed over and then succeeded must read as one success here
 	// too. Counting raw rows made the two numbers disagree.
 	row := s.db.QueryRow(
-		`SELECT COUNT(*), COALESCE(SUM(CASE WHEN status >= 400 OR error_brief <> '' THEN 1 ELSE 0 END), 0)
+		`SELECT COUNT(*), COALESCE(SUM(CASE WHEN status >= 400 OR error_brief <> '' OR
+			(completion_outcome <> '' AND completion_outcome <> 'ok') THEN 1 ELSE 0 END), 0)
 		 FROM proxy_logs WHERE created_at >= ? AND merged_into IS NULL`,
 		sqliteUTC(since),
 	)
@@ -289,8 +309,12 @@ func (s *ProxyLogStore) latencyHistogram(table, order string, userID *int64, sam
 		return nil, fmt.Errorf("proxylog histogram count: %w", err)
 	}
 
+	latencyExpr := "latency_ms"
+	if table == "proxy_logs" {
+		latencyExpr = "COALESCE(NULLIF(elapsed_ms, 0), latency_ms)"
+	}
 	rows, err := s.db.Query(
-		`SELECT latency_ms FROM `+table+scope+` ORDER BY `+order+` DESC LIMIT ?`,
+		`SELECT `+latencyExpr+` FROM `+table+scope+` ORDER BY `+order+` DESC LIMIT ?`,
 		append(append([]any{}, args...), sampleSize)...,
 	)
 	if err != nil {
@@ -380,12 +404,12 @@ func (s *ProxyLogStore) ListFilter(f ProxyLogFilter) ([]domain.ProxyLog, error) 
 		where = append(where, "pl.status = ?")
 		args = append(args, *f.Status)
 	} else if f.SuccessOnly {
-		where = append(where, "pl.status >= 200 AND pl.status < 300")
+		where = append(where, "pl.status >= 200 AND pl.status < 300 AND (pl.completion_outcome = '' OR pl.completion_outcome = 'ok')")
 	} else if f.FailedOnly {
-		where = append(where, "pl.status >= 400")
+		where = append(where, "(pl.status >= 400 OR (pl.completion_outcome <> '' AND pl.completion_outcome <> 'ok'))")
 	}
 	if f.SlowOnly {
-		where = append(where, "pl.latency_ms >= ?")
+		where = append(where, "COALESCE(NULLIF(pl.elapsed_ms, 0), pl.latency_ms) >= ?")
 		args = append(args, SlowRequestThresholdMS)
 	}
 	if f.ClientIP != "" {
@@ -462,8 +486,8 @@ func (s *ProxyLogStore) ListFilter(f ProxyLogFilter) ([]domain.ProxyLog, error) 
 	// the console falls back to the fingerprint.
 	from += " LEFT JOIN credentials kc ON kc.id = pl.upstream_key_id"
 
-	query := `SELECT pl.id, pl.request_id, pl.channel_id, pl.route_id, COALESCE(rt.model_pattern, ''), pl.model, pl.status, pl.latency_ms, pl.attempt, pl.key_retries, pl.error_brief, pl.error_detail,
-		pl.downstream_key_id, pl.prompt_tokens, pl.completion_tokens, pl.total_tokens,
+	query := `SELECT pl.id, pl.request_id, pl.channel_id, pl.route_id, COALESCE(rt.model_pattern, ''), pl.model, pl.status, pl.latency_ms, pl.elapsed_ms, pl.queue_ms, pl.attempt, pl.key_retries, pl.error_brief, pl.error_detail,
+		pl.downstream_key_id, pl.prompt_tokens, pl.completion_tokens, pl.total_tokens, pl.prompt_includes_cache_read,
 		pl.cache_read_tokens, pl.cache_creation_tokens, pl.first_byte_ms, pl.client_family, COALESCE(pl.client_ua, ''), COALESCE(pl.client_ip, ''), pl.reasoning_effort, pl.reasoning_persistent, pl.mapped_reasoning_effort, pl.tokens_per_second, pl.stream, pl.path, pl.session_key, pl.upstream_request_id, COALESCE(pl.upstream_model, ''), COALESCE(pl.upstream_url, ''), COALESCE(pl.key_fingerprint, ''), pl.upstream_key_id, pl.member_id, pl.request_kind, pl.completion_outcome, COALESCE(NULLIF(CASE WHEN json_valid(kc.meta_json) THEN json_extract(kc.meta_json, '$.name') END, ''), ''), COALESCE(pl.upstream_protocol, ''), pl.created_at
 FROM ` + from + `
 WHERE ` + strings.Join(where, " AND ") + `
@@ -481,8 +505,8 @@ LIMIT ?`
 		var r domain.ProxyLog
 		var stream int
 		if err := rows.Scan(
-			&r.ID, &r.RequestID, &r.ChannelID, &r.RouteID, &r.RoutePattern, &r.Model, &r.Status, &r.LatencyMs, &r.Attempt, &r.KeyRetries, &r.ErrorBrief, &r.ErrorDetail,
-			&r.DownstreamKeyID, &r.PromptTokens, &r.CompletionTokens, &r.TotalTokens,
+			&r.ID, &r.RequestID, &r.ChannelID, &r.RouteID, &r.RoutePattern, &r.Model, &r.Status, &r.LatencyMs, &r.ElapsedMs, &r.QueueMs, &r.Attempt, &r.KeyRetries, &r.ErrorBrief, &r.ErrorDetail,
+			&r.DownstreamKeyID, &r.PromptTokens, &r.CompletionTokens, &r.TotalTokens, &r.PromptIncludesCacheRead,
 			&r.CacheReadTokens, &r.CacheCreationTokens, &r.FirstByteMs, &r.ClientFamily, &r.ClientUA, &r.ClientIP, &r.ReasoningEffort, &r.ReasoningPersistent, &r.MappedReasoningEffort, &r.TokensPerSecond, &stream, &r.Path, &r.SessionKey, &r.UpstreamRequestID, &r.UpstreamModel, &r.UpstreamURL, &r.KeyFingerprint, &r.UpstreamKeyID, &r.MemberID, &r.RequestKind, &r.CompletionOutcome, &r.UpstreamKeyName, &r.UpstreamProtocol, scanTime(&r.CreatedAt),
 		); err != nil {
 			return nil, fmt.Errorf("proxylog scan: %w", err)
@@ -550,20 +574,30 @@ func (s *ProxyLogStore) attachAttempts(rows []domain.ProxyLog) error {
 	half := attemptChainLimit / 2
 	/* #nosec G202 -- placeholders are generated, ids are bound parameters. */
 	query := `WITH ranked AS (
-		SELECT id, request_id,
+		SELECT id, request_id, latency_ms, queue_ms,
 			ROW_NUMBER() OVER (PARTITION BY request_id ORDER BY id) AS hop_number,
 			COUNT(*) OVER (PARTITION BY request_id) AS hop_count
 		FROM proxy_logs
 		WHERE request_id IN (` + placeholders + `)
+	), chain_stats AS (
+		SELECT request_id,
+			SUM(latency_ms) AS total_latency_ms,
+			SUM(queue_ms) AS total_queue_ms,
+			MAX(CASE WHEN hop_number = hop_count THEN queue_ms ELSE 0 END) AS final_queue_ms
+		FROM ranked
+		GROUP BY request_id
 	), selected AS (
 		SELECT id, request_id, hop_count FROM ranked
 		WHERE hop_number <= ? OR hop_number > hop_count - ?
 	)
 	SELECT pl.id, selected.request_id, pl.attempt, pl.key_retries, pl.channel_id, pl.model,
-		COALESCE(pl.upstream_model, ''), pl.status, pl.latency_ms, COALESCE(pl.error_brief, ''),
-		COALESCE(pl.error_detail, ''), COALESCE(pl.upstream_url, ''), COALESCE(pl.upstream_protocol, ''), pl.created_at, selected.hop_count
+		COALESCE(pl.upstream_model, ''), pl.status, pl.latency_ms, pl.queue_ms, COALESCE(pl.error_brief, ''),
+		COALESCE(pl.error_detail, ''), COALESCE(pl.upstream_url, ''), COALESCE(pl.upstream_protocol, ''), pl.created_at,
+		selected.hop_count, chain_stats.total_latency_ms + chain_stats.total_queue_ms - chain_stats.final_queue_ms,
+		chain_stats.total_queue_ms
 	FROM selected
 	JOIN proxy_logs pl ON pl.id = selected.id
+	JOIN chain_stats ON chain_stats.request_id = selected.request_id
 	ORDER BY selected.request_id, pl.id`
 	queryArgs := append(args, half, half)
 	cursor, err := s.db.Query(query, queryArgs...)
@@ -573,27 +607,32 @@ func (s *ProxyLogStore) attachAttempts(rows []domain.ProxyLog) error {
 	defer cursor.Close()
 
 	chains := make(map[string][]domain.ProxyLogAttempt, len(ids))
-	hopCounts := make(map[string]int, len(ids))
+	stats := make(map[string][3]int, len(ids))
 	for cursor.Next() {
 		var requestID string
 		var hop domain.ProxyLogAttempt
-		var hopCount int
+		var hopCount, totalLatency, totalQueue int
 		if err := cursor.Scan(
 			&hop.LogID, &requestID, &hop.Attempt, &hop.KeyRetries, &hop.ChannelID, &hop.Model,
-			&hop.UpstreamModel, &hop.Status, &hop.LatencyMs, &hop.ErrorBrief, &hop.ErrorDetail,
-			&hop.UpstreamURL, &hop.UpstreamProtocol, scanTime(&hop.CreatedAt), &hopCount,
+			&hop.UpstreamModel, &hop.Status, &hop.LatencyMs, &hop.QueueMs, &hop.ErrorBrief, &hop.ErrorDetail,
+			&hop.UpstreamURL, &hop.UpstreamProtocol, scanTime(&hop.CreatedAt), &hopCount, &totalLatency, &totalQueue,
 		); err != nil {
 			return fmt.Errorf("proxylog attempts scan: %w", err)
 		}
 		chains[requestID] = append(chains[requestID], hop)
-		hopCounts[requestID] = hopCount
+		stats[requestID] = [3]int{hopCount, totalLatency, totalQueue}
 	}
 	if err := cursor.Err(); err != nil {
 		return err
 	}
 	for i := range rows {
 		chain := chains[rows[i].RequestID]
-		rows[i].AttemptsTruncated = hopCounts[rows[i].RequestID] > attemptChainLimit
+		if stat, ok := stats[rows[i].RequestID]; ok {
+			rows[i].AttemptCount = stat[0]
+			rows[i].AttemptsTotalLatency = stat[1]
+			rows[i].AttemptsTotalQueue = stat[2]
+			rows[i].AttemptsTruncated = stat[0] > attemptChainLimit
+		}
 		if len(chain) > 0 {
 			chain[len(chain)-1].Final = true
 		}

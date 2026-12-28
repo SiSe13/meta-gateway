@@ -86,6 +86,10 @@ func (h *RelayHandler) writeObservedUpstreamResult(w http.ResponseWriter, ctx co
 			}
 
 		}
+		queueMs := 0
+		if result != nil {
+			queueMs = result.QueueMs
+		}
 		if routeID == 0 {
 			if route, err := h.db.Route.GetByModel(req.Model); err == nil && route != nil {
 				routeID = route.ID
@@ -100,14 +104,31 @@ func (h *RelayHandler) writeObservedUpstreamResult(w http.ResponseWriter, ctx co
 			errorBrief, errorDetail := "", ""
 			if outcome == "failed" && result != nil && result.Err != nil &&
 				result.StatusCode >= http.StatusOK && result.StatusCode < http.StatusMultipleChoices {
-				errorBrief = "stream_interrupted"
-				errorDetail = "upstream_stream_interrupted"
+				if stream {
+					errorBrief = "stream_interrupted"
+					errorDetail = "upstream_stream_interrupted"
+				} else {
+					errorBrief = "response_body_interrupted"
+					errorDetail = "upstream_response_body_interrupted"
+				}
 			}
-			latencyMs := int(time.Since(started).Milliseconds())
-			if result != nil && result.LatencyMs > 0 {
-				latencyMs += result.LatencyMs
+			upstreamMs := 0
+			if result != nil {
+				upstreamMs = result.LatencyMs
+				if stream && result.FirstByteMs > upstreamMs {
+					upstreamMs = result.FirstByteMs
+				}
 			}
-			err := h.db.ProxyLog.CompleteStreamByID(meta.AttemptLogID, latencyMs, outcome, errorBrief, errorDetail)
+			// Stream first-byte time is measured before this handler begins
+			// copying the already-open body. Add it, not the header-only relay
+			// latency, so total can never be less than TTFT. Queue time is
+			// separate and included exactly once.
+			latencyMs := upstreamMs + int(time.Since(started).Milliseconds()) + queueMs
+			elapsedMs := int(time.Since(started).Milliseconds())
+			if !req.StartedAt.IsZero() {
+				elapsedMs = max(0, int(time.Since(req.StartedAt).Milliseconds()))
+			}
+			err := h.db.ProxyLog.CompleteStreamByID(meta.AttemptLogID, latencyMs, elapsedMs, queueMs, outcome, errorBrief, errorDetail)
 			if err != nil {
 				log.Printf("availability: attempt completion: %v", err)
 			}

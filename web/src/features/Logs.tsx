@@ -48,7 +48,12 @@ import { formatCost, formatSeconds, formatUnitPrice } from "../lib/format";
 import { positiveId } from "../lib/positiveId";
 import { downloadText, timestampedName, toCSV } from "../lib/csv";
 import { LiveTracePanel } from "./LiveTracePanel";
-import { buildRequestDiagnostic, logTotalLatencyMs, safeUpstreamUrl } from "./logs/diagnostic";
+import {
+  buildRequestDiagnostic,
+  logQueueMs,
+  logTotalLatencyMs,
+  safeUpstreamUrl,
+} from "./logs/diagnostic";
 
 /** Latency bucket labels mirror store.LatencyBucketBounds (ms upper bounds). */
 const HISTOGRAM_LABELS = [
@@ -276,6 +281,54 @@ function formatLatency(ms: number): string {
   const remainder = Math.floor(seconds % 60);
   if (minutes < 60) return `${minutes}m ${remainder}s`;
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+function latencyTone(ms: number): "" | "is-warn" | "is-slow" {
+  if (ms >= 9000) return "is-slow";
+  if (ms >= 5000) return "is-warn";
+  return "";
+}
+
+function LatencyStack({ log }: { log: ProxyLog }) {
+  const { t } = useI18n();
+  const firstByte = log.stream && log.first_byte_ms ? log.first_byte_ms : 0;
+  const total = logTotalLatencyMs(log);
+  const firstByteTone = firstByte ? latencyTone(firstByte) : "";
+  const totalTone = latencyTone(total);
+  const stackClass = [
+    "log-latency-stack",
+    totalTone,
+    firstByte ? "has-first-byte" : "no-first-byte",
+    firstByteTone ? `first-byte-${firstByteTone}` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const firstByteLineClass = ["log-latency-line", "is-first-byte", firstByteTone]
+    .filter(Boolean)
+    .join(" ");
+  const totalLineClass = ["log-latency-line", "log-duration", totalTone].filter(Boolean).join(" ");
+  return (
+    <div className={stackClass} title={t("logsPage.durationHint")}>
+      <span className={firstByteLineClass}>
+        <span>{t("common.firstByte")}</span>
+        <strong>{firstByte ? t("logsPage.seconds", { n: formatSeconds(firstByte) }) : "—"}</strong>
+      </span>
+      <span className={totalLineClass}>
+        <span>{t("logsPage.durationTotal")}</span>
+        <strong>{formatLatency(total)}</strong>
+      </span>
+      {logQueueMs(log) ? (
+        <span className="log-latency-line is-queue">
+          <span>{t("logsPage.durationQueue")}</span>
+          <strong>{formatLatency(logQueueMs(log))}</strong>
+        </span>
+      ) : null}
+      <span className="log-latency-line is-throughput">
+        <span>{t("logsPage.outputTps")}</span>
+        <strong>{log.tokens_per_second ? `${log.tokens_per_second.toFixed(1)} tok/s` : "—"}</strong>
+      </span>
+    </div>
+  );
 }
 
 /**
@@ -667,28 +720,39 @@ function BillingDetails({ billing }: { billing: BillingExplanation[] }) {
 
 type BreakdownItem = {
   label: string;
-  value: ReactNode;
+  value: number | string | undefined;
   tone?: "input" | "output" | "cache" | "calculated" | "total" | "success" | "warning" | "danger";
 };
 
 function DetailLine({ label, value, tone }: BreakdownItem) {
+  const renderedValue = typeof value === "number" ? value.toLocaleString("en-US") : (value ?? "—");
   return (
     <>
       <dt data-tone={tone}>{label}</dt>
-      <dd data-tone={tone}>{value}</dd>
+      <dd data-tone={tone}>{renderedValue}</dd>
     </>
   );
 }
 
 function TokenBreakdown({ log }: { log: ProxyLog }) {
   const { t } = useI18n();
-  const items = [
-    [t("logsPage.billing.token.input"), log.prompt_tokens, "input"],
-    [t("logsPage.billing.token.output"), log.completion_tokens, "output"],
-    [t("logsPage.billing.token.cacheRead"), log.cache_read_tokens, "cache"],
-    [t("logsPage.billing.token.cacheWrite"), log.cache_creation_tokens, "cache"],
-    [t("logsPage.billing.token.total"), log.total_tokens, "total"],
-  ] as const;
+  const ordinaryInput =
+    log.prompt_includes_cache_read && typeof log.prompt_tokens === "number"
+      ? Math.max(log.prompt_tokens - (log.cache_read_tokens ?? 0), 0)
+      : log.prompt_tokens;
+  const items: BreakdownItem[] = [
+    { label: t("logsPage.billing.token.input"), value: ordinaryInput, tone: "input" },
+    { label: t("logsPage.billing.token.output"), value: log.completion_tokens, tone: "output" },
+    { label: t("logsPage.billing.token.cacheRead"), value: log.cache_read_tokens, tone: "cache" },
+    { label: t("logsPage.billing.token.total"), value: log.total_tokens, tone: "total" },
+  ];
+  if (typeof log.cache_creation_tokens === "number" && log.cache_creation_tokens > 0) {
+    items.splice(3, 0, {
+      label: t("logsPage.billing.token.cacheWrite"),
+      value: log.cache_creation_tokens,
+      tone: "cache",
+    });
+  }
   return (
     <InfoTip
       label={t("logsPage.billing.tokenDetails")}
@@ -700,12 +764,12 @@ function TokenBreakdown({ log }: { log: ProxyLog }) {
         <div className="log-breakdown-panel">
           <strong>{t("logsPage.billing.tokenDetails")}</strong>
           <dl>
-            {items.map(([label, value, tone]) => (
+            {items.map(({ label, value, tone }) => (
               <DetailLine
                 key={label}
                 label={label}
                 tone={value == null ? undefined : tone}
-                value={value == null ? "—" : value.toLocaleString("en-US")}
+                value={value}
               />
             ))}
           </dl>
@@ -1074,7 +1138,8 @@ function RequestDiagnosticView({
   const hops: Array<ProxyLogAttempt | ProxyLog> = log.attempts?.length ? log.attempts : [log];
   const ingressPath = log.path ? (log.path.startsWith("/") ? log.path : `/v1/${log.path}`) : "—";
   const localTime = formatDate(log.created_at);
-  const streamFailed = log.stream && log.completion_outcome === "failed";
+  const streamFailed =
+    log.stream && log.status >= 200 && log.status < 300 && log.completion_outcome === "failed";
   const clientFamily = log.client_family
     ? t(`logsPage.clientFamily.${log.client_family.toLowerCase()}`)
     : "";
@@ -1984,7 +2049,11 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                 ]}
               >
                 {pageRows.map((log, rowIndex) => {
-                  const streamFailed = log.stream && log.completion_outcome === "failed";
+                  const streamFailed =
+                    log.stream &&
+                    log.status >= 200 &&
+                    log.status < 300 &&
+                    log.completion_outcome === "failed";
                   const expansionKey = log.request_id
                     ? `request:${log.request_id}`
                     : `log:${log.id}`;
@@ -2101,9 +2170,11 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                                 <span className="log-error-label" title={log.error_brief}>
                                   {streamFailed
                                     ? t("logsPage.streamCompletionFailed")
-                                    : isTransportType(log.error_detail)
-                                      ? t(`ops.errorRules.type.${log.error_detail}`)
-                                      : errorLabel(log.error_brief)}
+                                    : log.error_brief === "upstream_concurrency_limit"
+                                      ? t("logsPage.upstreamConcurrencyLimit")
+                                      : isTransportType(log.error_detail)
+                                        ? t(`ops.errorRules.type.${log.error_detail}`)
+                                        : errorLabel(log.error_brief)}
                                 </span>
                               ) : null}
                             </span>
@@ -2135,7 +2206,14 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                               <span className="log-token-summary">
                                 {log.prompt_tokens != null || log.completion_tokens != null ? (
                                   <strong title={t("logsPage.detail.tokenSplit")}>
-                                    {(log.prompt_tokens ?? 0).toLocaleString("en-US")} /{" "}
+                                    {(log.prompt_includes_cache_read
+                                      ? Math.max(
+                                          (log.prompt_tokens ?? 0) - (log.cache_read_tokens ?? 0),
+                                          0,
+                                        )
+                                      : (log.prompt_tokens ?? 0)
+                                    ).toLocaleString("en-US")}{" "}
+                                    /{" "}
                                     <span>
                                       {(log.completion_tokens ?? 0).toLocaleString("en-US")}
                                     </span>
@@ -2178,33 +2256,7 @@ export function LogsView({ source, caps }: { source: LogsSource; caps: LogsCapab
                           </td>
                         ) : null}
                         <td className="log-latency-cell">
-                          <div
-                            className={`log-latency-stack${logTotalLatencyMs(log) >= 9000 ? " is-slow" : logTotalLatencyMs(log) >= 5000 ? " is-warn" : ""}`}
-                            title={t("logsPage.durationHint")}
-                          >
-                            <span className="log-latency-line is-first-byte">
-                              <span>{t("common.firstByte")}</span>
-                              <strong>
-                                {log.stream && log.first_byte_ms
-                                  ? t("logsPage.seconds", { n: formatSeconds(log.first_byte_ms) })
-                                  : "—"}
-                              </strong>
-                            </span>
-                            <span
-                              className={`log-latency-line log-duration${logTotalLatencyMs(log) >= 9000 ? " is-slow" : logTotalLatencyMs(log) >= 5000 ? " is-warn" : ""}`}
-                            >
-                              <span>{t("logsPage.durationTotal")}</span>
-                              <strong>{formatLatency(logTotalLatencyMs(log))}</strong>
-                            </span>
-                            <span className="log-latency-line is-throughput">
-                              <span>{t("logsPage.outputTps")}</span>
-                              <strong>
-                                {log.tokens_per_second
-                                  ? `${log.tokens_per_second.toFixed(1)} tok/s`
-                                  : "—"}
-                              </strong>
-                            </span>
-                          </div>
+                          <LatencyStack log={log} />
                         </td>
                         <td className="log-client-cell">
                           <span className="log-client" title={log.client_ua || undefined}>

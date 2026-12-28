@@ -407,6 +407,7 @@ export interface BillingExplanation {
   prompt_tokens?: number;
   completion_tokens?: number;
   total_tokens?: number;
+  prompt_includes_cache_read?: boolean;
   cache_read_tokens?: number;
   cache_creation_tokens?: number;
 }
@@ -450,6 +451,10 @@ export interface ProxyLog {
   model: string;
   status: number;
   latency_ms: number;
+  /** End-to-end wall-clock duration from relay entry through delivery. */
+  elapsed_ms?: number;
+  /** Local concurrency queue time included in latency_ms. */
+  queue_ms?: number;
   attempt: number;
   /**
    * Which same-key re-send this attempt is (0 = the first try on that key).
@@ -463,6 +468,7 @@ export interface ProxyLog {
   prompt_tokens?: number;
   completion_tokens?: number;
   total_tokens?: number;
+  prompt_includes_cache_read?: boolean;
   cache_read_tokens?: number;
   cache_creation_tokens?: number;
   first_byte_ms?: number;
@@ -535,6 +541,10 @@ export interface ProxyLog {
    * you read what happened before the answer.
    */
   attempts?: ProxyLogAttempt[];
+  /** Complete-chain attempt count and aggregate timings, even when middle hops are truncated. */
+  attempt_count?: number;
+  attempts_total_latency_ms?: number;
+  attempts_total_queue_ms?: number;
   /** True when the request made more attempts than the chain cap, and the
    * middle hops were dropped (both ends are always kept). */
   attempts_truncated?: boolean;
@@ -557,6 +567,7 @@ export interface ProxyLogAttempt {
   upstream_model?: string;
   status: number;
   latency_ms: number;
+  queue_ms?: number;
   error_brief?: string;
   error_detail?: string;
   upstream_url?: string;

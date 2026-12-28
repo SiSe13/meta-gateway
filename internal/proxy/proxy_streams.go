@@ -38,17 +38,32 @@ func preserve(result *relay.Result) *relay.Result {
 	// handing the replay buffer to the caller so the connection is released.
 	_ = result.Body.Close()
 	if err != nil {
-		return &relay.Result{
-			RequestStarted: result.RequestStarted, AttemptLogID: result.AttemptLogID,
-			StatusCode: result.StatusCode, Header: result.Header, LatencyMs: result.LatencyMs,
-			Err: fmt.Errorf("proxy: preserve upstream response: %w", err),
-		}
+		// 保留失败转移所需的全部尝试元数据，避免队列和首字节耗时在重放时丢失。
+		preserved := *result
+		preserved.Body = nil
+		preserved.Header = result.Header.Clone()
+		preserved.Err = fmt.Errorf("proxy: preserve upstream response: %w", err)
+		return &preserved
 	}
-	return &relay.Result{
-		RequestStarted: result.RequestStarted, AttemptLogID: result.AttemptLogID,
-		StatusCode: result.StatusCode, Header: result.Header.Clone(), LatencyMs: result.LatencyMs,
-		Body: io.NopCloser(bytes.NewReader(body)),
+	// 复制整个结果，防止以后新增的尝试元数据再次在失败转移时被静默清零。
+	preserved := *result
+	preserved.Header = result.Header.Clone()
+	preserved.Body = io.NopCloser(bytes.NewReader(body))
+	return &preserved
+}
+
+// resultError 复制一次尝试的元数据，只替换状态和错误，避免协议转换、
+// 首字节失败等分支在重建结果时丢失排队或传输证据。
+func resultError(result *relay.Result, statusCode int, err error) *relay.Result {
+	if result == nil {
+		return &relay.Result{StatusCode: statusCode, Err: err}
 	}
+	failed := *result
+	failed.StatusCode = statusCode
+	failed.Body = nil
+	failed.Header = result.Header.Clone()
+	failed.Err = err
+	return &failed
 }
 
 // streamFirstByteTimeout bounds how long a 200 stream may stay silent before

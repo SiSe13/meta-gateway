@@ -70,6 +70,13 @@ type Result struct {
 	Body            io.ReadCloser
 	Header          http.Header
 	LatencyMs       int
+	// ElapsedMs is the complete gateway-side request duration. Proxy fills it
+	// after forwarding; adapters must not infer it from LatencyMs.
+	ElapsedMs int
+	// QueueMs is time spent waiting for a local concurrency slot before this
+	// upstream attempt began. It is informational and is included in the
+	// overall request latency by the caller.
+	QueueMs int
 	// FirstByteMs is the time from relay start to the first streamed byte
 	// (stream responses only; 0 when unknown). Populated by the proxy after
 	// its first-chunk peek.

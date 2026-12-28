@@ -67,7 +67,10 @@ func (db *DB) MemberModelStats(userID int64, since, until *time.Time) ([]MemberM
 
 	rows, err := db.Query(`SELECT t.status, t.latency_ms, t.created_at,
 		COALESCE((SELECT u.model FROM usage_records u WHERE u.request_id=t.request_id AND u.user_id=t.user_id ORDER BY u.id DESC LIMIT 1),''),
-		COALESCE((SELECT p.model FROM proxy_logs p WHERE p.request_id=t.request_id AND p.downstream_key_id=t.key_id ORDER BY p.id DESC LIMIT 1),'')
+		COALESCE((SELECT p.model FROM proxy_logs p WHERE p.request_id=t.request_id AND p.downstream_key_id=t.key_id ORDER BY p.id DESC LIMIT 1),''),
+		COALESCE((SELECT CASE WHEN p.completion_outcome <> '' AND p.completion_outcome <> 'ok' THEN 1 ELSE 0 END
+			FROM proxy_logs p WHERE p.request_id=t.request_id AND p.downstream_key_id=t.key_id
+				AND p.merged_into IS NULL ORDER BY p.id DESC LIMIT 1),0)
 		FROM team_requests t WHERE `+strings.Join(where, " AND ")+` ORDER BY t.rowid DESC`, args...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("member model stats: %w", err)
@@ -77,9 +80,9 @@ func (db *DB) MemberModelStats(userID int64, since, until *time.Time) ([]MemberM
 	acc := map[string]*memberModelAccumulator{}
 	unassigned := 0
 	for rows.Next() {
-		var status, latency int
+		var status, latency, deliveryFailed int
 		var createdAt, billedModel, upstreamModel string
-		if err := rows.Scan(&status, &latency, &createdAt, &billedModel, &upstreamModel); err != nil {
+		if err := rows.Scan(&status, &latency, &createdAt, &billedModel, &upstreamModel, &deliveryFailed); err != nil {
 			return nil, 0, fmt.Errorf("member model stats scan: %w", err)
 		}
 		model := billedModel
@@ -96,7 +99,7 @@ func (db *DB) MemberModelStats(userID int64, since, until *time.Time) ([]MemberM
 			acc[model] = entry
 		}
 		entry.stat.Requests++
-		if status >= 400 {
+		if status >= 400 || deliveryFailed != 0 {
 			entry.stat.Failed++
 		} else {
 			entry.stat.OK++
