@@ -30,6 +30,7 @@ func NewCheckinHandler(db *store.DB, service *checkin.Service, enc *crypto.Encry
 }
 
 func (h *CheckinHandler) Register(r chi.Router) {
+	r.Get("/checkin/credentials", h.listCheckinCredentials)
 	r.Post("/checkin/credentials/{id}/run", h.runCredential)
 	r.Post("/checkin/run", h.runAll)
 	r.Get("/checkin/logs", h.listLogs)
@@ -153,6 +154,15 @@ func (h *CheckinHandler) listExternal(w http.ResponseWriter, r *http.Request) {
 				view.CheckinBody = meta.CheckinBody
 			}
 			break
+		}
+		// External check-in sites normally have one credential; keep the row
+		// visible even when that credential is disabled or has no cookie yet,
+		// so the page can explain why no task is runnable.
+		if view.CredentialID == 0 && len(credentials) > 0 {
+			c := credentials[0]
+			view.CredentialID = c.ID
+			view.CheckinEnabled = c.CheckinEnabled
+			view.HasCookie = len(c.CookieEnc) > 0
 		}
 		out = append(out, view)
 	}
@@ -525,7 +535,8 @@ func (h *CheckinHandler) listLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status := query.Get("status")
-	if status != "" && status != checkin.StatusSuccess && status != checkin.StatusFailed && status != checkin.StatusSkipped {
+	if status != "" && status != checkin.StatusSuccess && status != checkin.StatusFailed &&
+		status != checkin.StatusSkipped && status != checkin.StatusUnconfirmed {
 		writeError(w, http.StatusBadRequest, "invalid status")
 		return
 	}

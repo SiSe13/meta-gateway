@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ChannelOverview } from "../../api/types";
 import {
   relayCredentialFor,
+  checkinCredentialsFor,
   userCredentialFor,
   type PickableCredential,
 } from "./channelCredentials";
@@ -21,8 +22,14 @@ const credential = (over: Partial<PickableCredential> = {}): PickableCredential 
   ...over,
 });
 
-const overview = (over: Partial<ChannelOverview["channel"]> = {}): ChannelOverview =>
-  ({ channel: { site_id: 7, credential_id: 0, ...over } }) as ChannelOverview;
+const overview = (
+  over: Partial<ChannelOverview["channel"]> = {},
+  platform: string = "new-api",
+): ChannelOverview =>
+  ({
+    site_platform: platform,
+    channel: { site_id: 7, credential_id: 0, ...over },
+  }) as ChannelOverview;
 
 describe("userCredentialFor", () => {
   it("ignores credentials from another site and disabled ones", () => {
@@ -75,5 +82,24 @@ describe("relayCredentialFor", () => {
       credential({ id: 2, kind: "api_key" }),
     ];
     expect(relayCredentialFor(overview(), list)?.id).toBe(2);
+  });
+});
+
+describe("checkinCredentialsFor", () => {
+  it("keeps a legacy Sub2API access token whose auth mode is empty", () => {
+    const list = [
+      credential({ id: 1, auth_mode: "" }),
+      credential({ id: 2, auth_mode: "cookie", kind: "session", has_cookie: true }),
+    ];
+    expect(checkinCredentialsFor(overview({}, "sub2api"), list).map((item) => item.id)).toEqual([
+      1,
+    ]);
+  });
+
+  it("keeps imported Sub2API tokens whose auth mode casing differs", () => {
+    const list = [credential({ id: 4, auth_mode: "ACCESS_TOKEN" })];
+    expect(checkinCredentialsFor(overview({}, "sub2api"), list).map((item) => item.id)).toEqual([
+      4,
+    ]);
   });
 });

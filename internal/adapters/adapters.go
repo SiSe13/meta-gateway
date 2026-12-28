@@ -35,12 +35,14 @@ func NewRegistry(client *http.Client) *Registry {
 	oneAPI := NewOpenAIModelAdapter("one-api", client)
 	anthropic := NewAnthropicModelAdapter("anthropic", client)
 	gemini := NewGeminiModelAdapter("gemini", client)
-	newAPICheckin := NewJSONCheckinAdapter("new-api", client, true)
-	oneAPICheckin := NewJSONCheckinAdapter("one-api", client, false)
+	newAPICheckin := NewNewAPICheckinAdapter("new-api", client, true)
+	oneAPICheckin := NewNewAPICheckinAdapter("one-api", client, false)
 	externalCheckin := NewExternalCheckinAdapter("external-checkin", client)
 	sub2APICheckin := NewSub2APICheckinAdapter(client)
+	modelScopeCheckin := NewModelScopeCheckinAdapter(client)
 	newAPIAccount := NewNewAPIAccountAdapter("new-api", client, true)
 	oneAPIAccount := NewNewAPIAccountAdapter("one-api", client, false)
+	modelScopeAccount := NewModelScopeAccountAdapter(client)
 
 	// Primary families. Aliases and third-party site brands resolve through FamilyOf.
 	modelAdapters := map[string]ModelAdapter{
@@ -70,6 +72,7 @@ func NewRegistry(client *http.Client) *Registry {
 		// Generic external check-in sites (薄荷公益站 etc.): cookie auth + configurable path.
 		"external-checkin": externalCheckin,
 		"sub2api":          sub2APICheckin,
+		"modelscope":       modelScopeCheckin,
 	}
 	// 仅显式声明签到能力的品牌共用 New-API 签到协议。
 	for brand, profile := range siteProfiles {
@@ -89,18 +92,21 @@ func NewRegistry(client *http.Client) *Registry {
 		checkinMap[brand] = newAPICheckin
 	}
 	accountMap := map[string]AccountAdapter{
-		"new-api": newAPIAccount,
-		"newapi":  newAPIAccount,
-		"one-api": oneAPIAccount,
-		"oneapi":  oneAPIAccount,
+		"new-api":    newAPIAccount,
+		"newapi":     newAPIAccount,
+		"one-api":    oneAPIAccount,
+		"oneapi":     oneAPIAccount,
+		"modelscope": modelScopeAccount,
 	}
 	for brand, profile := range siteProfiles {
-		if !profile.Account {
+		if !profile.Account && !profile.Finance {
 			continue
 		}
-		adapter := newAPIAccount
+		var adapter AccountAdapter = newAPIAccount
 		if brand == "one-api" {
 			adapter = oneAPIAccount
+		} else if brand == "modelscope" {
+			adapter = modelScopeAccount
 		}
 		accountMap[brand] = adapter
 	}
@@ -153,6 +159,8 @@ func OpenAICompatibleBrands() []string {
 		"spark",
 		"hunyuan",
 		"qianfan",
+		"modelscope",
+		"modelbest",
 		// International providers (OpenAI-compatible endpoints).
 		"openrouter",
 		"groq",
@@ -280,6 +288,7 @@ func CanonicalType(value string) string {
 		"deepseek", "moonshot", "zhipu", "qwen", "doubao", "siliconflow",
 		"minimax", "stepfun", "lingyiwanwu", "baichuan", "spark", "hunyuan",
 		"qianfan", "openrouter", "groq", "xai", "mistral", "perplexity", "typesafe",
+		"modelscope", "modelbest",
 		"custom", "unknown":
 		// Brand-specific New-API / One-API style relays: OpenAI-compatible /v1 surface.
 		return "openai-compatible"
@@ -290,4 +299,27 @@ func CanonicalType(value string) string {
 
 func canonical(value string) string {
 	return strings.ToLower(strings.TrimSpace(value))
+}
+
+// CanonicalPlatform returns the normalized raw platform/brand name without
+// collapsing OpenAI-compatible brands to their wire protocol. Capability checks
+// need this distinction: Sub2API is OpenAI-compatible on the wire, but it has
+// its own account and check-in semantics.
+func CanonicalPlatform(value string) string {
+	value = canonical(value)
+	value = strings.ReplaceAll(value, "_", "-")
+	switch value {
+	case "newapi":
+		return "new-api"
+	case "oneapi":
+		return "one-api"
+	case "superapi":
+		return "super-api"
+	case "rixapi":
+		return "rix-api"
+	case "voapi":
+		return "voapi"
+	default:
+		return value
+	}
 }

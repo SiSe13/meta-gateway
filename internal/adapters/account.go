@@ -43,6 +43,9 @@ type AccountSelf struct {
 	DisplayName    string
 	Quota          *int64
 	UsedQuota      *int64
+	// ProviderSummary carries provider-native, non-currency account facts that
+	// do not fit the site-credit quota fields (for example ModelScope Magicubes).
+	ProviderSummary string
 }
 
 // UpstreamAPIKey is one site-managed OpenAI-compatible token.
@@ -159,6 +162,12 @@ type AccountAdapter interface {
 	CreateAPIKey(context.Context, AccountInput, NewAPIKeyRequest) (UpstreamAPIKey, error)
 	Pricing(context.Context, AccountInput) ([]ModelPrice, error)
 	CreditBasis(context.Context, AccountInput) (CreditBasis, error)
+}
+
+// AccountMetaProvider optionally exposes provider-native facts without
+// pretending they are the site's quota/currency unit.
+type AccountMetaProvider interface {
+	AccountMeta(ctx context.Context, input AccountInput) (string, error)
 }
 
 // APIKeyQuotaProber 允许 New-API 适配器在没有账号凭证时读取中继 Key 自身额度。

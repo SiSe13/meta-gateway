@@ -29,6 +29,8 @@ export const CONNECTION_TYPE_OPTIONS: ConnectionTypeOption[] = [
   { value: "spark", label: "讯飞星火", group: "cn" },
   { value: "hunyuan", label: "腾讯混元", group: "cn" },
   { value: "qianfan", label: "百度千帆", group: "cn" },
+  { value: "modelscope", label: "魔搭 ModelScope", group: "cn" },
+  { value: "modelbest", label: "面壁智能 ModelBest", group: "cn" },
   // International providers with OpenAI-compatible endpoints.
   { value: "openrouter", label: "OpenRouter", group: "intl" },
   { value: "groq", label: "Groq", group: "intl" },
@@ -84,6 +86,8 @@ export const PROVIDER_BASE_URLS: Record<string, string> = {
   spark: "https://spark-api-open.xf-yun.com/v1",
   hunyuan: "https://api.hunyuan.cloud.tencent.com/v1",
   qianfan: "https://qianfan.baidubce.com/v2",
+  modelscope: "https://api-inference.modelscope.cn/v1",
+  modelbest: "https://api.modelbest.cn/v1",
   openrouter: "https://openrouter.ai/api/v1",
   groq: "https://api.groq.com/openai/v1",
   xai: "https://api.x.ai/v1",

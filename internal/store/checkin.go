@@ -81,6 +81,38 @@ func (s *CheckinLogStore) List(f CheckinLogFilter) ([]domain.CheckinLog, error) 
 	return out, rows.Err()
 }
 
+// LatestByCredential returns one newest row for every credential that has a
+// check-in log. It is intentionally keyed by credential rather than limited to
+// a global history page, which would make quiet accounts look "never ran".
+func (s *CheckinLogStore) LatestByCredential() (map[int64]domain.CheckinLog, error) {
+	rows, err := s.db.Query(`SELECT l.id, l.site_id, l.credential_id, l.source, l.status, l.category, l.message,
+		l.reward, l.reward_kind, l.latency_ms, l.ran_at
+		FROM checkin_logs l
+		INNER JOIN (
+			SELECT credential_id, MAX(id) AS latest_id
+			FROM checkin_logs
+			WHERE credential_id > 0
+			GROUP BY credential_id
+		) latest ON latest.latest_id = l.id`)
+	if err != nil {
+		return nil, fmt.Errorf("checkin log latest: %w", err)
+	}
+	defer rows.Close()
+	out := make(map[int64]domain.CheckinLog)
+	for rows.Next() {
+		var v domain.CheckinLog
+		if err := rows.Scan(&v.ID, &v.SiteID, &v.CredentialID, &v.Source, &v.Status, &v.Category, &v.Message,
+			&v.Reward, &v.RewardKind, &v.LatencyMs, scanTime(&v.RanAt)); err != nil {
+			return nil, fmt.Errorf("checkin log latest scan: %w", err)
+		}
+		out[v.CredentialID] = v
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("checkin log latest rows: %w", err)
+	}
+	return out, nil
+}
+
 // LastScheduledRunAt returns the most recent completed scheduled check-in
 // batch timestamp (from the durable batch marker), falling back to the newest
 // scheduled log row for installations created before the marker existed. The

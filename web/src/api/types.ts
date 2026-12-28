@@ -118,6 +118,7 @@ export interface ChannelOverview {
   checkin_supported: boolean;
   checkin_needs_user_id?: boolean;
   account_supported: boolean;
+  finance_supported?: boolean;
   has_user_credential: boolean;
   has_platform_user_id: boolean;
   has_api_key: boolean;
@@ -152,6 +153,59 @@ export interface ChannelOverview {
   health_reason?: string;
   connectivity_state?: ChannelConnectivityState;
   account_state?: ChannelAccountState;
+}
+
+/** One account credential that can become a scheduled check-in task. */
+export interface CheckinCredential {
+  credential_id: number;
+  site_id: number;
+  site_name: string;
+  site_base_url: string;
+  site_platform: string;
+  kind: string;
+  auth_mode?: string;
+  status: Status;
+  checkin_enabled: boolean;
+  checkin_supported: boolean;
+  needs_platform_user_id: boolean;
+  has_platform_user_id: boolean;
+  has_credential: boolean;
+  credential_ready: boolean;
+  required_field?: string;
+  last_run_at?: string;
+  last_run_status?: string;
+  last_run_category?: string;
+}
+
+/** Public FreeTokens-Daily inventory, kept separate from gateway credentials. */
+export interface FreeQuotaOffer {
+  index: number;
+  section: string;
+  title: string;
+  provider: string;
+  amount: string;
+  how: string;
+  usable_for: string;
+  threshold: string;
+  expiry: string;
+  deadline: string;
+  verified_at: string;
+  url: string;
+  coverage: string;
+  coverage_target: string;
+}
+
+export interface FreeQuotaInventory {
+  source: string;
+  source_bytes: number;
+  count: number;
+  coverage_counts: Record<string, number>;
+  items: FreeQuotaOffer[];
+}
+
+export interface FreeQuotaResponse {
+  inventory: FreeQuotaInventory;
+  fetched_at: string;
 }
 export interface Route {
   id: number;
@@ -1632,6 +1686,7 @@ export interface AccountProbeResult {
   platform_user_id?: number;
   quota?: number;
   used_quota?: number;
+  provider_summary?: string;
   latency_ms: number;
   checked_at: string;
 }
@@ -1662,6 +1717,7 @@ export interface FinanceItem {
   quota_used?: number;
   quota_per_unit: number;
   quota_per_unit_source?: "site" | "default";
+  provider_summary?: string;
   prices: Record<string, ModelPrice>;
 }
 export interface SyncKeysResult {

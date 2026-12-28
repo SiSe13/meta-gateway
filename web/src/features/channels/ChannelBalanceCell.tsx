@@ -19,9 +19,10 @@ export function ChannelBalanceCell({
   const { t } = useI18n();
   const { client } = useSession();
   const toast = useToast();
+  const financeSupported = overview.finance_supported ?? overview.account_supported;
   const canRefresh =
-    overview.account_supported &&
-    (overview.has_user_credential || overview.has_api_key) &&
+    financeSupported &&
+    (overview.has_user_credential || (overview.account_supported && overview.has_api_key)) &&
     overview.site_usable;
   const probe = useQuery({
     queryKey: [
@@ -82,7 +83,7 @@ export function ChannelBalanceCell({
         {unlimited
           ? t("channels.keyQuotaUnlimited")
           : balance == null
-            ? t("channels.balanceUnavailable")
+            ? (reading?.provider_summary ?? t("channels.balanceUnavailable"))
             : formatAmount(balance)}
         {canRefresh && (
           <RefreshCw
@@ -98,11 +99,14 @@ export function ChannelBalanceCell({
           <span>{t("channels.used")}</span> {used == null ? "—" : formatAmount(used)}
         </span>
       )}
+      {balance == null && !unlimited && reading?.provider_summary ? (
+        <span className="channel-finance-used">{reading.provider_summary}</span>
+      ) : null}
     </span>
   );
 
   if (!canRefresh) {
-    return balance != null || unlimited ? (
+    return balance != null || unlimited || reading?.provider_summary ? (
       value
     ) : (
       <span className="channel-finance-unavailable">

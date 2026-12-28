@@ -26,6 +26,7 @@ import (
 	"github.com/lan/balbo/internal/discovery"
 	"github.com/lan/balbo/internal/exchange"
 	"github.com/lan/balbo/internal/financesweep"
+	"github.com/lan/balbo/internal/freequota"
 	"github.com/lan/balbo/internal/healthsweep"
 	"github.com/lan/balbo/internal/keepalive"
 	"github.com/lan/balbo/internal/livetrace"
@@ -132,7 +133,7 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 	// relays keep one client whose transport is rebuilt when they change. The
 	// pool sizes ride along, which is why they are set here and not in
 	// NewClient's caller.
-	var liveOutbound, liveImage, liveSiteProbe, liveSiteNews *outbound.LiveClient
+	var liveOutbound, liveImage, liveSiteProbe, liveSiteNews, liveFreeQuota *outbound.LiveClient
 	if dependencies.LiveOutbound != nil {
 		liveOutbound = dependencies.LiveOutbound
 		outboundClient = liveOutbound.Client
@@ -585,6 +586,18 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 	RegisterStopper(siteNewsScheduler.Stop)
 	NewSiteNewsHandler(siteNewsService, siteNewsScheduler).Register(adminGroup)
 
+	// Free quota inventory: public, read-only reference data. It never creates
+	// credentials, schedules a claim, or writes a check-in result into the
+	// gateway. A dedicated live client keeps this outside the relay traffic path.
+	liveFreeQuota = outbound.NewLiveClient(outboundPolicy, outbound.ClientOptions{
+		ResponseHeaderTimeout: cfg.OutboundResponseHeaderTimeout,
+		TLSHandshakeTimeout:   cfg.OutboundTLSHandshakeTimeout,
+		MaxIdleConns:          cfg.OutboundMaxIdleConns,
+		MaxIdleConnsPerHost:   cfg.OutboundMaxIdleConnsPerHost,
+		Proxy:                 publicReadProxy,
+	})
+	NewFreeQuotaHandler(freequota.NewService(liveFreeQuota.Client)).Register(adminGroup)
+
 	// Plugin catalog + add-on gates. Optional modules (exchange, checkin) must be
 	// enabled to expose their Admin surfaces. Core audit/backup stay always-on.
 	pluginService := dependencies.PluginService
@@ -784,6 +797,15 @@ func NewWithDependencies(cfg *config.Config, db *store.DB, enc *crypto.Encrypter
 						TLSHandshakeTimeout:   limits.TLSTimeout,
 						MaxIdleConns:          limits.MaxIdleConns,
 						MaxIdleConnsPerHost:   limits.MaxIdleConnsPerHost,
+					})
+				}
+				if liveFreeQuota != nil {
+					liveFreeQuota.Rebuild(outbound.ClientOptions{
+						ResponseHeaderTimeout: limits.HeaderTimeout,
+						TLSHandshakeTimeout:   limits.TLSTimeout,
+						MaxIdleConns:          limits.MaxIdleConns,
+						MaxIdleConnsPerHost:   limits.MaxIdleConnsPerHost,
+						Proxy:                 publicReadProxy,
 					})
 				}
 			},

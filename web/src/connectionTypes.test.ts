@@ -24,6 +24,8 @@ describe("provider base URL presets", () => {
     lingyiwanwu: "https://api.lingyiwanwu.com/v1",
     spark: "https://spark-api-open.xf-yun.com/v1",
     hunyuan: "https://api.hunyuan.cloud.tencent.com/v1",
+    modelscope: "https://api-inference.modelscope.cn/v1",
+    modelbest: "https://api.modelbest.cn/v1",
     openrouter: "https://openrouter.ai/api/v1",
     groq: "https://api.groq.com/openai/v1",
     xai: "https://api.x.ai/v1",

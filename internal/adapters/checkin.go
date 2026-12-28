@@ -1,11 +1,13 @@
 package adapters
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -14,6 +16,21 @@ import (
 )
 
 const maxCheckinResponseBytes = 2 << 20
+
+// checkinReadbackDelay gives an upstream a short window to commit the claim
+// before the authoritative status endpoint is queried again.
+const checkinReadbackDelay = 500 * time.Millisecond
+
+func defaultCheckinWait(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
 
 type CheckinOutcome string
 
@@ -47,6 +64,17 @@ type CheckinResult struct {
 	RewardIsQuota bool
 }
 
+// CheckinEvidence describes what the adapter actually observed. Legacy
+// adapters leave it empty; newer adapters set Verified only after a successful
+// status readback. The scheduler uses it to refuse turning an ambiguous claim
+// response into a green log.
+type CheckinEvidence struct {
+	Verified      bool
+	ClaimSent     bool
+	AlreadyBefore bool
+	Protocol      string
+}
+
 type CheckinAdapter interface {
 	Name() string
 	// RequiresPlatformUserID reports whether the upstream expects user-id headers
@@ -55,11 +83,28 @@ type CheckinAdapter interface {
 	Checkin(context.Context, CheckinInput) (CheckinResult, error)
 }
 
+// RichCheckinAdapter is an optional higher-level contract for adapters that
+// can prove a claim with server readback. Keeping it optional keeps older
+// external/custom adapters source-compatible.
+type RichCheckinAdapter interface {
+	CheckinAdapter
+	CheckinWithEvidence(context.Context, CheckinInput) (CheckinResult, CheckinEvidence, error)
+}
+
 type CheckinError struct {
 	Kind   ErrorKind
 	Status int
+	// Unavailable 表示当前协议端点不存在，可由兼容适配器回退旧协议。
+	Unavailable bool
+	// RetryAfter carries the upstream retry hint when a status response is 429.
+	RetryAfter time.Duration
 	// Message is a safe operator-facing detail (never secrets). Empty means use a generic fallback.
 	Message string
+	// Category optionally distinguishes subclasses of an adapter error without
+	// changing Kind. For example a legacy JSON fallback is unconfirmed because
+	// the site has no status endpoint, while a failed readback is merely
+	// unconfirmed.
+	Category string
 }
 
 func (e *CheckinError) Error() string {
@@ -76,6 +121,18 @@ func (e *CheckinError) Error() string {
 		return fmt.Sprintf("check-in failed: %s (%d)", e.Kind, e.Status)
 	}
 	return fmt.Sprintf("check-in failed: %s", e.Kind)
+}
+
+// checkinEndpointUnavailable 识别缺失端点，以及把 API 路径错误地交给 SPA 后的 HTML 响应。
+func checkinEndpointUnavailable(status int, body []byte) bool {
+	if status == http.StatusNotFound || status == http.StatusMethodNotAllowed {
+		return true
+	}
+	if status < http.StatusOK || status >= http.StatusMultipleChoices {
+		return false
+	}
+	trimmed := bytes.TrimSpace(bytes.TrimPrefix(body, []byte{0xef, 0xbb, 0xbf}))
+	return len(trimmed) > 0 && trimmed[0] == '<'
 }
 
 type JSONCheckinAdapter struct {
@@ -346,6 +403,8 @@ func (a *JSONCheckinAdapter) checkinRequest(ctx context.Context, endpoint, metho
 		}
 	}
 	if *payload.Success {
+		// Native New-API and Sub2API adapters use the strict lifecycle above;
+		// this legacy branch remains for custom JSON endpoints and One-API forks.
 		reward := payload.Data.Reward
 		if reward == nil {
 			reward = payload.Data.QuotaAwarded
@@ -430,6 +489,11 @@ func rewardString(value any) string {
 	default:
 		return ""
 	}
+}
+
+func parseFiniteNumber(raw string) (float64, bool) {
+	value, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+	return value, err == nil && !math.IsNaN(value) && !math.IsInf(value, 0)
 }
 
 func alreadyCheckedIn(message string) bool {

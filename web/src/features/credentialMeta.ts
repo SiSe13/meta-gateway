@@ -38,6 +38,29 @@ export function parseCredentialMeta(metaJSON?: string): {
   }
 }
 
+/** 判断一条凭据是否满足当前站点签到协议所需的认证材料；这是表单预判，最终仍以服务端状态为准。 */
+export function checkinCredentialReady(
+  typeHint: string,
+  credential?: {
+    kind?: string;
+    has_secret?: boolean;
+    has_cookie?: boolean;
+    auth_mode?: string;
+  },
+): boolean {
+  if (!credential) return false;
+  const type = (typeHint || "").trim().toLowerCase();
+  if (type === "sub2api") {
+    const authMode = (credential.auth_mode || "").trim().toLowerCase();
+    return (
+      credential.kind === "access_token" &&
+      Boolean(credential.has_secret) &&
+      (!authMode || authMode === "access_token")
+    );
+  }
+  return Boolean(credential.has_secret || credential.has_cookie);
+}
+
 /** positiveInt coerces a number or a numeric string ("1544") to a positive int. */
 function positiveInt(value: unknown): number | undefined {
   const parsed =

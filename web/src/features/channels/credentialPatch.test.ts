@@ -27,9 +27,10 @@ const unchanged = {
 };
 
 describe("credentialPatch", () => {
-  it("keeps both account credential fields available for Sub2API", () => {
-    expect(userAuthFieldsFor("sub2api")).toBe("both");
-    expect(userAuthFieldsFor("Sub2API")).toBe("both");
+  it("keeps only the access-token field available for Sub2API", () => {
+    expect(userAuthFieldsFor("sub2api")).toBe("token");
+    expect(userAuthFieldsFor("Sub2API")).toBe("token");
+    expect(userAuthFieldsFor("modelscope")).toBe("token");
   });
 
   it("sends nothing when the operator changed nothing", () => {
@@ -64,6 +65,41 @@ describe("credentialPatch", () => {
       secretChanged: true,
     });
     expect(patch.kind).toBe("session");
+  });
+
+  it("migrates a Sub2API session cookie credential to an access token", () => {
+    expect(
+      credentialPatch({
+        ...unchanged,
+        userCred: { ...stored, kind: "session", auth_mode: "cookie" },
+        userToken: "fresh-token",
+        secretChanged: true,
+        forceAccessToken: true,
+        clearCookie: true,
+      }),
+    ).toEqual({
+      kind: "access_token",
+      secret: "fresh-token",
+      clear_cookie: true,
+      auth_mode: "access_token",
+      status: "enabled",
+    });
+  });
+
+  it("migrates metadata when a Sub2API access token is already stored", () => {
+    expect(
+      credentialPatch({
+        ...unchanged,
+        userCred: { ...stored, kind: "session", auth_mode: "cookie" },
+        forceAccessToken: true,
+        clearCookie: true,
+      }),
+    ).toEqual({
+      kind: "access_token",
+      clear_cookie: true,
+      auth_mode: "access_token",
+      status: "enabled",
+    });
   });
 
   it("writes the numeric user id only when it changed", () => {

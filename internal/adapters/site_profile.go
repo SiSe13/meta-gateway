@@ -23,6 +23,11 @@ type SiteProfile struct {
 	// Account reports whether the site exposes the New-API account endpoints
 	// used to list, reveal, and create API keys.
 	Account bool
+	// Finance reports whether the site exposes a read-only account identity
+	// and balance probe. This is intentionally narrower than Account:
+	// providers such as ModelScope expose verified balance facts without
+	// exposing upstream API-key management endpoints.
+	Finance bool
 	// CheckinAdapter identifies the request/response shape used by the
 	// check-in endpoint. Empty means the default New-API JSON adapter.
 	CheckinAdapter string
@@ -43,50 +48,53 @@ type SiteProfile struct {
 // a server-side gateway: check-in support, forced token auth, one-time keys).
 var siteProfiles = map[string]SiteProfile{
 	"new-api": {
-		Family: FamilyNewAPI, Account: true, Checkin: true,
+		Family: FamilyNewAPI, Account: true, Finance: true, Checkin: true,
 		UsagePath: "/console/log", CheckinPath: "/console/personal",
 	},
 	"one-api": {
-		Family: FamilyNewAPI, Account: true, Checkin: true,
+		Family: FamilyNewAPI, Account: true, Finance: true, Checkin: true,
 		UsagePath: "/console/log",
 	},
 	"anyrouter": {
-		Family: FamilyNewAPI, Account: true, Checkin: true,
+		Family: FamilyNewAPI, Account: true, Finance: true, Checkin: true,
 		CheckinPath: "/console/topup",
 	},
 	"veloera": {
-		Family: FamilyNewAPI, Account: true, Checkin: true,
+		Family: FamilyNewAPI, Account: true, Finance: true, Checkin: true,
 		UsagePath: "/app/logs/api-usage", CheckinPath: "/app/me", RedeemPath: "/app/wallet",
 	},
 	"done-hub": {
-		Family: FamilyNewAPI, Account: true, Checkin: true,
+		Family: FamilyNewAPI, Account: true, Finance: true, Checkin: true,
 		UsagePath: "/panel/log", RedeemPath: "/panel/topup",
 	},
 	"one-hub": {
-		Family: FamilyNewAPI, Account: true, Checkin: true,
+		Family: FamilyNewAPI, Account: true, Finance: true, Checkin: true,
 		UsagePath: "/panel/log", RedeemPath: "/panel/topup",
 	},
 	"v-api": {
-		Family: FamilyNewAPI, Account: true, Checkin: true,
+		Family: FamilyNewAPI, Account: true, Finance: true, Checkin: true,
 		UsagePath: "/panel/log", CheckinPath: "/panel/profile", RedeemPath: "/panel/topup",
 	},
 	"voapi": {
-		Family: FamilyNewAPI, Account: true, Checkin: true,
+		Family: FamilyNewAPI, Account: true, Finance: true, Checkin: true,
 		UsagePath: "/console/log", RedeemPath: "/wallet",
 	},
-	"super-api": {Family: FamilyNewAPI, Account: true, Checkin: true},
+	"super-api": {Family: FamilyNewAPI, Account: true, Finance: true, Checkin: true},
 	"rix-api": {
-		Family: FamilyNewAPI, Account: true, Checkin: true,
+		Family: FamilyNewAPI, Account: true, Finance: true, Checkin: true,
 		UsagePath: "/log", CheckinPath: "/panel", RedeemPath: "/topup",
 	},
-	"neo-api": {Family: FamilyNewAPI, Account: true, Checkin: true},
+	"neo-api": {Family: FamilyNewAPI, Account: true, Finance: true, Checkin: true},
 	"wong-gongyi": {
-		Family: FamilyNewAPI, Account: true, Checkin: true,
+		Family: FamilyNewAPI, Account: true, Finance: true, Checkin: true,
 		CheckinPath: "/console/topup",
 	},
 	"sub2api": {
 		Family: FamilySub2API, Checkin: true, ForceToken: true, CheckinAdapter: "sub2api",
 		UsagePath: "/usage", RedeemPath: "/redeem",
+	},
+	"modelscope": {
+		Family: FamilyUnsupported, Finance: true, Checkin: true, ForceToken: true, CheckinAdapter: "modelscope",
 	},
 	"aihubmix": {
 		Family: FamilyAIHubMix, Checkin: false, ForceToken: true, OneTimeKey: true,
@@ -109,7 +117,7 @@ var siteProfiles = map[string]SiteProfile{
 // SiteProfileFor returns the capability profile for a site/channel family.
 // 未明确登记的站点默认不开放账户或签到接口，避免把第三方站点误当成 New-API。
 func SiteProfileFor(typeHint, platform string) SiteProfile {
-	key := canonical(firstNonEmpty(typeHint, platform))
+	key := CanonicalPlatform(firstNonEmpty(typeHint, platform))
 	if profile, ok := siteProfiles[key]; ok {
 		return profile
 	}

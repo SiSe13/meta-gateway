@@ -38,17 +38,18 @@ type Error struct {
 func (e *Error) Error() string { return fmt.Sprintf("account failed: %s", e.Category) }
 
 type ProbeResult struct {
-	APIKeyQuota    bool      `json:"api_key_quota,omitempty"`
-	UnlimitedQuota bool      `json:"unlimited_quota,omitempty"`
-	ChannelID      int64     `json:"channel_id"`
-	CredentialID   int64     `json:"credential_id"`
-	Username       string    `json:"username"`
-	DisplayName    string    `json:"display_name,omitempty"`
-	PlatformUserID int64     `json:"platform_user_id,omitempty"`
-	Quota          *int64    `json:"quota,omitempty"`
-	UsedQuota      *int64    `json:"used_quota,omitempty"`
-	LatencyMs      int       `json:"latency_ms"`
-	CheckedAt      time.Time `json:"checked_at"`
+	APIKeyQuota     bool      `json:"api_key_quota,omitempty"`
+	UnlimitedQuota  bool      `json:"unlimited_quota,omitempty"`
+	ChannelID       int64     `json:"channel_id"`
+	CredentialID    int64     `json:"credential_id"`
+	Username        string    `json:"username"`
+	DisplayName     string    `json:"display_name,omitempty"`
+	PlatformUserID  int64     `json:"platform_user_id,omitempty"`
+	Quota           *int64    `json:"quota,omitempty"`
+	UsedQuota       *int64    `json:"used_quota,omitempty"`
+	ProviderSummary string    `json:"provider_summary,omitempty"`
+	LatencyMs       int       `json:"latency_ms"`
+	CheckedAt       time.Time `json:"checked_at"`
 }
 
 type SyncKeysRequest struct {
@@ -192,7 +193,7 @@ func (s *Service) SetNotifier(n *webhook.Notifier) {
 
 func (s *Service) Probe(ctx context.Context, channelID int64) (*ProbeResult, error) {
 	started := s.now()
-	resolved, err := s.resolveUserTarget(channelID)
+	resolved, err := s.resolveUserTarget(channelID, false)
 	if err != nil {
 		if !isCredentialUnavailable(err) {
 			return nil, err
@@ -262,17 +263,18 @@ func (s *Service) Probe(ctx context.Context, channelID int64) (*ProbeResult, err
 	// A successful probe lifts any previous rate-limit pause.
 	_ = s.db.Channel.ClearRateLimit(channelID)
 	return &ProbeResult{
-		APIKeyQuota:    resolved.input.APIKeyAuth,
-		UnlimitedQuota: self.UnlimitedQuota,
-		ChannelID:      channelID,
-		CredentialID:   resolved.credential.ID,
-		Username:       self.Username,
-		DisplayName:    self.DisplayName,
-		PlatformUserID: self.PlatformUserID,
-		Quota:          self.Quota,
-		UsedQuota:      self.UsedQuota,
-		LatencyMs:      latency,
-		CheckedAt:      checkedAt,
+		APIKeyQuota:     resolved.input.APIKeyAuth,
+		UnlimitedQuota:  self.UnlimitedQuota,
+		ChannelID:       channelID,
+		CredentialID:    resolved.credential.ID,
+		Username:        self.Username,
+		DisplayName:     self.DisplayName,
+		PlatformUserID:  self.PlatformUserID,
+		Quota:           self.Quota,
+		UsedQuota:       self.UsedQuota,
+		ProviderSummary: self.ProviderSummary,
+		LatencyMs:       latency,
+		CheckedAt:       checkedAt,
 	}, nil
 }
 
@@ -327,7 +329,7 @@ func (s *Service) SyncKeys(ctx context.Context, channelID int64, request SyncKey
 		attachToChannel = *request.AttachToChannel
 	}
 
-	resolved, err := s.resolveUserTarget(channelID)
+	resolved, err := s.resolveUserTarget(channelID, true)
 	if err != nil {
 		return nil, err
 	}
@@ -544,7 +546,7 @@ func (s *Service) SyncKeys(ctx context.Context, channelID int64, request SyncKey
 
 // GetPricing fetches the site-wide model price table for a channel's account.
 func (s *Service) GetPricing(ctx context.Context, channelID int64) ([]adapters.ModelPrice, error) {
-	resolved, err := s.resolveUserTarget(channelID)
+	resolved, err := s.resolveUserTarget(channelID, true)
 	if err != nil {
 		return nil, err
 	}
@@ -576,6 +578,7 @@ type FinanceItem struct {
 	QuotaUsed          int64                                `json:"quota_used,omitempty"`
 	QuotaPerUnit       int64                                `json:"quota_per_unit"`
 	QuotaPerUnitSource string                               `json:"quota_per_unit_source,omitempty"`
+	ProviderSummary    string                               `json:"provider_summary,omitempty"`
 	Unit               domain.QuoteUnit                     `json:"unit"`
 	ObservedAt         string                               `json:"observed_at,omitempty"`
 	RefreshError       string                               `json:"refresh_error,omitempty"`
@@ -643,6 +646,7 @@ type financeFacts struct {
 	quotaUsed          int64
 	quotaPerUnit       int64
 	quotaPerUnitSource string
+	providerSummary    string
 	unit               domain.QuoteUnit
 	prices             map[string]adapters.ModelPrice
 	quotes             map[string]domain.PriceQuoteSnapshot
@@ -920,6 +924,14 @@ func (s *Service) probeFinanceGroup(ctx context.Context, resolved *resolvedTarge
 		return facts
 	}
 	facts.unlimitedQuota = self.UnlimitedQuota
+	facts.providerSummary = self.ProviderSummary
+	if facts.providerSummary == "" {
+		if meta, ok := resolved.adapter.(adapters.AccountMetaProvider); ok {
+			if summary, metaErr := meta.AccountMeta(callCtx, resolved.input); metaErr == nil {
+				facts.providerSummary = summary
+			}
+		}
+	}
 	facts.apiKeyUsedKnown = facts.apiKeyQuota && self.UsedQuota != nil
 	if self.Quota != nil {
 		facts.balanceKnown = true
@@ -1004,6 +1016,7 @@ func (s *Service) financeItemForChannel(channelID int64, key financeGroupKey, fa
 		QuotaUsed:          facts.quotaUsed,
 		QuotaPerUnit:       facts.quotaPerUnit,
 		QuotaPerUnitSource: facts.quotaPerUnitSource,
+		ProviderSummary:    facts.providerSummary,
 		Unit:               facts.unit,
 		ObservedAt:         facts.observedAt.UTC().Format(time.RFC3339Nano),
 		RefreshError:       facts.refreshError,
@@ -1220,7 +1233,7 @@ func int64Value(value *int64) int64 {
 // when neither source reports groups; a transport/auth failure surfaces as an
 // error so the caller can tell "no groups" from "cannot reach the upstream".
 func (s *Service) ListTokenGroups(ctx context.Context, channelID int64) ([]string, error) {
-	resolved, err := s.resolveUserTarget(channelID)
+	resolved, err := s.resolveUserTarget(channelID, true)
 	if err != nil {
 		return nil, err
 	}
@@ -1282,7 +1295,7 @@ func (s *Service) ListTokenGroups(ctx context.Context, channelID int64) ([]strin
 // access_token / session credential, then stores it as an api_key credential on
 // the site (bound to the channel) so it can be used for model relay.
 func (s *Service) CreateKey(ctx context.Context, channelID int64, request CreateKeyRequest) (*CreateKeyResult, error) {
-	resolved, err := s.resolveUserTarget(channelID)
+	resolved, err := s.resolveUserTarget(channelID, true)
 	if err != nil {
 		return nil, err
 	}
@@ -1686,7 +1699,7 @@ func probeResolvedSelf(ctx context.Context, resolved *resolvedTarget) (adapters.
 
 // resolveFinanceTarget 优先使用账号凭证，缺失时回退到 New-API 中继 Key。
 func (s *Service) resolveFinanceTarget(channelID int64) (*resolvedTarget, error) {
-	resolved, err := s.resolveUserTarget(channelID)
+	resolved, err := s.resolveUserTarget(channelID, false)
 	if err == nil {
 		return resolved, nil
 	}
@@ -1791,7 +1804,7 @@ func isEnabledAPIKey(credential *domain.Credential, siteID int64) bool {
 		len(credential.SecretEnc) > 0
 }
 
-func (s *Service) resolveUserTarget(channelID int64) (*resolvedTarget, error) {
+func (s *Service) resolveUserTarget(channelID int64, requireAccount bool) (*resolvedTarget, error) {
 	channel, err := s.db.Channel.GetByID(channelID)
 	if err != nil {
 		return nil, internalError("channel_lookup")
@@ -1814,7 +1827,11 @@ func (s *Service) resolveUserTarget(channelID int64) (*resolvedTarget, error) {
 		return nil, err
 	}
 	profile := adapters.SiteProfileFor(site.Platform, channel.TypeHint)
-	if !profile.Account {
+	if requireAccount {
+		if !profile.Account {
+			return nil, unavailable("unsupported_adapter")
+		}
+	} else if !profile.Finance && !profile.Account {
 		return nil, unavailable("unsupported_adapter")
 	}
 	adapter, ok := s.registry.ResolveAccount(site.Platform)

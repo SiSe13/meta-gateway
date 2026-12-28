@@ -8,7 +8,7 @@
 
 ## 控制台可选类型
 
-共 **42** 个类型。
+共 **44** 个类型。
 
 | 值 | 显示名 | 分组 |
 | --- | --- | --- |
@@ -30,6 +30,8 @@
 | `spark` | 讯飞星火 | 国内厂商 |
 | `hunyuan` | 腾讯混元 | 国内厂商 |
 | `qianfan` | 百度千帆 | 国内厂商 |
+| `modelscope` | 魔搭 ModelScope | 国内厂商 |
+| `modelbest` | 面壁智能 ModelBest | 国内厂商 |
 | `openrouter` | OpenRouter | 国际厂商 |
 | `groq` | Groq | 国际厂商 |
 | `xai` | xAI (Grok) | 国际厂商 |
@@ -59,7 +61,7 @@
 
 `adapters.OpenAICompatibleBrands()` 返回的品牌会被归一到 `openai-compatible`，从而命中模型清单与转发解析。这里列出的是后端认可的品牌拼写。
 
-共 **38** 个品牌。
+共 **40** 个品牌。
 
 | 品牌 | 控制台下拉可选 |
 | --- | --- |
@@ -93,6 +95,8 @@
 | `spark` | 是 |
 | `hunyuan` | 是 |
 | `qianfan` | 是 |
+| `modelscope` | 是 |
+| `modelbest` | 是 |
 | `openrouter` | 是 |
 | `groq` | 是 |
 | `xai` | 是 |

@@ -475,6 +475,41 @@ func TestCheckinCredentialAndLogs(t *testing.T) {
 	}
 }
 
+func TestCheckinLatestByCredentialIsNotLimitedByGlobalHistory(t *testing.T) {
+	db := openTestDB(t)
+	siteID, err := db.Site.Create(&domain.Site{Name: "latest", BaseURL: "https://example.com", Platform: "new-api", Status: domain.StatusEnabled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	quietID, err := db.Credential.Create(&domain.Credential{SiteID: siteID, Kind: "session", Status: domain.StatusEnabled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	busyID, err := db.Credential.Create(&domain.Credential{SiteID: siteID, Kind: "session", Status: domain.StatusEnabled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	if err := db.CheckinLog.Create(&domain.CheckinLog{SiteID: siteID, CredentialID: quietID, Source: "manual", Status: "success", Category: "checked_in", RanAt: base}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 510; i++ {
+		if err := db.CheckinLog.Create(&domain.CheckinLog{
+			SiteID: siteID, CredentialID: busyID, Source: "manual", Status: "success",
+			Category: "checked_in", RanAt: base.Add(time.Duration(i+1) * time.Minute),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	latest, err := db.CheckinLog.LatestByCredential()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := latest[quietID]; !ok || !got.RanAt.Equal(base) {
+		t.Fatalf("quiet credential latest=%+v ok=%t", got, ok)
+	}
+}
+
 func TestDiscoveryReconcileIsIdempotentAndProtectsManualMembers(t *testing.T) {
 	db := openTestDB(t)
 	channelID, err := db.Channel.Create(&domain.Channel{Name: "discovery", Priority: 7, Weight: 33, Status: domain.StatusEnabled, ModelSyncMode: domain.ModelSyncModeAuto})

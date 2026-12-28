@@ -102,6 +102,8 @@ var providerDomains = map[string]string{
 	"api.mistral.ai":                    "mistral",
 	"api.perplexity.ai":                 "perplexity",
 	"api.typesafe.ai":                   "typesafe",
+	"api-inference.modelscope.cn":       "modelscope",
+	"api.modelbest.cn":                  "modelbest",
 }
 
 // relayDomains 用中转品牌域名识别其协议配置；匹配只作用于完整域名段。

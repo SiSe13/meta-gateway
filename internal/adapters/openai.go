@@ -38,17 +38,20 @@ func addModelPage(unique map[string]struct{}, page []string, totalBytes, pageByt
 type ErrorKind string
 
 const (
-	ErrorInvalidURL ErrorKind = "invalid_url"
-	ErrorTransport  ErrorKind = "transport"
-	ErrorStatus     ErrorKind = "upstream_status"
-	ErrorTooLarge   ErrorKind = "response_too_large"
-	ErrorPayload    ErrorKind = "invalid_payload"
+	ErrorInvalidURL     ErrorKind = "invalid_url"
+	ErrorTransport      ErrorKind = "transport"
+	ErrorStatus         ErrorKind = "upstream_status"
+	ErrorTooLarge       ErrorKind = "response_too_large"
+	ErrorPayload        ErrorKind = "invalid_payload"
+	ErrorUnconfirmed    ErrorKind = "unconfirmed"
+	ErrorManualRequired ErrorKind = "manual_required"
 )
 
 // Error intentionally contains no URL, response body, or credential material.
 type Error struct {
-	Kind   ErrorKind
-	Status int
+	Kind    ErrorKind
+	Status  int
+	Payload string
 	// RetryAfter is the upstream Retry-After hint (seconds) when the failure
 	// is a rate limit; 0 when unknown.
 	RetryAfter time.Duration

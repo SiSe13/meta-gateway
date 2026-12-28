@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1176,6 +1177,77 @@ func TestMapAdapterErrorVerdicts(t *testing.T) {
 	tr := mapAdapterError(&adapters.Error{Kind: adapters.ErrorTransport})
 	if got := probeCategory(tr); got != "upstream_failure" {
 		t.Fatalf("transport category=%q", got)
+	}
+}
+
+func TestModelScopeFinanceProbeDoesNotEnableKeySync(t *testing.T) {
+	var upstreamHits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamHits.Add(1)
+		switch r.URL.Path {
+		case "/api/v1/users/login/info":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"NickName":"demo","id":42}}`))
+		case "/openapi/v1/magicubes/balance":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"available_balance":200,"total_balance":260,"frozen_amount":60}}`))
+		case "/api/v1/inference/rate-limit":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"currentUsagePerDay":7}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	db, err := store.OpenTest(filepath.Join(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	enc, err := crypto.New("modelscope-capability-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := New(db, enc, adapters.NewRegistry(server.Client()))
+	t.Cleanup(svc.Stop)
+	siteID, err := db.Site.Create(&domain.Site{
+		Name: "modelscope", BaseURL: server.URL, Platform: "modelscope", Status: domain.StatusEnabled,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secretEnc, err := enc.Encrypt([]byte("ms-session-token"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	credentialID, err := db.Credential.Create(&domain.Credential{
+		SiteID: siteID, Kind: "access_token", SecretEnc: []byte(secretEnc), Status: domain.StatusEnabled,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	channelID, err := db.Channel.Create(&domain.Channel{
+		SiteID: &siteID, CredentialID: &credentialID, Name: "modelscope", TypeHint: "modelscope",
+		GroupName: "default", Status: domain.StatusEnabled,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	probe, err := svc.Probe(context.Background(), channelID)
+	if err != nil {
+		t.Fatalf("probe: %v", err)
+	}
+	if probe.Username != "demo" || probe.PlatformUserID != 42 ||
+		probe.ProviderSummary != "可用魔粒 200 · 总额 260 · 冻结 60 · 今日调用 7" {
+		t.Fatalf("probe=%+v", probe)
+	}
+	hitsBeforeSync := upstreamHits.Load()
+	_, err = svc.SyncKeys(context.Background(), channelID, SyncKeysRequest{})
+	var accountErr *Error
+	if !errors.As(err, &accountErr) || accountErr.Category != "unsupported_adapter" {
+		t.Fatalf("SyncKeys error=%v, want unsupported_adapter", err)
+	}
+	if got := upstreamHits.Load(); got != hitsBeforeSync {
+		t.Fatalf("SyncKeys sent upstream requests: got %d want %d", got, hitsBeforeSync)
 	}
 }
 

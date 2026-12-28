@@ -98,6 +98,37 @@ func TestOpenAIModelAdapterNormalizesAndAuthenticates(t *testing.T) {
 	}
 }
 
+// 验证新增的 OpenAI 兼容供应商都能带 API Key 同步模型。
+func TestNativeOpenAIProviderAdaptersDiscoverModels(t *testing.T) {
+	for _, provider := range []string{"modelscope", "modelbest"} {
+		t.Run(provider, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.URL.Path != "/v1/models" {
+					t.Fatalf("unexpected request: method=%s path=%s", r.Method, r.URL.Path)
+				}
+				if r.Header.Get("Authorization") != "Bearer provider-token" {
+					t.Fatalf("unexpected authorization header: %q", r.Header.Get("Authorization"))
+				}
+				_, _ = io.WriteString(w, `{"data":[{"id":"Qwen/Qwen3-8B"}]}`)
+			}))
+			defer server.Close()
+
+			registry := adapters.NewRegistry(server.Client())
+			modelAdapter, ok := registry.Resolve(provider, "")
+			if !ok {
+				t.Fatalf("%s should resolve an OpenAI-compatible model adapter", provider)
+			}
+			models, err := modelAdapter.ListModels(t.Context(), server.URL+"/v1", "provider-token")
+			if err != nil {
+				t.Fatalf("ListModels: %v", err)
+			}
+			if len(models) != 1 || models[0] != "Qwen/Qwen3-8B" {
+				t.Fatalf("models=%v", models)
+			}
+		})
+	}
+}
+
 func TestOpenAIModelAdapterFollowsPagination(t *testing.T) {
 	var pages int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

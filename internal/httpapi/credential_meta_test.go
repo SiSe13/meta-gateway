@@ -136,12 +136,24 @@ func TestCredentialMetaPlatformUserIDIsCanonicalized(t *testing.T) {
 func TestCheckinUsesStoredPlatformUserIDFromQuotedMeta(t *testing.T) {
 	var gotUser, gotAuth string
 	probeCalls := 0
+	claimed := false
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/user/checkin":
 			gotUser = r.Header.Get("New-Api-User")
 			gotAuth = r.Header.Get("Authorization")
-			_, _ = io.WriteString(w, `{"success":true,"message":"ok","data":{"reward":1}}`)
+			if r.Method == http.MethodGet {
+				checked := "false"
+				if claimed {
+					checked = "true"
+				}
+				_, _ = io.WriteString(w, `{"success":true,"data":{"enabled":true,"stats":{"checked_in_today":`+checked+`}}}`)
+			} else {
+				claimed = true
+				_, _ = io.WriteString(w, `{"success":true,"message":"ok","data":{"reward":1}}`)
+			}
+		case "/api/user/pow/challenge":
+			http.NotFound(w, r)
 		case "/api/user/self":
 			probeCalls++
 			http.NotFound(w, r)

@@ -17,14 +17,15 @@ export const TYPE_GROUPS = ["core", "cn", "intl", "relay", "other"];
 
 /**
  * Which user-account credential fields a channel type can make use of.
- * "both" = 用户 Access Token + 用户 Cookie (New-API-family 与 Sub2API 凭据),
+ * "token" = 仅用户 Access Token（Sub2API），"both" = 用户 Access Token +
+ * 用户 Cookie（New-API-family 凭据），
  * "cookie" = cookie-only (generic external check-in sites), "none" = the type
  * has no user-account system (plain OpenAI-compatible relays, official
  * provider APIs, unsupported families) — the fields would be dead weight.
  */
-export type UserAuthFields = "both" | "cookie" | "none";
+export type UserAuthFields = "token" | "both" | "cookie" | "none";
 
-const TOKEN_AND_COOKIE_USER_AUTH_TYPES = new Set(["sub2api"]);
+const TOKEN_ONLY_USER_AUTH_TYPES = new Set(["sub2api", "modelscope"]);
 const COOKIE_ONLY_USER_AUTH_TYPES = new Set(["external-checkin"]);
 
 /** Type ids the picker offers by name. Anything else is hand-typed. */
@@ -62,6 +63,7 @@ const NO_USER_AUTH_TYPES = new Set([
   "spark",
   "hunyuan",
   "qianfan",
+  "modelbest",
   "openrouter",
   "groq",
   "xai",
@@ -77,7 +79,7 @@ const NO_USER_AUTH_TYPES = new Set([
 export function userAuthFieldsFor(typeHint: string): UserAuthFields {
   const key = (typeHint || "").trim().toLowerCase();
   if (!key) return "both";
-  if (TOKEN_AND_COOKIE_USER_AUTH_TYPES.has(key)) return "both";
+  if (TOKEN_ONLY_USER_AUTH_TYPES.has(key)) return "token";
   if (COOKIE_ONLY_USER_AUTH_TYPES.has(key)) return "cookie";
   if (NO_USER_AUTH_TYPES.has(key)) return "none";
   // New-API-family brands and unknown/custom brands: the backend defaults
@@ -138,6 +140,7 @@ export function capabilityFlags(overview: ChannelOverview) {
   // Site-family capabilities gate account management and check-in independently.
   const checkinSupported = Boolean(overview.checkin_supported);
   const accountSupported = Boolean(overview.account_supported);
+  const financeSupported = Boolean(overview.finance_supported ?? overview.account_supported);
   const requiresUserID = overview.checkin_needs_user_id ?? checkinSupported;
   const checkinReady = hasUser && (!requiresUserID || hasPlatformUserID) && checkinSupported;
   const checkinNeedsUserID = hasUser && !hasPlatformUserID && requiresUserID;
@@ -147,6 +150,7 @@ export function capabilityFlags(overview: ChannelOverview) {
     hasAPIKey,
     checkinSupported,
     accountSupported,
+    financeSupported,
     /** Token + user id present; manual check-in is fully prepared. */
     checkinCapable: checkinReady,
     checkinReady,

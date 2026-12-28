@@ -296,7 +296,7 @@ export function ChannelDetail({
                 : t("channels.pingFail", { error: pingResult.error ?? "" })
               : t("channels.ping")}
         </Button>
-        {caps.hasUser ? (
+        {caps.hasUser && caps.financeSupported ? (
           <Button
             variant="secondary"
             icon={<UserCheck size={14} />}

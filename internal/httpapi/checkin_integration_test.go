@@ -20,10 +20,25 @@ import (
 
 func TestCheckinAdminWorkflow(t *testing.T) {
 	var gotAuth, gotUser string
+	claimed := false
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAuth = r.Header.Get("Authorization")
 		gotUser = r.Header.Get("New-Api-User")
-		_, _ = io.WriteString(w, `{"success":true,"message":"private upstream body","data":{"reward":3.5}}`)
+		if r.URL.Path == "/api/user/pow/challenge" {
+			http.NotFound(w, r)
+			return
+		}
+		switch {
+		case r.Method == http.MethodGet && claimed:
+			_, _ = io.WriteString(w, `{"success":true,"data":{"enabled":true,"reward_amount":3.5,"stats":{"checked_in_today":true}}}`)
+		case r.Method == http.MethodGet && !claimed:
+			_, _ = io.WriteString(w, `{"success":true,"data":{"enabled":true,"stats":{"checked_in_today":false}}}`)
+		case r.Method == http.MethodPost:
+			claimed = true
+			_, _ = io.WriteString(w, `{"success":true,"message":"private upstream body","data":{"reward":3.5}}`)
+		default:
+			http.NotFound(w, r)
+		}
 	}))
 	defer upstream.Close()
 
@@ -98,10 +113,11 @@ func TestCheckinAdminWorkflow(t *testing.T) {
 		fmt.Sprintf("/admin/checkin/credentials/%d/run", credentialID),
 		"/admin/checkin/run",
 		"/admin/checkin/logs",
+		"/admin/checkin/credentials",
 		fmt.Sprintf("/admin/credentials/%d/checkin", credentialID),
 	} {
 		method := http.MethodPost
-		if strings.HasSuffix(endpoint, "/logs") {
+		if strings.HasSuffix(endpoint, "/logs") || strings.HasSuffix(endpoint, "/credentials") {
 			method = http.MethodGet
 		} else if strings.Contains(endpoint, "/credentials/") && strings.HasSuffix(endpoint, "/checkin") {
 			method = http.MethodPut
@@ -237,6 +253,91 @@ func TestCheckinAdminWorkflow(t *testing.T) {
 	status, _ = requestJSON(http.MethodPost, fmt.Sprintf("/admin/checkin/credentials/%d/run", credentialID), nil, true)
 	if status != http.StatusNotFound {
 		t.Fatalf("deleted credential check-in status=%d", status)
+	}
+}
+
+func TestCheckinCredentialsSeparateAccountAndRelayKeys(t *testing.T) {
+	db, err := store.OpenTest(filepath.Join(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	enc, err := crypto.New("checkin-credential-list-test-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := httpapi.NewTestRouter(t, &config.Config{
+		AdminToken:  "admin-secret",
+		AdminTokens: []string{"admin-secret"},
+	}, db, enc)
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	request := func(method, path string, body any) (int, []byte) {
+		t.Helper()
+		var reader io.Reader
+		if body != nil {
+			encoded, marshalErr := json.Marshal(body)
+			if marshalErr != nil {
+				t.Fatal(marshalErr)
+			}
+			reader = bytes.NewReader(encoded)
+		}
+		req, err := http.NewRequest(method, server.URL+path, reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer admin-secret")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, raw
+	}
+
+	status, raw := request(http.MethodPost, "/admin/sites", map[string]any{
+		"name": "account-site", "base_url": "https://account.example", "platform": "new-api", "status": "enabled",
+	})
+	if status != http.StatusCreated {
+		t.Fatalf("create site status=%d body=%s", status, raw)
+	}
+	var site struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &site); err != nil || site.ID <= 0 {
+		t.Fatalf("site=%s err=%v", raw, err)
+	}
+	status, raw = request(http.MethodPost, fmt.Sprintf("/admin/sites/%d/credentials", site.ID), map[string]any{
+		"kind": "access_token", "secret": "account-secret", "meta_json": `{"platform_user_id":42}`,
+	})
+	if status != http.StatusCreated {
+		t.Fatalf("create account credential status=%d body=%s", status, raw)
+	}
+	status, raw = request(http.MethodPost, fmt.Sprintf("/admin/sites/%d/credentials", site.ID), map[string]any{
+		"kind": "api_key", "secret": "relay-secret",
+	})
+	if status != http.StatusCreated {
+		t.Fatalf("create relay credential status=%d body=%s", status, raw)
+	}
+	status, raw = request(http.MethodGet, "/admin/checkin/credentials", nil)
+	if status != http.StatusOK {
+		t.Fatalf("list credentials status=%d body=%s", status, raw)
+	}
+	var rows []struct {
+		CredentialID int64  `json:"credential_id"`
+		Kind         string `json:"kind"`
+		SiteName     string `json:"site_name"`
+		Checkin      bool   `json:"checkin_supported"`
+		HasUserID    bool   `json:"has_platform_user_id"`
+	}
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Kind != "access_token" || rows[0].SiteName != "account-site" ||
+		!rows[0].Checkin || !rows[0].HasUserID {
+		t.Fatalf("credential rows=%+v", rows)
 	}
 }
 

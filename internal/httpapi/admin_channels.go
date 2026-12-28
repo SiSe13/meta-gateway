@@ -35,9 +35,17 @@ func (h *AdminHandler) listChannelOverviews(w http.ResponseWriter, r *http.Reque
 	// Site-family capability flags (AAH-derived profile table).
 	for index := range channels {
 		profile := adapters.SiteProfileFor(channels[index].SitePlatform, channels[index].Channel.TypeHint)
+		platformSource := strings.TrimSpace(channels[index].SitePlatform)
+		if platformSource == "" {
+			platformSource = channels[index].Channel.TypeHint
+		}
+		platform := adapters.CanonicalPlatform(platformSource)
 		channels[index].CheckinSupported = profile.Checkin
-		channels[index].CheckinNeedsUserID = profile.Checkin && profile.Family == adapters.FamilyNewAPI
+		channels[index].CheckinNeedsUserID = profile.Checkin &&
+			profile.Family == adapters.FamilyNewAPI &&
+			platform != "one-api"
 		channels[index].AccountSupported = profile.Account
+		channels[index].FinanceSupported = profile.Finance || profile.Account
 	}
 	writeJSON(w, http.StatusOK, channels)
 }

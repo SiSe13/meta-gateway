@@ -466,6 +466,42 @@ describe("Channels model sync payload", () => {
 });
 
 describe("capabilityFlags", () => {
+  it("separates read-only finance from upstream key management", () => {
+    const flags = capabilityFlags({
+      channel: {
+        id: 30,
+        name: "modelscope",
+        base_url: "https://api-inference.modelscope.cn/v1",
+        models_csv: "",
+        group_name: "default",
+        priority: 0,
+        weight: 100,
+        status: "enabled",
+        created_at: "",
+        updated_at: "",
+      },
+      credential_kind: "access_token",
+      checkin_enabled: true,
+      has_user_credential: true,
+      has_platform_user_id: false,
+      has_api_key: false,
+      site_usable: true,
+      credential_usable: true,
+      model_count: 0,
+      discovered_model_count: 0,
+      last_latency_ms: 0,
+      route_count: 0,
+      enabled_member_count: 0,
+      cooling_member_count: 0,
+      failure_count: 0,
+      checkin_supported: true,
+      account_supported: false,
+      finance_supported: true,
+    });
+    expect(flags.financeSupported).toBe(true);
+    expect(flags.accountSupported).toBe(false);
+  });
+
   it("marks access-token-only connections as check-in ready and missing API key", () => {
     const flags = capabilityFlags({
       channel: {

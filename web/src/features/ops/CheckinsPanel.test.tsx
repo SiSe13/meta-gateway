@@ -57,6 +57,9 @@ function setup(payload: Record<string, unknown>, logRows: unknown[] = []) {
         logQueries.push(url.search);
         return response(logRows);
       }
+      if (path === "/admin/checkin/credentials") {
+        return response([]);
+      }
       if (path === "/admin/sites") {
         return response([
           { id: 7, name: "示例站点", base_url: "https://example.com", platform: "new-api" },
@@ -102,6 +105,52 @@ function setup(payload: Record<string, unknown>, logRows: unknown[] = []) {
     logQueries,
     setServerSettings: (next: Record<string, unknown>) => (serverSettings = next),
   };
+}
+
+function setupWithCredentials(
+  credentials: unknown[],
+  payload: Record<string, unknown> = settings({}),
+) {
+  const calls: { path: string; body: Record<string, unknown> }[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://localhost");
+      const path = url.pathname;
+      if (path === "/admin/runtime-settings") return response(payload);
+      if (path === "/admin/checkin/logs") return response([]);
+      if (path === "/admin/checkin/credentials") return response(credentials);
+      if (path === "/admin/sites") return response([]);
+      if (path === "/admin/checkin/credentials/42/run" && init?.method === "POST") {
+        calls.push({ path, body: {} });
+        return response({
+          status: "success",
+          site_id: 7,
+          credential_id: 42,
+          source: "manual",
+          category: "checked_in",
+          message: "",
+          ran_at: "2026-12-25T00:00:00Z",
+        });
+      }
+      return response({ error: `unexpected ${path}` }, 500);
+    }),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <I18nProvider>
+        <ToastProvider>
+          <SessionProvider>
+            <CheckinsPanel />
+          </SessionProvider>
+        </ToastProvider>
+      </I18nProvider>
+    </QueryClientProvider>,
+  );
+  return { calls };
 }
 
 describe("scheduled check-in panel", () => {
@@ -165,6 +214,78 @@ describe("scheduled check-in panel", () => {
     fireEvent.click(screen.getByRole("button", { name: "保存计划" }));
     await waitFor(() => expect(calls).toHaveLength(1));
     expect(calls[0]?.body).toMatchObject({ checkin_enabled: true, checkin_cron: "0 8 * * *" });
+  });
+
+  it("lists an account credential as one explicit check-in task", async () => {
+    const { calls } = setupWithCredentials([
+      {
+        credential_id: 42,
+        site_id: 7,
+        site_name: "示例站点",
+        site_base_url: "https://example.com",
+        site_platform: "new-api",
+        kind: "access_token",
+        auth_mode: "access_token",
+        status: "enabled",
+        checkin_enabled: true,
+        checkin_supported: true,
+        needs_platform_user_id: true,
+        has_platform_user_id: true,
+        has_credential: true,
+        credential_ready: true,
+      },
+    ]);
+    expect(await screen.findByText("签到凭证")).toBeInTheDocument();
+    expect(await screen.findByRole("cell", { name: /示例站点/ })).toBeInTheDocument();
+    expect(screen.getByText("已启用")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /立即运行/ }));
+    const titles = await screen.findAllByText("立即运行这个凭证的签到？");
+    expect(titles).toHaveLength(1);
+    const confirmButtons = screen.getAllByRole("button", { name: /立即运行/ });
+    fireEvent.click(confirmButtons[confirmButtons.length - 1]!);
+    await waitFor(() => expect(calls).toHaveLength(1));
+  });
+
+  it("keeps unsupported and disabled credentials from manual execution", async () => {
+    setupWithCredentials([
+      {
+        credential_id: 43,
+        site_id: 7,
+        site_name: "不支持站点",
+        site_base_url: "https://unsupported.example",
+        site_platform: "unknown",
+        kind: "access_token",
+        auth_mode: "access_token",
+        status: "enabled",
+        checkin_enabled: true,
+        checkin_supported: false,
+        needs_platform_user_id: false,
+        has_platform_user_id: false,
+        has_credential: true,
+        credential_ready: true,
+      },
+      {
+        credential_id: 44,
+        site_id: 7,
+        site_name: "已禁用站点",
+        site_base_url: "https://disabled.example",
+        site_platform: "new-api",
+        kind: "access_token",
+        auth_mode: "access_token",
+        status: "disabled",
+        checkin_enabled: true,
+        checkin_supported: true,
+        needs_platform_user_id: true,
+        has_platform_user_id: true,
+        has_credential: true,
+        credential_ready: true,
+      },
+    ]);
+    const runButtons = await screen.findAllByRole("button", { name: /立即运行/ });
+    expect(runButtons).toHaveLength(2);
+    for (const button of runButtons) {
+      expect(button).toBeDisabled();
+    }
   });
 
   it("merges a schedule save into the latest runtime settings", async () => {

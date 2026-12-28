@@ -26,9 +26,10 @@ const (
 	// upstream 401 during relaying (not a user action, not the daily job).
 	SourceRefresh = "refresh"
 
-	StatusSuccess = "success"
-	StatusFailed  = "failed"
-	StatusSkipped = "skipped"
+	StatusSuccess     = "success"
+	StatusFailed      = "failed"
+	StatusSkipped     = "skipped"
+	StatusUnconfirmed = "unconfirmed"
 )
 
 type ErrorKind string
@@ -206,7 +207,7 @@ func (s *Service) RunCredential(ctx context.Context, credentialID int64, source 
 		platformUserID = resolvedID
 		_ = s.persistPlatformUserID(credential, platformUserID)
 	}
-	adapterResult, adapterErr := adapter.Checkin(ctx, adapters.CheckinInput{
+	checkinInput := adapters.CheckinInput{
 		BaseURL:        site.BaseURL,
 		Secret:         string(plaintext),
 		Cookie:         string(cookiePlain),
@@ -216,20 +217,30 @@ func (s *Service) RunCredential(ctx context.Context, credentialID int64, source 
 		CheckinMethod:  checkinMethodOverride(credential.MetaJSON),
 		Headers:        checkinHeadersOverride(credential.MetaJSON),
 		Body:           checkinBodyOverride(credential.MetaJSON, s.today()),
-	})
+	}
+	var adapterResult adapters.CheckinResult
+	var adapterErr error
+	var evidence adapters.CheckinEvidence
+	if rich, ok := adapter.(adapters.RichCheckinAdapter); ok {
+		adapterResult, evidence, adapterErr = rich.CheckinWithEvidence(ctx, checkinInput)
+	} else {
+		adapterResult, adapterErr = adapter.Checkin(ctx, checkinInput)
+	}
 	zero(plaintext)
 	zero(cookiePlain)
 	if adapterErr != nil {
 		status, category, message := normalizeAdapterError(adapterErr)
+		if evidence.ClaimSent && !evidence.Verified {
+			status = StatusUnconfirmed
+			if strings.TrimSpace(category) == string(adapters.ErrorUnconfirmed) {
+				category = "unconfirmed"
+			}
+		}
 		result, persistErr := s.persist(started, site.ID, credential.ID, source, status, category, message, "")
 		if persistErr != nil {
 			return RunResult{}, persistErr
 		}
-		// Checkin-failed alert (cooldown-protected; scheduled source only to
-		// avoid manual-run noise).
-		if status == StatusFailed && source == SourceScheduled && s.notifier != nil {
-			s.notifier.SendAlert(ctx, webhook.AlertWarning, "签到失败", fmt.Sprintf("站点 %s 的每日签到失败：%s (%s)", site.Name, message, category))
-		}
+		s.notifyScheduledCheckinFailure(ctx, site.Name, source, status, category, message)
 		if errors.Is(adapterErr, context.Canceled) || errors.Is(adapterErr, context.DeadlineExceeded) {
 			return result, adapterErr
 		}
@@ -239,14 +250,27 @@ func (s *Service) RunCredential(ctx context.Context, credentialID int64, source 
 	if adapterResult.Outcome == adapters.CheckinSkipped {
 		status = StatusSkipped
 	}
+	if evidence.ClaimSent && !evidence.Verified {
+		// A claim was already sent, so a skipped response must not be shown as
+		// a harmless skip: the operator needs to inspect the server state.
+		status = StatusUnconfirmed
+		if !evidence.AlreadyBefore && adapterResult.Category == "" {
+			adapterResult.Category = "unconfirmed"
+		}
+	}
 	rewardKind := ""
 	if adapterResult.RewardIsQuota {
 		rewardKind = "quota"
 	} else if adapterResult.Reward != "" {
 		rewardKind = "reward"
 	}
-	return s.persistResult(started, RunResult{SiteID: site.ID, CredentialID: credential.ID, Source: source, Status: status,
+	result, persistErr := s.persistResult(started, RunResult{SiteID: site.ID, CredentialID: credential.ID, Source: source, Status: status,
 		Category: adapterResult.Category, Message: adapterResult.Message, Reward: adapterResult.Reward, RewardKind: rewardKind})
+	if persistErr != nil {
+		return RunResult{}, persistErr
+	}
+	s.notifyScheduledCheckinFailure(ctx, site.Name, source, result.Status, result.Category, result.Message)
+	return result, nil
 }
 
 // RefreshForRelay re-establishes a session/access-token credential for the
@@ -328,7 +352,7 @@ func runAll(ctx context.Context, credentials []domain.Credential, source string,
 		switch result.Status {
 		case StatusSuccess:
 			summary.SuccessCount++
-		case StatusFailed:
+		case StatusFailed, StatusUnconfirmed:
 			summary.FailureCount++
 		case StatusSkipped:
 			summary.SkippedCount++
@@ -339,6 +363,20 @@ func runAll(ctx context.Context, credentials []domain.Credential, source string,
 
 func (s *Service) persist(started time.Time, siteID, credentialID int64, source, status, category, message, reward string) (RunResult, error) {
 	return s.persistResult(started, RunResult{SiteID: siteID, CredentialID: credentialID, Source: source, Status: status, Category: category, Message: message, Reward: reward})
+}
+
+// notifyScheduledCheckinFailure 只对定时任务的失败或待确认结果发送告警。
+func (s *Service) notifyScheduledCheckinFailure(ctx context.Context, siteName, source, status, category, message string) bool {
+	if source != SourceScheduled || s.notifier == nil || (status != StatusFailed && status != StatusUnconfirmed) {
+		return false
+	}
+	title := "签到失败"
+	label := "失败"
+	if status == StatusUnconfirmed {
+		title = "签到待确认"
+		label = "未确认"
+	}
+	return s.notifier.SendAlert(ctx, webhook.AlertWarning, title, fmt.Sprintf("站点 %s 的每日签到%s：%s (%s)", siteName, label, message, category))
 }
 
 // 签到即时结果与历史日志保留相同的奖励来源。
@@ -466,6 +504,9 @@ func normalizeAdapterError(err error) (status, category, message string) {
 	var checkinErr *adapters.CheckinError
 	if errors.As(err, &checkinErr) {
 		category := string(checkinErr.Kind)
+		if strings.TrimSpace(checkinErr.Category) != "" {
+			category = strings.TrimSpace(checkinErr.Category)
+		}
 		if category == string(adapters.ErrorPayload) {
 			category = "invalid_payload"
 		}
@@ -498,6 +539,9 @@ func normalizeAdapterError(err error) (status, category, message string) {
 			if !strings.Contains(message, code) {
 				message = fmt.Sprintf("HTTP %d: %s", checkinErr.Status, message)
 			}
+		}
+		if checkinErr.Kind == adapters.ErrorUnconfirmed || strings.TrimSpace(checkinErr.Category) == "legacy_unconfirmed" {
+			return StatusUnconfirmed, category, message
 		}
 		return StatusFailed, category, message
 	}

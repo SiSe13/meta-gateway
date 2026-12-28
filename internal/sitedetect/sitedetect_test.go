@@ -286,6 +286,8 @@ func TestDetectOfficialProviderFromURL(t *testing.T) {
 		{"https://api.deepseek.com/v1", "deepseek"},
 		{"https://open.bigmodel.cn/api/paas/v4", "zhipu"},
 		{"https://api.deepseek.com/anthropic", "anthropic"},
+		{"https://api-inference.modelscope.cn/v1", "modelscope"},
+		{"https://api.modelbest.cn/v1", "modelbest"},
 	}
 	for _, test := range tests {
 		t.Run(test.family+"/"+test.url, func(t *testing.T) {

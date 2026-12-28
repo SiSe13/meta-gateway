@@ -3,7 +3,7 @@ import { Input as HeroInput } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api/client";
-import type { Site } from "../../api/types";
+import type { CheckinCredential, Site } from "../../api/types";
 import { useAdminMutation } from "../../hooks/useAdminMutation";
 import { useClientPagination } from "../../hooks/useClientPagination";
 import { useI18n } from "../../i18n";
@@ -95,6 +95,9 @@ export function CheckinsPanel() {
   const [siteId, setSiteId] = useState("");
   const [date, setDate] = useState(todayLocalDate);
   const [confirmRun, setConfirmRun] = useState(false);
+  const [confirmCredential, setConfirmCredential] = useState<CheckinCredential | null>(null);
+  const [credentialSiteId, setCredentialSiteId] = useState("");
+  const [enabledOnly, setEnabledOnly] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const runtime = useQuery({
     queryKey: ["runtime-settings"],
@@ -152,6 +155,10 @@ export function CheckinsPanel() {
       return failureCount < 2;
     },
   });
+  const credentials = useQuery({
+    queryKey: ["checkin-credentials"],
+    queryFn: ({ signal }) => s.checkinCredentials(signal),
+  });
   const sites = useQuery({
     queryKey: ["sites"],
     queryFn: ({ signal }) => s.sites(signal),
@@ -168,6 +175,7 @@ export function CheckinsPanel() {
     onSuccess: (result) => {
       setConfirmRun(false);
       void qc.invalidateQueries({ queryKey: ["checkin-logs"] });
+      void qc.invalidateQueries({ queryKey: ["checkin-credentials"] });
       void qc.invalidateQueries({ queryKey: ["credentials"] });
       void qc.invalidateQueries({ queryKey: ["channel-overviews"] });
       // The result strip below the table is easy to miss — especially when the
@@ -187,7 +195,53 @@ export function CheckinsPanel() {
       toast.pushError(error);
     },
   });
+  const runOne = useAdminMutation({
+    mutationFn: (credentialId: number) => s.runCredential(credentialId),
+    invalidateKeys: [
+      ["checkin-logs"],
+      ["checkin-credentials"],
+      ["credentials"],
+      ["channel-overviews"],
+    ],
+    onSuccess: (result) => {
+      setConfirmCredential(null);
+      toast.push({
+        tone: result.status === "success" ? "success" : "error",
+        message: t("ops.checkin.runOneDone", {
+          status:
+            result.status === "success"
+              ? t("ops.checkinCategory.checked_in")
+              : checkinCategoryLabel(result.category, t),
+        }),
+      });
+    },
+    onError: (error) => {
+      setConfirmCredential(null);
+      toast.pushError(error);
+    },
+  });
   const checkinRows = logs.data ?? [];
+  const credentialRows = useMemo(() => credentials.data ?? [], [credentials.data]);
+  const filteredCredentials = useMemo(
+    () =>
+      credentialRows.filter((item) => {
+        if (credentialSiteId && String(item.site_id) !== credentialSiteId) return false;
+        return !enabledOnly || item.checkin_enabled;
+      }),
+    [credentialRows, credentialSiteId, enabledOnly],
+  );
+  const credentialState = (item: CheckinCredential) => {
+    if (!item.checkin_supported) return t("ops.checkin.credentialUnsupported");
+    if (!item.credential_ready) return t("ops.checkin.credentialMissing");
+    if (!item.has_credential) return t("ops.checkin.credentialMissing");
+    if (item.status !== "enabled") return t("ops.checkinCategory.credential_disabled");
+    if (item.needs_platform_user_id && !item.has_platform_user_id) {
+      return t("ops.checkin.credentialNeedUserID");
+    }
+    return item.checkin_enabled
+      ? t("ops.checkin.credentialEnabled")
+      : t("ops.checkin.credentialDisabled");
+  };
   const finance = useQuery({
     queryKey: ["finance"],
     queryFn: ({ signal }) => s.finance(signal),
@@ -221,6 +275,111 @@ export function CheckinsPanel() {
 
   return (
     <>
+      <Panel
+        className="checkin-credentials-panel"
+        title={t("ops.checkin.credentialsTitle")}
+        titleHelp={t("ops.checkin.credentialsHint")}
+        actions={
+          <div className="checkin-credential-filters">
+            <SearchableSelect
+              ariaLabel={t("ops.checkin.credentialFilter")}
+              value={credentialSiteId}
+              onChange={setCredentialSiteId}
+              options={[
+                { value: "", label: t("ops.checkin.allCredentialSites") },
+                ...Array.from(
+                  new Map(
+                    credentialRows.map((item) => [
+                      item.site_id,
+                      item.site_name || item.site_base_url,
+                    ]),
+                  ),
+                ).map(([id, name]) => ({ value: String(id), label: name })),
+              ]}
+            />
+            <label className="check checkin-enabled-only">
+              <CheckboxControl
+                checked={enabledOnly}
+                onChange={(event) => setEnabledOnly(event.target.checked)}
+                aria-label={t("ops.checkin.enabledOnly")}
+              />
+              <span>{t("ops.checkin.enabledOnly")}</span>
+            </label>
+          </div>
+        }
+      >
+        {credentials.isPending ? (
+          <Loading />
+        ) : credentials.isError ? (
+          <ErrorState error={credentials.error} />
+        ) : filteredCredentials.length ? (
+          <DataTable
+            headers={[
+              t("ops.checkin.credentialSite"),
+              t("ops.checkin.credentialOwner"),
+              t("ops.checkin.credentialState"),
+              t("ops.checkin.credentialResult"),
+              "",
+            ]}
+          >
+            {filteredCredentials.map((item) => (
+              <tr key={item.credential_id}>
+                <td className="checkin-credential-site">
+                  <strong>{item.site_name || item.site_base_url}</strong>
+                  <small>{item.site_platform}</small>
+                </td>
+                <td className="checkin-credential-owner">
+                  <span>
+                    {item.kind === "session"
+                      ? t("ops.checkin.credentialSession")
+                      : t("ops.checkin.credentialAccessToken")}
+                    {item.auth_mode?.trim().toLowerCase() === "cookie"
+                      ? ` · ${t("ops.checkin.credentialCookie")}`
+                      : ""}
+                  </span>
+                  <small>#{item.credential_id}</small>
+                </td>
+                <td className="checkin-credential-task-state">
+                  <span
+                    className={`checkin-credential-state ${
+                      item.checkin_enabled && item.checkin_supported ? "is-on" : ""
+                    }`}
+                  >
+                    {credentialState(item)}
+                  </span>
+                </td>
+                <td className="checkin-credential-latest">
+                  {item.last_run_at ? (
+                    <>
+                      <StatusBadge value={item.last_run_status ?? ""} />
+                      <small>{formatDate(item.last_run_at)}</small>
+                    </>
+                  ) : (
+                    <span className="muted">{t("ops.checkin.credentialNeverRun")}</span>
+                  )}
+                </td>
+                <td className="checkin-credential-action">
+                  <Button
+                    variant="quiet"
+                    icon={<Play size={14} />}
+                    disabled={
+                      runOne.isPending ||
+                      !item.credential_ready ||
+                      !item.checkin_supported ||
+                      item.status !== "enabled"
+                    }
+                    onClick={() => setConfirmCredential(item)}
+                  >
+                    {t("ops.checkin.runOne")}
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </DataTable>
+        ) : (
+          <p className="muted checkin-credentials-empty">{t("ops.checkin.noCredentials")}</p>
+        )}
+      </Panel>
       <Panel
         className="ops-list-panel checkin-history-panel"
         actions={
@@ -256,6 +415,7 @@ export function CheckinsPanel() {
                   { value: "", label: t("ops.allStatuses") },
                   { value: "success", label: t("status.success") },
                   { value: "failed", label: t("status.failed") },
+                  { value: "unconfirmed", label: t("status.unconfirmed") },
                   { value: "skipped", label: t("status.skipped") },
                 ]}
               />
@@ -420,6 +580,19 @@ export function CheckinsPanel() {
             error={run.error}
             onClose={() => setConfirmRun(false)}
             onConfirm={() => run.mutate()}
+          />
+        ) : null}
+        {confirmCredential ? (
+          <ConfirmDialog
+            className="checkin-run-dialog"
+            danger={false}
+            title={t("ops.checkin.runOneConfirm")}
+            message={t("ops.checkin.runOneMessage")}
+            confirmLabel={t("ops.checkin.runOne")}
+            pending={runOne.isPending}
+            error={runOne.error}
+            onClose={() => setConfirmCredential(null)}
+            onConfirm={() => runOne.mutate(confirmCredential.credential_id)}
           />
         ) : null}
       </Panel>

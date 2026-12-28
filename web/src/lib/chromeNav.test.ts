@@ -10,6 +10,7 @@ describe("console navigation registry", () => {
         "/",
         "/channels",
         "/checkins",
+        "/free-quota",
         "/keys",
         "/models",
         "/logs",
@@ -22,6 +23,7 @@ describe("console navigation registry", () => {
       "/",
       "/channels",
       "/checkins",
+      "/free-quota",
       "/keys",
       "/models",
       "/logs",
@@ -101,6 +103,7 @@ describe("console navigation registry", () => {
     expect(memberPaths.at(-1)).toBe("/account");
     expect(memberPaths).not.toContain("/channels");
     expect(memberPaths).not.toContain("/checkins");
+    expect(memberPaths).not.toContain("/free-quota");
     expect(memberPaths).not.toContain("/system-logs");
     expect(memberPaths).not.toContain("/announcements");
   });

@@ -449,6 +449,7 @@ type ChannelOverview struct {
 	CheckinSupported   bool   `json:"checkin_supported"`
 	CheckinNeedsUserID bool   `json:"checkin_needs_user_id"`
 	AccountSupported   bool   `json:"account_supported"`
+	FinanceSupported   bool   `json:"finance_supported"`
 	CredentialKind     string `json:"credential_kind,omitempty"`
 	CheckinEnabled     bool   `json:"checkin_enabled"`
 	HasUserCredential  bool   `json:"has_user_credential"`

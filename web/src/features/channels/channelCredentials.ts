@@ -57,6 +57,31 @@ export function userCredentialFor(
   return notScheduled ?? onSite[0];
 }
 
+/** 返回当前站点可用于签到的账号凭据；Sub2API 不使用 Cookie。 */
+export function checkinCredentialsFor(
+  overview: ChannelOverview | undefined,
+  credentials: PickableCredential[],
+): PickableCredential[] {
+  const siteId = overview?.channel.site_id;
+  const platform = (overview?.site_platform || overview?.channel.type_hint || "")
+    .trim()
+    .toLowerCase();
+  return credentials.filter((item) => {
+    if (siteId != null && item.site_id !== siteId) return false;
+    if (item.status !== "enabled") return false;
+    if (item.kind !== "access_token" && item.kind !== "session") return false;
+    if (platform === "sub2api") {
+      const authMode = item.auth_mode?.trim().toLowerCase();
+      return (
+        item.kind === "access_token" &&
+        item.has_secret &&
+        (!authMode || authMode === "access_token")
+      );
+    }
+    return item.has_secret || Boolean(item.has_cookie);
+  });
+}
+
 /** The api_key that carries relay traffic for this channel. */
 export function relayCredentialFor(
   overview: ChannelOverview,

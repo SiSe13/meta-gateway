@@ -139,6 +139,11 @@ export function CheckinSettingsDialog({
           manageCheckin && normalizedPath !== (storedCheckinPath || defaultCheckinPath);
         const checkinMethodChanged = manageCheckin && checkinMethod !== (storedCheckinMethod || "");
         const userIDChanged = manageCheckin && nextID !== storedUserID;
+        const migrateSub2Credential =
+          isSub2API &&
+          (credential.kind !== "access_token" ||
+            credential.auth_mode !== "access_token" ||
+            Boolean(credential.has_cookie));
         const patch = credentialPatch({
           userCred: credential,
           userToken: token,
@@ -148,6 +153,8 @@ export function CheckinSettingsDialog({
           secretChanged,
           cookieChanged,
           metaChanged: userIDChanged,
+          forceAccessToken: migrateSub2Credential,
+          clearCookie: isSub2API && Boolean(credential.has_cookie),
         }) as Parameters<typeof service.updateCredential>[1];
         if (checkinPathChanged || checkinMethodChanged) {
           let nextMeta = userCredMeta(credential?.meta_json, normalizedPath, defaultCheckinPath);
@@ -206,7 +213,7 @@ export function CheckinSettingsDialog({
   const loading = credentials.isPending;
   const busy = save.isPending;
   const authFields = userAuthFieldsFor(siteType);
-  const showToken = authFields === "both" || authFields === "none";
+  const showToken = authFields === "token" || authFields === "both" || authFields === "none";
   const showCookie = authFields === "both" || authFields === "cookie";
   const hasCredentialMaterial =
     (userToken === SECRET_MASK && Boolean(credential?.has_secret)) ||
@@ -215,6 +222,7 @@ export function CheckinSettingsDialog({
     (userCookie.trim() !== "" && userCookie !== SECRET_MASK);
   const hasUserAccessToken =
     userToken === SECRET_MASK ? Boolean(credential?.has_secret) : userToken.trim() !== "";
+  const tokenRequired = manageCheckin && enabled && isSub2API;
 
   return (
     <Dialog
@@ -254,9 +262,9 @@ export function CheckinSettingsDialog({
           {showToken ? (
             <Field
               label={t("channels.userToken")}
-              required={manageCheckin && enabled && isSub2API}
+              required={tokenRequired}
               hint={
-                manageCheckin && enabled && isSub2API
+                tokenRequired
                   ? t("channels.sub2apiCheckinTokenHint")
                   : credential?.has_secret
                     ? t("channels.userTokenPresentHint")
@@ -301,6 +309,9 @@ export function CheckinSettingsDialog({
                 disabled={busy}
               />
             </Field>
+          ) : null}
+          {isSub2API && credential?.has_cookie && !credential?.has_secret ? (
+            <p className="checkin-settings-missing">{t("channels.sub2apiAccessTokenRequired")}</p>
           ) : null}
           {manageCheckin ? (
             <div className="checkin-endpoint-grid">
@@ -361,7 +372,7 @@ function defaultCheckinPathFor(typeHint: string): string {
     case "external-checkin":
       return "/api/checkin/spin";
     case "sub2api":
-      return "/api/checkin";
+      return "/api/v1/redeem/checkin/status";
     default:
       return "/api/user/checkin";
   }

@@ -78,6 +78,9 @@ const ChannelModels = lazy(() =>
 const Checkins = lazy(() =>
   import("./features/Checkins").then((module) => ({ default: module.Checkins })),
 );
+const FreeQuota = lazy(() =>
+  import("./features/FreeQuota").then((module) => ({ default: module.FreeQuota })),
+);
 const ExchangePage = lazy(() =>
   import("./features/Exchange").then((module) => ({ default: module.Exchange })),
 );
@@ -1087,6 +1090,7 @@ function AuthenticatedShell({ onUnauthorized }: { onUnauthorized: () => void }) 
             <Route path="logs" element={<Logs />} />
             <Route path="system-logs" element={<SystemLogs />} />
             <Route path="checkins" element={<Checkins />} />
+            <Route path="free-quota" element={<FreeQuota />} />
             <Route path="exchange" element={<ExchangePage />} />
             <Route path="settings" element={<Maintain />} />
             {/* /maintain was the original path for this page. It is kept as a

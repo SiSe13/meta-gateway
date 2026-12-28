@@ -171,7 +171,7 @@ export function channelActions(
       },
     },
   ];
-  if (caps.accountSupported && caps.hasUser) {
+  if (caps.financeSupported && caps.hasUser) {
     items.push({
       key: "check-account",
       label: t("channels.checkAccount"),
@@ -262,7 +262,7 @@ export function channelActions(
         mutations.refresh.mutate(ch.id);
         // Model import doubles as an availability check; also refresh the
         // access-token status while we are at it.
-        if (caps.accountSupported && caps.hasUser) {
+        if (caps.financeSupported && caps.hasUser) {
           mutations.accountProbe.reset();
           mutations.accountProbe.mutate(ch.id);
         }

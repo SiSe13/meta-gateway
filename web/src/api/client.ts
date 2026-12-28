@@ -13,6 +13,7 @@ import type {
   ChannelOverview,
   ConnectionCreateResponse,
   CheckinLog,
+  CheckinCredential,
   CreatedDownstreamKey,
   DownstreamKeyActivity,
   KeyCreateInput,
@@ -34,6 +35,7 @@ import type {
   AccountProbeResult,
   ChannelKeyTestReport,
   ChannelPingResult,
+  FreeQuotaResponse,
   FinanceItem,
   SiteProbeAction,
   SiteProbeAdoptResult,
@@ -1215,7 +1217,11 @@ export const api = (client: ApiClient) => ({
   pingChannel: (id: number) => client.post<ChannelPingResult>(`/admin/channels/${id}/ping`),
   checkinLogs: (query: string, signal?: AbortSignal) =>
     client.getList<CheckinLog>(`/admin/checkin/logs${query}`, signal),
+  checkinCredentials: (signal?: AbortSignal) =>
+    client.getList<CheckinCredential>("/admin/checkin/credentials", signal),
   runAllCheckins: () => client.post<RunSummary>("/admin/checkin/run"),
+  freeQuota: (signal?: AbortSignal) => client.get<FreeQuotaResponse>("/admin/free-quota", signal),
+  refreshFreeQuota: () => client.post<FreeQuotaResponse>("/admin/free-quota/refresh"),
   auditEvents: (
     beforeId?: number,
     filter?: { action?: string; outcome?: string; resource_kind?: string },
