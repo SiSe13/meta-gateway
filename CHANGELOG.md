@@ -6,6 +6,12 @@ Docker image (`sise13/meta-gateway:<version>`).
 
 ## [Unreleased]
 
+## [v1.4.10] - 2026-12-29
+
+### Fixed
+
+- 修复 ModelScope 签到测试将真实日期与固定测试时钟混用，导致跨日运行时误报失败的问题。
+
 ## [v1.4.9] - 2026-12-28
 
 ### Added
