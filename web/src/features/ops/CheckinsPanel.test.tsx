@@ -279,7 +279,12 @@ describe("scheduled check-in panel", () => {
     expandCredentialPanel();
     expect(await screen.findByRole("cell", { name: /示例站点/ })).toBeInTheDocument();
     expect(screen.getByText("已启用")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /立即运行/ }));
+    expect(
+      screen.queryByRole("button", { name: "新增签到凭据: 示例站点" }),
+    ).not.toBeInTheDocument();
+    const runButton = screen.getByRole("button", { name: "立即运行: 示例站点" });
+    expect(runButton.textContent).toBe("");
+    fireEvent.click(runButton);
     const titles = await screen.findAllByText("立即运行这个凭证的签到？");
     expect(titles).toHaveLength(1);
     const confirmButtons = screen.getAllByRole("button", { name: /立即运行/ });
@@ -621,7 +626,11 @@ describe("scheduled check-in panel", () => {
     expect(await screen.findByText("#41")).toBeInTheDocument();
     expect(screen.getByText("#42")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "配置: 示例站点" })).toHaveLength(2);
-    expect(screen.getAllByRole("button", { name: "立即运行" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: /立即运行/ })).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: /新增签到凭据/ })).not.toBeInTheDocument();
+    for (const button of screen.getAllByRole("button", { name: /配置:|立即运行:/ })) {
+      expect(button.textContent).toBe("");
+    }
   });
 
   it("keeps the initial credential page size selectable", async () => {

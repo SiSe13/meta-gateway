@@ -34,6 +34,7 @@ import {
   DataTable,
   Dialog,
   ErrorState,
+  IconButton,
   Loading,
   Panel,
   StatusBadge,
@@ -481,11 +482,10 @@ export function CheckinsPanel() {
                   </td>
                   <td className="checkin-credential-action">
                     <div className="checkin-credential-actions">
-                      {row.canAdd ? (
-                        <Button
-                          variant="quiet"
-                          icon={<Plus size={14} />}
-                          aria-label={`${t("ops.checkin.addCredential")}: ${row.siteName}`}
+                      {!credential && row.canAdd ? (
+                        <IconButton
+                          label={`${t("ops.checkin.addCredential")}: ${row.siteName}`}
+                          title={`${t("ops.checkin.addCredential")}: ${row.siteName}`}
                           onClick={() =>
                             setCredentialDialog({
                               kind: "new",
@@ -496,14 +496,13 @@ export function CheckinsPanel() {
                             })
                           }
                         >
-                          {t("ops.checkin.addCredential")}
-                        </Button>
+                          <Plus size={15} aria-hidden="true" />
+                        </IconButton>
                       ) : null}
                       {credential ? (
-                        <Button
-                          variant="quiet"
-                          icon={<Pencil size={14} />}
-                          aria-label={`${t("ops.checkin.editCredential")}: ${row.siteName}`}
+                        <IconButton
+                          label={`${t("ops.checkin.editCredential")}: ${row.siteName}`}
+                          title={`${t("ops.checkin.editCredential")}: ${row.siteName}`}
                           onClick={() =>
                             setCredentialDialog({
                               kind: "credential",
@@ -517,13 +516,13 @@ export function CheckinsPanel() {
                             })
                           }
                         >
-                          {t("ops.checkin.editCredential")}
-                        </Button>
+                          <Pencil size={15} aria-hidden="true" />
+                        </IconButton>
                       ) : null}
                       {credential ? (
-                        <Button
-                          variant="quiet"
-                          icon={<Play size={14} />}
+                        <IconButton
+                          label={`${t("ops.checkin.runOne")}: ${row.siteName}`}
+                          title={`${t("ops.checkin.runOne")}: ${row.siteName}`}
                           disabled={
                             runOne.isPending ||
                             !credential.credential_ready ||
@@ -532,8 +531,8 @@ export function CheckinsPanel() {
                           }
                           onClick={() => setConfirmCredential(credential)}
                         >
-                          {t("ops.checkin.runOne")}
-                        </Button>
+                          <Play size={15} aria-hidden="true" />
+                        </IconButton>
                       ) : null}
                     </div>
                   </td>
