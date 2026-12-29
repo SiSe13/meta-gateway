@@ -10,6 +10,10 @@ import { isCustomChannelType } from "./channels/helpers";
 import type { ChannelOverview } from "../api/types";
 
 function renderChannels() {
+  return renderChannelsWithPath("/");
+}
+
+function renderChannelsWithPath(path: string) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -18,9 +22,26 @@ function renderChannels() {
       <I18nProvider>
         <ToastProvider>
           <SessionProvider>
-            <MemoryRouter initialEntries={["/"]}>
+            <MemoryRouter initialEntries={[path]}>
               <Routes>
-                <Route path="/" element={<Channels />} />
+                <Route
+                  path="/"
+                  element={
+                    <>
+                      <Channels />
+                      <CurrentSearch />
+                    </>
+                  }
+                />
+                <Route
+                  path="/checkins"
+                  element={
+                    <>
+                      <div>checkins-route</div>
+                      <CurrentSearch />
+                    </>
+                  }
+                />
               </Routes>
             </MemoryRouter>
           </SessionProvider>
@@ -1316,7 +1337,7 @@ describe("Channels edit dialog user id", () => {
     expect(credentialPuts.some((request) => request.path.endsWith("/checkin"))).toBe(false);
   });
 
-  it("keeps the account credential entry in the action menu with check-in support", async () => {
+  it("keeps account credentials in the action menu and moves check-in setup elsewhere", async () => {
     const { dialog } = await openEditDialog({ checkinSupported: true, modelCount: 1 });
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -1342,45 +1363,11 @@ describe("Channels edit dialog user id", () => {
           "Duplicate channel",
         ].includes(name ?? ""),
       ),
-    ).toEqual([
-      "Account credential",
-      "Check-in settings",
-      "Check access token",
-      "Create API key",
-      "Duplicate channel",
-    ]);
+    ).toEqual(["Account credential", "Check access token", "Create API key", "Duplicate channel"]);
   });
 
-  it("opens check-in settings from the action menu and preserves the enabled state", async () => {
-    const { dialog, credentialPuts } = await openEditDialog({
-      storedUserID: 1544,
-      checkinEnabled: true,
-      storedMeta: { checkin_path: "/api/user/checkin" },
-    });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-
-    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Check-in settings" }));
-
-    const settingsDialog = await screen.findByRole("dialog", { name: "Check-in" });
-    expect(within(settingsDialog).getByRole("button", { name: "Save" })).toBeInTheDocument();
-    fireEvent.change(within(settingsDialog).getByLabelText("Check-in endpoint path"), {
-      target: { value: "/api/user/sign_in" },
-    });
-    fireEvent.click(within(settingsDialog).getByRole("button", { name: "Save" }));
-
-    await waitFor(() => expect(credentialPuts).toHaveLength(1));
-    expect(credentialPuts[0]?.path).toBe("/admin/credentials/42");
-    expect(JSON.parse(String(credentialPuts[0]?.body.meta_json))).toMatchObject({
-      platform_user_id: 1544,
-      checkin_path: "/api/user/sign_in",
-    });
-    expect(credentialPuts.some((request) => request.path.endsWith("/checkin"))).toBe(false);
-  });
-
-  it("opens a separate parameter dialog and enables check-in after saving the missing id", async () => {
-    const { dialog, credentialPuts } = await openEditDialog({ withUserCredential: true });
+  it("sends incomplete check-in setup from the row to the check-in page", async () => {
+    const { dialog } = await openEditDialog({ withUserCredential: true });
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
@@ -1388,70 +1375,7 @@ describe("Channels edit dialog user id", () => {
       name: "Enable scheduled check-in: new-api-channel",
     });
     fireEvent.click(checkinToggle);
-    const checkinDialog = await screen.findByRole("dialog", { name: "Check-in" });
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
-    expect(document.querySelector(".channel-inspector")).toBeNull();
-    const field = within(checkinDialog).getByPlaceholderText("e.g. 1544");
-    fireEvent.change(field, { target: { value: "2001" } });
-    fireEvent.click(
-      within(checkinDialog).getByRole("button", { name: "Enable scheduled check-in" }),
-    );
-
-    await waitFor(() => expect(credentialPuts).toHaveLength(2));
-    expect(credentialPuts[0]?.path).toBe("/admin/credentials/42");
-    expect(credentialPuts[0]?.body).toMatchObject({
-      meta_json: JSON.stringify({ platform_user_id: 2001 }),
-    });
-    expect(credentialPuts[1]?.path).toBe("/admin/credentials/42/checkin");
-    expect(credentialPuts[1]?.body).toMatchObject({ enabled: true });
-  });
-
-  it("closes the setup dialog without reopening or changing the schedule", async () => {
-    const { dialog, credentialPuts } = await openEditDialog({ withUserCredential: true });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Enable scheduled check-in: new-api-channel" }),
-    );
-    const checkinDialog = await screen.findByRole("dialog", { name: "Check-in" });
-    fireEvent.click(within(checkinDialog).getByRole("button", { name: "Close" }));
-
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(credentialPuts).toHaveLength(0);
-  });
-
-  it("saves a custom check-in path and method with the existing credential metadata", async () => {
-    const { dialog, credentialPuts } = await openEditDialog({
-      withUserCredential: true,
-      storedMeta: { headers: { "new-api-user": "1544" } },
-    });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Enable scheduled check-in: new-api-channel" }),
-    );
-    const checkinDialog = await screen.findByRole("dialog", { name: "Check-in" });
-    fireEvent.change(within(checkinDialog).getByLabelText("Check-in endpoint path"), {
-      target: { value: "/api/user/sign_in" },
-    });
-    fireEvent.click(within(checkinDialog).getByRole("button", { name: "Request method" }));
-    fireEvent.click(await within(checkinDialog).findByRole("option", { name: "GET" }));
-    fireEvent.change(within(checkinDialog).getByPlaceholderText("e.g. 1544"), {
-      target: { value: "1544" },
-    });
-    fireEvent.click(
-      within(checkinDialog).getByRole("button", { name: "Enable scheduled check-in" }),
-    );
-
-    await waitFor(() => expect(credentialPuts).toHaveLength(2));
-    expect(JSON.parse(String(credentialPuts[0]?.body.meta_json))).toEqual({
-      headers: { "new-api-user": "1544" },
-      platform_user_id: 1544,
-      checkin_path: "/api/user/sign_in",
-      checkin_method: "GET",
-    });
+    expect(await screen.findByText("checkins-route")).toBeInTheDocument();
   });
 
   it("toggles scheduled check-in directly without opening the row details", async () => {

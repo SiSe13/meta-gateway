@@ -1,4 +1,4 @@
-import { ExternalLink, Link2, RefreshCw, Search } from "lucide-react";
+import { ExternalLink, Link2, RefreshCw, Search, SlidersHorizontal } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { api } from "../api/client";
@@ -14,7 +14,11 @@ import {
   SelectControl,
   formatDate,
 } from "../components/ui";
-import { matchFreeQuotaConnections, type FreeQuotaConnections } from "./freeQuotaMatch";
+import {
+  matchFreeQuotaConnections,
+  sortFreeQuotaOffers,
+  type FreeQuotaConnections,
+} from "./freeQuotaMatch";
 
 const COVERAGE_KEYS: Record<string, string> = {
   existing_repo: "freeQuota.existingRepo",
@@ -62,7 +66,10 @@ export function FreeQuota() {
     invalidateKeys: [["free-quota"]],
   });
 
-  const offers = useMemo(() => inventory.data?.inventory.items ?? [], [inventory.data]);
+  const offers = useMemo(
+    () => sortFreeQuotaOffers(inventory.data?.inventory.items ?? []),
+    [inventory.data],
+  );
   const channels = useMemo(
     () => channelOverviews.data?.map((overview) => overview.channel) ?? [],
     [channelOverviews.data],
@@ -106,64 +113,68 @@ export function FreeQuota() {
   }, [connectedOnly, connectionsByOffer, coverage, offers, query]);
 
   return (
-    <Page
-      title={t("freeQuota.title")}
-      description={t("freeQuota.sourceNote")}
-      className="free-quota-page"
-      actions={
-        <Button
-          variant="secondary"
-          icon={<RefreshCw size={15} />}
-          disabled={refresh.isPending}
-          onClick={() => refresh.mutate()}
-        >
-          {refresh.isPending ? t("common.working") : t("freeQuota.refresh")}
-        </Button>
-      }
-    >
+    <Page title={t("freeQuota.title")} hideHeading className="free-quota-page">
       <div className="free-quota-toolbar">
-        <label className="free-quota-search">
-          <Search size={15} aria-hidden="true" />
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={t("freeQuota.search")}
-            aria-label={t("freeQuota.search")}
-          />
-        </label>
-        <SelectControl
-          aria-label={t("freeQuota.filter")}
-          value={coverage}
-          onChange={(event) => setCoverage(event.target.value)}
-        >
-          <option value="">{t("freeQuota.all")}</option>
-          <option value="existing_repo">{t("freeQuota.existingRepo")}</option>
-          <option value="manual">{t("freeQuota.manual")}</option>
-          <option value="quota_or_free_api">{t("freeQuota.quotaOrFree")}</option>
-        </SelectControl>
-        <label
-          className="free-quota-connected-only"
-          title={connectionsUnavailable ? t("freeQuota.connectionUnavailable") : undefined}
-        >
-          <input
-            type="checkbox"
-            checked={connectedOnly}
-            disabled={!connectionsReady}
-            onChange={(event) => setConnectedOnly(event.target.checked)}
-          />
-          <span>{t("freeQuota.connectedOnly")}</span>
-        </label>
-        {connectionsUnavailable ? (
-          <span className="free-quota-connection-error" role="status">
-            {t("freeQuota.connectionUnavailable")}
-          </span>
-        ) : null}
-        {inventory.data ? (
-          <span className="free-quota-count">
-            {t("freeQuota.count", { count: filtered.length })} ·{" "}
-            {t("freeQuota.updated", { time: formatDate(inventory.data.fetched_at) })}
-          </span>
-        ) : null}
+        <div className="free-quota-filter-surface">
+          <div className="free-quota-filters">
+            <label className="free-quota-search">
+              <Search size={16} aria-hidden="true" />
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={t("freeQuota.search")}
+                aria-label={t("freeQuota.search")}
+              />
+            </label>
+            <div className="free-quota-filter-controls">
+              <SlidersHorizontal size={14} aria-hidden="true" />
+              <SelectControl
+                aria-label={t("freeQuota.filter")}
+                value={coverage}
+                onChange={(event) => setCoverage(event.target.value)}
+              >
+                <option value="">{t("freeQuota.all")}</option>
+                <option value="existing_repo">{t("freeQuota.existingRepo")}</option>
+                <option value="manual">{t("freeQuota.manual")}</option>
+                <option value="quota_or_free_api">{t("freeQuota.quotaOrFree")}</option>
+              </SelectControl>
+              <label
+                className="free-quota-connected-only"
+                title={connectionsUnavailable ? t("freeQuota.connectionUnavailable") : undefined}
+              >
+                <input
+                  type="checkbox"
+                  checked={connectedOnly}
+                  disabled={!connectionsReady}
+                  onChange={(event) => setConnectedOnly(event.target.checked)}
+                />
+                <span>{t("freeQuota.connectedOnly")}</span>
+              </label>
+            </div>
+          </div>
+          <Button
+            className="free-quota-refresh"
+            variant="secondary"
+            icon={<RefreshCw size={15} className={refresh.isPending ? "spin" : ""} />}
+            disabled={refresh.isPending}
+            onClick={() => refresh.mutate()}
+          >
+            {refresh.isPending ? t("common.working") : t("freeQuota.refresh")}
+          </Button>
+        </div>
+        <div className="free-quota-toolbar-meta">
+          {connectionsUnavailable ? (
+            <span className="free-quota-connection-error" role="status">
+              {t("freeQuota.connectionUnavailable")}
+            </span>
+          ) : null}
+          {inventory.data ? (
+            <span className="free-quota-count">
+              {t("freeQuota.count", { count: filtered.length })} ·{" "}
+              {t("freeQuota.updated", { time: formatDate(inventory.data.fetched_at) })}
+            </span>
+          ) : null}
+        </div>
       </div>
       {refresh.error ? <ErrorState error={refresh.error} /> : null}
       {inventory.isPending ? (
@@ -227,12 +238,12 @@ export function FreeQuota() {
                     </div>
                     <div className="free-quota-meta">
                       {offer.deadline ? (
-                        <span>
+                        <span className="free-quota-meta-date is-deadline">
                           <b>{t("freeQuota.deadline")}</b> {offer.deadline}
                         </span>
                       ) : null}
                       {offer.verified_at ? (
-                        <span>
+                        <span className="free-quota-meta-date">
                           <b>{t("freeQuota.verified")}</b> {offer.verified_at}
                         </span>
                       ) : null}

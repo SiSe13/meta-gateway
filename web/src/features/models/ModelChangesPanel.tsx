@@ -516,7 +516,7 @@ export function ModelChangesPanel({
                         {t("modelChanges.bulk", { count: chosen.length })}
                       </Button>
                       <Button
-                        variant="secondary"
+                        variant="danger"
                         disabled={!discardable || busy}
                         title={discardable ? undefined : discardDisabledHint}
                         onClick={() => startDiscard(chosen)}

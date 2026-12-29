@@ -1,4 +1,13 @@
-import { ChevronRight, Clock3, History, MousePointer2, Play, Settings2 } from "lucide-react";
+import {
+  ChevronRight,
+  Clock3,
+  History,
+  MousePointer2,
+  Pencil,
+  Play,
+  Plus,
+  Settings2,
+} from "lucide-react";
 import { Input as HeroInput } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -31,6 +40,11 @@ import {
   formatDate,
 } from "../../components/ui";
 import { CheckinTimePicker } from "./CheckinTimePicker";
+import {
+  CheckinSettingsDialog,
+  type CheckinSettingsTarget,
+} from "../channels/CheckinSettingsDialog";
+import { checkinNeedsPlatformUserID, siteSupportsCheckin } from "../channels/helpers";
 
 /** Human-readable check-in category; falls back to the raw code. */
 function checkinCategoryLabel(
@@ -85,6 +99,20 @@ function todayLocalDate(): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
+type CredentialSiteRow = {
+  siteId: number;
+  siteName: string;
+  siteBaseUrl: string;
+  sitePlatform: string;
+  canAdd: boolean;
+  credentials: CheckinCredential[];
+};
+
+type CredentialTaskRow = Omit<CredentialSiteRow, "credentials"> & {
+  key: string;
+  credential: CheckinCredential | null;
+};
+
 export function CheckinsPanel() {
   const { client } = useSession();
   const { t, locale } = useI18n();
@@ -99,6 +127,7 @@ export function CheckinsPanel() {
   const [credentialSiteId, setCredentialSiteId] = useState("");
   const [enabledOnly, setEnabledOnly] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [credentialDialog, setCredentialDialog] = useState<CheckinSettingsTarget | null>(null);
   const runtime = useQuery({
     queryKey: ["runtime-settings"],
     queryFn: ({ signal }) => s.runtimeSettings(signal),
@@ -222,13 +251,82 @@ export function CheckinsPanel() {
   });
   const checkinRows = logs.data ?? [];
   const credentialRows = useMemo(() => credentials.data ?? [], [credentials.data]);
-  const filteredCredentials = useMemo(
+  const credentialRowsBySite = useMemo(() => {
+    const grouped = new Map<number, CheckinCredential[]>();
+    for (const item of credentialRows) {
+      const existing = grouped.get(item.site_id);
+      if (existing) existing.push(item);
+      else grouped.set(item.site_id, [item]);
+    }
+    return grouped;
+  }, [credentialRows]);
+  const credentialSiteRows = useMemo(() => {
+    const rows: CredentialSiteRow[] = [];
+    for (const site of sites.data ?? []) {
+      const items = credentialRowsBySite.get(site.id) ?? [];
+      const canAdd = siteSupportsCheckin(site.platform);
+      if (!canAdd) continue;
+      rows.push({
+        siteId: site.id,
+        siteName: site.name.trim() || site.base_url,
+        siteBaseUrl: site.base_url,
+        sitePlatform: site.platform,
+        canAdd,
+        credentials: items,
+      });
+    }
+    return rows;
+  }, [credentialRowsBySite, sites.data]);
+  const credentialSiteOptions = useMemo(
     () =>
-      credentialRows.filter((item) => {
-        if (credentialSiteId && String(item.site_id) !== credentialSiteId) return false;
-        return !enabledOnly || item.checkin_enabled;
+      credentialSiteRows.map((row) => ({
+        value: String(row.siteId),
+        label: row.siteName,
+      })),
+    [credentialSiteRows],
+  );
+  const credentialTaskRows = useMemo(() => {
+    const rows: CredentialTaskRow[] = [];
+    for (const site of credentialSiteRows) {
+      if (site.credentials.length === 0) {
+        if (!site.canAdd) continue;
+        rows.push({
+          key: `site:${site.siteId}`,
+          siteId: site.siteId,
+          siteName: site.siteName,
+          siteBaseUrl: site.siteBaseUrl,
+          sitePlatform: site.sitePlatform,
+          canAdd: site.canAdd,
+          credential: null,
+        });
+        continue;
+      }
+      for (const credential of site.credentials) {
+        rows.push({
+          key: `credential:${credential.credential_id}`,
+          siteId: site.siteId,
+          siteName: credential.site_name || site.siteName,
+          siteBaseUrl: credential.site_base_url || site.siteBaseUrl,
+          sitePlatform: credential.site_platform || site.sitePlatform,
+          canAdd: site.canAdd,
+          credential,
+        });
+      }
+    }
+    return rows;
+  }, [credentialSiteRows]);
+  const filteredCredentialRows = useMemo(
+    () =>
+      credentialTaskRows.filter((row) => {
+        if (credentialSiteId && String(row.siteId) !== credentialSiteId) return false;
+        return !enabledOnly || Boolean(row.credential?.checkin_enabled);
       }),
-    [credentialRows, credentialSiteId, enabledOnly],
+    [credentialSiteId, credentialTaskRows, enabledOnly],
+  );
+  const credentialPagination = useClientPagination(
+    filteredCredentialRows,
+    10,
+    "checkin-credentials",
   );
   const credentialState = (item: CheckinCredential) => {
     if (!item.checkin_supported) return t("ops.checkin.credentialUnsupported");
@@ -263,6 +361,7 @@ export function CheckinsPanel() {
     return rates;
   }, [finance.data]);
   const checkinPagination = useClientPagination(checkinRows, 15);
+  const enabledCredentialCount = credentialRows.filter((item) => item.checkin_enabled).length;
 
   const schedule = scheduleDraft ?? { preset: "off" as const, cron: "" };
   const scheduleDirty =
@@ -279,106 +378,190 @@ export function CheckinsPanel() {
         className="checkin-credentials-panel"
         title={t("ops.checkin.credentialsTitle")}
         titleHelp={t("ops.checkin.credentialsHint")}
-        actions={
+        collapsible
+        defaultOpen={false}
+        storageKey="checkin-credentials"
+        summary={t("ops.checkin.credentialsSummary", {
+          total: credentialRows.length,
+          enabled: enabledCredentialCount,
+        })}
+      >
+        <div className="checkin-credential-toolbar">
           <div className="checkin-credential-filters">
             <SearchableSelect
               ariaLabel={t("ops.checkin.credentialFilter")}
               value={credentialSiteId}
-              onChange={setCredentialSiteId}
+              onChange={(value) => {
+                setCredentialSiteId(value);
+                credentialPagination.setPage(1);
+              }}
               options={[
                 { value: "", label: t("ops.checkin.allCredentialSites") },
-                ...Array.from(
-                  new Map(
-                    credentialRows.map((item) => [
-                      item.site_id,
-                      item.site_name || item.site_base_url,
-                    ]),
-                  ),
-                ).map(([id, name]) => ({ value: String(id), label: name })),
+                ...credentialSiteOptions,
               ]}
             />
             <label className="check checkin-enabled-only">
               <CheckboxControl
                 checked={enabledOnly}
-                onChange={(event) => setEnabledOnly(event.target.checked)}
+                onChange={(event) => {
+                  setEnabledOnly(event.target.checked);
+                  credentialPagination.setPage(1);
+                }}
                 aria-label={t("ops.checkin.enabledOnly")}
               />
               <span>{t("ops.checkin.enabledOnly")}</span>
             </label>
           </div>
-        }
-      >
+        </div>
         {credentials.isPending ? (
           <Loading />
         ) : credentials.isError ? (
           <ErrorState error={credentials.error} />
-        ) : filteredCredentials.length ? (
+        ) : filteredCredentialRows.length ? (
           <DataTable
             headers={[
               t("ops.checkin.credentialSite"),
-              t("ops.checkin.credentialOwner"),
+              t("ops.checkin.credentialAccounts"),
               t("ops.checkin.credentialState"),
               t("ops.checkin.credentialResult"),
               "",
             ]}
           >
-            {filteredCredentials.map((item) => (
-              <tr key={item.credential_id}>
-                <td className="checkin-credential-site">
-                  <strong>{item.site_name || item.site_base_url}</strong>
-                  <small>{item.site_platform}</small>
-                </td>
-                <td className="checkin-credential-owner">
-                  <span>
-                    {item.kind === "session"
-                      ? t("ops.checkin.credentialSession")
-                      : t("ops.checkin.credentialAccessToken")}
-                    {item.auth_mode?.trim().toLowerCase() === "cookie"
-                      ? ` · ${t("ops.checkin.credentialCookie")}`
-                      : ""}
-                  </span>
-                  <small>#{item.credential_id}</small>
-                </td>
-                <td className="checkin-credential-task-state">
-                  <span
-                    className={`checkin-credential-state ${
-                      item.checkin_enabled && item.checkin_supported ? "is-on" : ""
-                    }`}
-                  >
-                    {credentialState(item)}
-                  </span>
-                </td>
-                <td className="checkin-credential-latest">
-                  {item.last_run_at ? (
-                    <>
-                      <StatusBadge value={item.last_run_status ?? ""} />
-                      <small>{formatDate(item.last_run_at)}</small>
-                    </>
-                  ) : (
-                    <span className="muted">{t("ops.checkin.credentialNeverRun")}</span>
-                  )}
-                </td>
-                <td className="checkin-credential-action">
-                  <Button
-                    variant="quiet"
-                    icon={<Play size={14} />}
-                    disabled={
-                      runOne.isPending ||
-                      !item.credential_ready ||
-                      !item.checkin_supported ||
-                      item.status !== "enabled"
-                    }
-                    onClick={() => setConfirmCredential(item)}
-                  >
-                    {t("ops.checkin.runOne")}
-                  </Button>
-                </td>
-              </tr>
-            ))}
+            {credentialPagination.pageItems.map((row) => {
+              const credential = row.credential;
+              return (
+                <tr key={row.key}>
+                  <td className="checkin-credential-site">
+                    <strong>{row.siteName}</strong>
+                    <small>{row.sitePlatform}</small>
+                  </td>
+                  <td className="checkin-credential-owner">
+                    {credential ? (
+                      <div className="checkin-credential-account">
+                        <span>
+                          {credential.kind === "session"
+                            ? t("ops.checkin.credentialSession")
+                            : t("ops.checkin.credentialAccessToken")}
+                          {credential.auth_mode?.trim().toLowerCase() === "cookie"
+                            ? ` · ${t("ops.checkin.credentialCookie")}`
+                            : ""}
+                        </span>
+                        <small>#{credential.credential_id}</small>
+                      </div>
+                    ) : (
+                      <span className="muted">{t("ops.checkin.credentialNone")}</span>
+                    )}
+                  </td>
+                  <td className="checkin-credential-task-state">
+                    {credential ? (
+                      <span
+                        className={`checkin-credential-state ${
+                          credential.checkin_enabled && credential.checkin_supported ? "is-on" : ""
+                        }`}
+                      >
+                        {credentialState(credential)}
+                      </span>
+                    ) : (
+                      <span className="checkin-credential-state">
+                        {t("ops.checkin.credentialUnconfigured")}
+                      </span>
+                    )}
+                  </td>
+                  <td className="checkin-credential-latest">
+                    {credential?.last_run_at ? (
+                      <>
+                        <StatusBadge value={credential.last_run_status ?? ""} />
+                        <small>{formatDate(credential.last_run_at)}</small>
+                      </>
+                    ) : credential ? (
+                      <span className="muted">{t("ops.checkin.credentialNeverRun")}</span>
+                    ) : (
+                      <span className="muted">—</span>
+                    )}
+                  </td>
+                  <td className="checkin-credential-action">
+                    <div className="checkin-credential-actions">
+                      {row.canAdd ? (
+                        <Button
+                          variant="quiet"
+                          icon={<Plus size={14} />}
+                          aria-label={`${t("ops.checkin.addCredential")}: ${row.siteName}`}
+                          onClick={() =>
+                            setCredentialDialog({
+                              kind: "new",
+                              siteId: row.siteId,
+                              sitePlatform: row.sitePlatform,
+                              needsPlatformUserID: checkinNeedsPlatformUserID(row.sitePlatform),
+                              manageCheckin: true,
+                            })
+                          }
+                        >
+                          {t("ops.checkin.addCredential")}
+                        </Button>
+                      ) : null}
+                      {credential ? (
+                        <Button
+                          variant="quiet"
+                          icon={<Pencil size={14} />}
+                          aria-label={`${t("ops.checkin.editCredential")}: ${row.siteName}`}
+                          onClick={() =>
+                            setCredentialDialog({
+                              kind: "credential",
+                              credentialId: credential.credential_id,
+                              siteId: credential.site_id,
+                              sitePlatform: credential.site_platform,
+                              enabled: credential.checkin_enabled,
+                              needsPlatformUserID: credential.needs_platform_user_id,
+                              checkinSupported: credential.checkin_supported,
+                              manageCheckin: true,
+                            })
+                          }
+                        >
+                          {t("ops.checkin.editCredential")}
+                        </Button>
+                      ) : null}
+                      {credential ? (
+                        <Button
+                          variant="quiet"
+                          icon={<Play size={14} />}
+                          disabled={
+                            runOne.isPending ||
+                            !credential.credential_ready ||
+                            !credential.checkin_supported ||
+                            credential.status !== "enabled"
+                          }
+                          onClick={() => setConfirmCredential(credential)}
+                        >
+                          {t("ops.checkin.runOne")}
+                        </Button>
+                      ) : null}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
           </DataTable>
         ) : (
-          <p className="muted checkin-credentials-empty">{t("ops.checkin.noCredentials")}</p>
+          <p className="muted checkin-credentials-empty">
+            {enabledOnly
+              ? t("ops.checkin.noMatchingCredentials")
+              : credentialSiteId
+                ? t("ops.checkin.noCredentialsForSite")
+                : t("ops.checkin.noCredentials")}
+          </p>
         )}
+        <PaginationBar
+          page={credentialPagination.page}
+          totalPages={credentialPagination.totalPages}
+          total={credentialPagination.total}
+          pageSize={credentialPagination.pageSize}
+          rangeStart={credentialPagination.rangeStart}
+          rangeEnd={credentialPagination.rangeEnd}
+          hasPrev={credentialPagination.hasPrev}
+          hasNext={credentialPagination.hasNext}
+          onPageChange={credentialPagination.setPage}
+          onPageSizeChange={credentialPagination.setPageSize}
+        />
       </Panel>
       <Panel
         className="ops-list-panel checkin-history-panel"
@@ -693,6 +876,13 @@ export function CheckinsPanel() {
             </p>
           ) : null}
         </Dialog>
+      ) : null}
+      {credentialDialog ? (
+        <CheckinSettingsDialog
+          target={credentialDialog}
+          t={t}
+          onClose={() => setCredentialDialog(null)}
+        />
       ) : null}
     </>
   );

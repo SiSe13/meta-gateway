@@ -2,60 +2,108 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { ChannelOverview } from "../../api/types";
 import { api } from "../../api/client";
-import { Button, Dialog, ErrorState, Field, TextInput } from "../../components/ui";
+import { Button, CheckboxControl, Dialog, ErrorState, Field, TextInput } from "../../components/ui";
 import { SearchableSelect } from "../../components/SearchableSelect";
 import { useAdminMutation } from "../../hooks/useAdminMutation";
-import { credentialPatch, credentialShouldBeRemoved } from "./credentialPatch";
-import { SECRET_MASK, userAuthFieldsFor } from "./helpers";
-import { parseCredentialMeta, withCredentialMetaValue } from "../credentialMeta";
-import { userCredentialFor } from "./channelCredentials";
+import { useAutomationMaster } from "../../hooks/useAutomationMaster";
+import { useToast } from "../../toast";
 import { useSession } from "../../session";
+import { parseCredentialMeta, withCredentialMetaValue } from "../credentialMeta";
+import { credentialPatch, credentialShouldBeRemoved } from "./credentialPatch";
+import { SECRET_MASK, checkinNeedsPlatformUserID, userAuthFieldsFor } from "./helpers";
+import { userCredentialFor } from "./channelCredentials";
 
 type Text = (key: string, vars?: Record<string, string | number>) => string;
 
+/** 签到页按具体凭据打开配置，避免同站点多个账号时改到别的登录态。 */
+export type CheckinSettingsTarget =
+  | {
+      kind: "overview";
+      overview: ChannelOverview;
+      enabled: boolean;
+      manageCheckin?: boolean;
+    }
+  | {
+      kind: "credential";
+      credentialId: number;
+      siteId: number;
+      sitePlatform: string;
+      enabled: boolean;
+      needsPlatformUserID: boolean;
+      checkinSupported: boolean;
+      manageCheckin: boolean;
+    }
+  | {
+      kind: "new";
+      siteId: number;
+      sitePlatform: string;
+      needsPlatformUserID: boolean;
+      manageCheckin: boolean;
+    };
+
 export function CheckinSettingsDialog({
-  overview,
-  enabled,
-  manageCheckin = true,
+  target,
   t,
   onClose,
-  setCheckin,
 }: {
-  overview: ChannelOverview;
-  enabled: boolean;
-  manageCheckin?: boolean;
+  target: CheckinSettingsTarget;
   t: Text;
   onClose: () => void;
-  setCheckin: (input: { credentialId: number; enabled: boolean }) => Promise<unknown>;
 }) {
   const { client } = useSession();
   const service = api(client!);
-  const siteId = overview.channel.site_id;
+  const toast = useToast();
+  const checkinMaster = useAutomationMaster("checkin_enabled");
+  const isOverview = target.kind === "overview";
+  const overview = isOverview ? target.overview : undefined;
+  const manageCheckin = target.manageCheckin ?? true;
+  const enabled = target.kind === "new" ? false : target.enabled;
+  const siteId = target.kind === "overview" ? target.overview.channel.site_id : target.siteId;
+  const siteType = isOverview
+    ? overview?.site_platform || overview?.channel.type_hint || ""
+    : target.sitePlatform;
+  const needUserID =
+    target.kind === "overview"
+      ? Boolean(target.overview.checkin_needs_user_id ?? target.overview.checkin_supported)
+      : target.needsPlatformUserID || checkinNeedsPlatformUserID(siteType);
   const credentials = useQuery({
     queryKey: ["credentials", siteId],
     queryFn: ({ signal }) => service.credentials(siteId!, signal),
     enabled: typeof siteId === "number" && siteId > 0,
   });
-  const credential = userCredentialFor(overview, credentials.data ?? []);
+  const credential = isOverview
+    ? userCredentialFor(overview, credentials.data ?? [])
+    : target.kind === "credential"
+      ? (credentials.data ?? []).find((item) => item.id === target.credentialId)
+      : undefined;
   const [userID, setUserID] = useState("");
   const [userToken, setUserToken] = useState("");
   const [userCookie, setUserCookie] = useState("");
   const [checkinPath, setCheckinPath] = useState("");
   const [checkinMethod, setCheckinMethod] = useState("");
-  const [seededId, setSeededId] = useState<number | null>(null);
+  const [checkinEnabledDraft, setCheckinEnabledDraft] = useState(enabled);
+  const [seededTarget, setSeededTarget] = useState<string | null>(null);
+  useEffect(() => {
+    setCheckinEnabledDraft(enabled);
+  }, [enabled]);
   const credentialMeta = parseCredentialMeta(credential?.meta_json);
   const storedUserID = credentialMeta.platform_user_id;
   const storedCheckinPath = credentialMeta.checkin_path;
   const storedCheckinMethod = credentialMeta.checkin_method;
-  const siteType = overview.site_platform || overview.channel.type_hint || "";
-  const isSub2API = siteType.trim().toLowerCase() === "sub2api";
+  const isSub2API = siteType.trim().toLowerCase().replaceAll("_", "-") === "sub2api";
   const defaultCheckinPath = defaultCheckinPathFor(siteType);
+  const enabledBefore = credential?.checkin_enabled ?? false;
 
   useEffect(() => {
     if (credentials.isPending) return;
-    const nextSeededId = credential?.id ?? 0;
-    if (nextSeededId === seededId) return;
-    setSeededId(nextSeededId);
+    const targetKey =
+      target.kind === "credential"
+        ? `credential:${target.credentialId}`
+        : target.kind === "new"
+          ? `new:${target.siteId}:${target.sitePlatform}`
+          : `overview:${overview?.channel.id}`;
+    if (targetKey === seededTarget) return;
+    setSeededTarget(targetKey);
     setUserID(storedUserID ? String(storedUserID) : "");
     setUserToken(credential?.has_secret ? SECRET_MASK : "");
     setUserCookie(credential?.has_cookie ? SECRET_MASK : "");
@@ -65,10 +113,12 @@ export function CheckinSettingsDialog({
     credential,
     credentials.isPending,
     defaultCheckinPath,
-    seededId,
+    overview?.channel.id,
+    seededTarget,
     storedCheckinMethod,
     storedCheckinPath,
     storedUserID,
+    target,
   ]);
 
   const save = useAdminMutation({
@@ -76,8 +126,8 @@ export function CheckinSettingsDialog({
       const normalizedID = userID.trim();
       if (
         manageCheckin &&
-        enabled &&
-        (overview.checkin_needs_user_id ?? overview.checkin_supported) &&
+        checkinEnabledDraft &&
+        needUserID &&
         !/^[1-9][0-9]*$/.test(normalizedID)
       ) {
         throw new Error(t("channels.userIDInvalid"));
@@ -95,7 +145,7 @@ export function CheckinSettingsDialog({
       const token = tokenKept ? "" : tokenRaw;
       const cookie = cookieKept ? "" : cookieRaw;
       const hasUserAccessToken = tokenKept ? Boolean(credential?.has_secret) : Boolean(token);
-      if (manageCheckin && enabled && isSub2API && !hasUserAccessToken) {
+      if (manageCheckin && checkinEnabledDraft && isSub2API && !hasUserAccessToken) {
         throw new Error(t("channels.sub2apiCheckinNeedsAccessToken"));
       }
       const authMode = cookieKept
@@ -109,7 +159,7 @@ export function CheckinSettingsDialog({
       const cookieChanged = !cookieKept && (cookie !== "" || Boolean(credential?.has_cookie));
       if (
         manageCheckin &&
-        enabled &&
+        checkinEnabledDraft &&
         !token &&
         !cookie &&
         !credential?.has_secret &&
@@ -156,8 +206,8 @@ export function CheckinSettingsDialog({
           forceAccessToken: migrateSub2Credential,
           clearCookie: isSub2API && Boolean(credential.has_cookie),
         }) as Parameters<typeof service.updateCredential>[1];
-        if (checkinPathChanged || checkinMethodChanged) {
-          let nextMeta = userCredMeta(credential?.meta_json, normalizedPath, defaultCheckinPath);
+        if (checkinPathChanged || checkinMethodChanged || userIDChanged) {
+          let nextMeta = userCredMeta(credential.meta_json, normalizedPath, defaultCheckinPath);
           if (checkinMethodChanged) {
             nextMeta = withCredentialMetaValue(
               nextMeta,
@@ -195,16 +245,21 @@ export function CheckinSettingsDialog({
         savedCredentialId = created.id;
       }
 
-      if (
-        manageCheckin &&
-        savedCredentialId &&
-        (checkinEnabled !== enabled || nextID !== storedUserID)
-      ) {
-        await setCheckin({ credentialId: savedCredentialId, enabled });
+      if (manageCheckin && savedCredentialId && checkinEnabled !== checkinEnabledDraft) {
+        await service.setCheckin(savedCredentialId, checkinEnabledDraft);
+        if (checkinEnabledDraft && (await checkinMaster.enable())) {
+          toast.push({ tone: "success", message: t("channels.checkinMasterAutoOn") });
+        }
       }
       return savedCredentialId ?? null;
     },
-    invalidateKeys: [["credentials"], ["channel-overviews"], ["runtime-settings"]],
+    invalidateKeys: [
+      ["credentials"],
+      ["channel-overviews"],
+      ["checkin-credentials"],
+      ["checkin-logs"],
+      ["runtime-settings"],
+    ],
     onSuccess: onClose,
   });
 
@@ -222,11 +277,17 @@ export function CheckinSettingsDialog({
     (userCookie.trim() !== "" && userCookie !== SECRET_MASK);
   const hasUserAccessToken =
     userToken === SECRET_MASK ? Boolean(credential?.has_secret) : userToken.trim() !== "";
-  const tokenRequired = manageCheckin && enabled && isSub2API;
+  const tokenRequired = manageCheckin && checkinEnabledDraft && isSub2API;
 
   return (
     <Dialog
-      title={manageCheckin ? t("channels.checkinSection") : t("channels.userCredentialSettings")}
+      title={
+        target.kind === "new"
+          ? t("ops.checkin.addCredential")
+          : manageCheckin
+            ? t("channels.checkinSection")
+            : t("channels.userCredentialSettings")
+      }
       onClose={onClose}
       busy={busy}
       className="checkin-settings-dialog"
@@ -240,15 +301,15 @@ export function CheckinSettingsDialog({
               busy ||
               loading ||
               (manageCheckin &&
-                enabled &&
-                (overview.checkin_needs_user_id ?? overview.checkin_supported) &&
+                checkinEnabledDraft &&
+                needUserID &&
                 (!userID.trim() || userIDInvalid)) ||
-              (manageCheckin && enabled && isSub2API && !hasUserAccessToken) ||
+              (manageCheckin && checkinEnabledDraft && isSub2API && !hasUserAccessToken) ||
               !hasCredentialMaterial
             }
             onClick={() => save.mutate()}
           >
-            {manageCheckin && enabled && !overview.checkin_enabled
+            {manageCheckin && checkinEnabledDraft && !enabledBefore
               ? t("channels.checkinEnable")
               : t("common.save")}
           </Button>
@@ -343,11 +404,22 @@ export function CheckinSettingsDialog({
               </Field>
             </div>
           ) : null}
+          {manageCheckin && target.kind !== "overview" ? (
+            <label className="check checkin-task-toggle">
+              <CheckboxControl
+                aria-label={t("ops.checkin.enableTask")}
+                disabled={busy}
+                checked={checkinEnabledDraft}
+                onChange={(event) => setCheckinEnabledDraft(event.target.checked)}
+              />
+              <span>{t("ops.checkin.enableTask")}</span>
+            </label>
+          ) : null}
           {manageCheckin ? (
             <Field
               label={t("channels.userID")}
               hint={t("channels.userIDHint")}
-              required={enabled && (overview.checkin_needs_user_id ?? overview.checkin_supported)}
+              required={checkinEnabledDraft && needUserID}
               error={userIDInvalid ? t("channels.userIDInvalid") : undefined}
             >
               <TextInput

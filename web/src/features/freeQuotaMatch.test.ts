@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Channel, FreeQuotaOffer, Site } from "../api/types";
-import { matchFreeQuotaConnections } from "./freeQuotaMatch";
+import { matchFreeQuotaConnections, sortFreeQuotaOffers } from "./freeQuotaMatch";
 
 const offer: FreeQuotaOffer = {
   index: 1,
@@ -104,5 +104,25 @@ describe("free quota connections", () => {
     expect(result.sites.map((item) => item.name)).toEqual(["Example Cloud 主站"]);
     expect(result.channels.map((item) => item.name)).toEqual(["Example Cloud 备用"]);
     expect(result.confidence).toBe("likely");
+  });
+});
+
+describe("free quota verification ordering", () => {
+  it("orders annotated verification times newest first and keeps missing values last", () => {
+    const offers = [
+      { ...offer, index: 1, title: "old", verified_at: "2026-11-24 12:04（北京时间）；官方页面" },
+      { ...offer, index: 2, title: "missing", verified_at: "" },
+      { ...offer, index: 3, title: "new", verified_at: "2026-11-26 22:08（北京时间）；官方页面" },
+      { ...offer, index: 4, title: "invalid", verified_at: "未知" },
+      { ...offer, index: 5, title: "same-old", verified_at: "2026-11-24 12:04" },
+    ];
+
+    expect(sortFreeQuotaOffers(offers).map((item) => item.title)).toEqual([
+      "new",
+      "old",
+      "same-old",
+      "missing",
+      "invalid",
+    ]);
   });
 });

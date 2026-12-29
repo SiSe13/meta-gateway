@@ -110,6 +110,16 @@ function setup(payload: Record<string, unknown>, logRows: unknown[] = []) {
 function setupWithCredentials(
   credentials: unknown[],
   payload: Record<string, unknown> = settings({}),
+  siteRows: unknown[] = [
+    {
+      id: 7,
+      name: "示例站点",
+      base_url: "https://example.com",
+      platform: "new-api",
+      status: "enabled",
+    },
+  ],
+  siteCredentialRows: unknown[] = [],
 ) {
   const calls: { path: string; body: Record<string, unknown> }[] = [];
   vi.stubGlobal(
@@ -120,7 +130,30 @@ function setupWithCredentials(
       if (path === "/admin/runtime-settings") return response(payload);
       if (path === "/admin/checkin/logs") return response([]);
       if (path === "/admin/checkin/credentials") return response(credentials);
-      if (path === "/admin/sites") return response([]);
+      if (path === "/admin/sites") {
+        return response(siteRows);
+      }
+      if (
+        /^\/admin\/sites\/\d+\/credentials$/.test(path) &&
+        (!init?.method || init.method === "GET")
+      ) {
+        return response(siteCredentialRows);
+      }
+      if (/^\/admin\/sites\/\d+\/credentials$/.test(path) && init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        calls.push({ path, body });
+        return response({ id: 50, site_id: 7, has_secret: true, has_cookie: false });
+      }
+      if (/^\/admin\/credentials\/\d+$/.test(path) && init?.method === "PUT") {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        calls.push({ path, body });
+        return response({ id: 42 });
+      }
+      if (/^\/admin\/credentials\/\d+\/checkin$/.test(path) && init?.method === "PUT") {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        calls.push({ path, body });
+        return response({ credential_id: 42, checkin_enabled: Boolean(body.enabled) });
+      }
       if (path === "/admin/checkin/credentials/42/run" && init?.method === "POST") {
         calls.push({ path, body: {} });
         return response({
@@ -151,6 +184,13 @@ function setupWithCredentials(
     </QueryClientProvider>,
   );
   return { calls };
+}
+
+function expandCredentialPanel() {
+  const panelToggle = screen.getByRole("button", { name: "签到凭证" });
+  if (panelToggle.getAttribute("aria-expanded") === "false") {
+    fireEvent.click(panelToggle);
+  }
 }
 
 describe("scheduled check-in panel", () => {
@@ -236,6 +276,7 @@ describe("scheduled check-in panel", () => {
       },
     ]);
     expect(await screen.findByText("签到凭证")).toBeInTheDocument();
+    expandCredentialPanel();
     expect(await screen.findByRole("cell", { name: /示例站点/ })).toBeInTheDocument();
     expect(screen.getByText("已启用")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /立即运行/ }));
@@ -281,11 +322,368 @@ describe("scheduled check-in panel", () => {
         credential_ready: true,
       },
     ]);
+    expandCredentialPanel();
     const runButtons = await screen.findAllByRole("button", { name: /立即运行/ });
     expect(runButtons).toHaveLength(2);
     for (const button of runButtons) {
       expect(button).toBeDisabled();
     }
+  });
+
+  it("edits one credential without clearing its metadata or task switch", async () => {
+    const { calls } = setupWithCredentials(
+      [
+        {
+          credential_id: 42,
+          site_id: 7,
+          site_name: "示例站点",
+          site_base_url: "https://example.com",
+          site_platform: "new-api",
+          kind: "access_token",
+          auth_mode: "access_token",
+          status: "enabled",
+          checkin_enabled: false,
+          checkin_supported: true,
+          needs_platform_user_id: true,
+          has_platform_user_id: true,
+          has_credential: true,
+          credential_ready: true,
+        },
+      ],
+      settings({}),
+      [
+        {
+          id: 7,
+          name: "示例站点",
+          base_url: "https://example.com",
+          platform: "new-api",
+          status: "enabled",
+        },
+        {
+          id: 8,
+          name: "不支持签到的站点",
+          base_url: "https://unsupported.example",
+          platform: "openai-compatible",
+          status: "enabled",
+        },
+      ],
+      [
+        {
+          id: 42,
+          site_id: 7,
+          kind: "access_token",
+          auth_mode: "access_token",
+          has_secret: true,
+          has_cookie: false,
+          status: "enabled",
+          checkin_enabled: false,
+          meta_json: JSON.stringify({ platform_user_id: 1544 }),
+        },
+      ],
+    );
+    expandCredentialPanel();
+    fireEvent.click(await screen.findByRole("button", { name: /配置: 示例站点/ }));
+    expect(await screen.findByRole("dialog", { name: "签到" })).toBeInTheDocument();
+    const pathInput = await screen.findByPlaceholderText("/api/user/checkin");
+    fireEvent.change(pathInput, { target: { value: "/api/custom/checkin" } });
+    const taskToggle = screen.getByLabelText("启用该凭据的定时签到");
+    fireEvent.click(taskToggle);
+    await waitFor(() => expect(taskToggle).toBeChecked());
+    const methodSelect = screen.getByLabelText("请求方式");
+    fireEvent.click(methodSelect);
+    fireEvent.click(await screen.findByRole("option", { name: "POST" }));
+
+    const editButton = screen.getByRole("button", { name: "开启定时签到" });
+    await waitFor(() => expect(editButton).toBeEnabled());
+    fireEvent.click(editButton);
+    await waitFor(() =>
+      expect(calls.some((call) => call.path === "/admin/credentials/42")).toBe(true),
+    );
+    const update = calls.find((call) => call.path === "/admin/credentials/42");
+    expect(JSON.parse(String(update?.body.meta_json))).toMatchObject({
+      checkin_path: "/api/custom/checkin",
+      checkin_method: "POST",
+    });
+    await waitFor(() =>
+      expect(calls.some((call) => call.path === "/admin/credentials/42/checkin")).toBe(true),
+    );
+  });
+
+  it("adds a credential for an eligible site with no existing login", async () => {
+    const { calls } = setupWithCredentials([], settings({}), [
+      {
+        id: 7,
+        name: "示例站点",
+        base_url: "https://example.com",
+        platform: "new-api",
+        status: "enabled",
+      },
+      {
+        id: 8,
+        name: "不支持签到的站点",
+        base_url: "https://unsupported.example",
+        platform: "openai-compatible",
+        status: "enabled",
+      },
+    ]);
+    expandCredentialPanel();
+    const siteSelect = await screen.findByLabelText("选择站点");
+    fireEvent.click(siteSelect);
+    const siteOption = await screen.findByRole("option", { name: "示例站点" });
+    expect(screen.queryByRole("option", { name: "不支持签到的站点" })).not.toBeInTheDocument();
+    fireEvent.click(siteOption);
+    const addButton = await screen.findByRole("button", {
+      name: "新增签到凭据: 示例站点",
+    });
+    await waitFor(() => expect(addButton).toBeEnabled());
+    fireEvent.click(addButton);
+    expect(await screen.findByRole("dialog", { name: "新增签到凭据" })).toBeInTheDocument();
+    await screen.findByLabelText("用户 Access Token");
+
+    const newTaskToggle = screen.getByLabelText("启用该凭据的定时签到");
+    fireEvent.click(newTaskToggle);
+    await waitFor(() => expect(newTaskToggle).toBeChecked());
+    const userIDInput = screen.getByPlaceholderText("例如 1544");
+    expect(userIDInput).toBeRequired();
+    fireEvent.change(screen.getByPlaceholderText("粘贴用于查询账号信息和余额的 access_token"), {
+      target: { value: "fresh-token" },
+    });
+    fireEvent.change(userIDInput, { target: { value: "1544" } });
+    fireEvent.click(screen.getByRole("button", { name: "开启定时签到" }));
+
+    await waitFor(() =>
+      expect(calls.some((call) => call.path === "/admin/sites/7/credentials")).toBe(true),
+    );
+    const create = calls.find((call) => call.path === "/admin/sites/7/credentials");
+    expect(create?.body).toMatchObject({
+      kind: "access_token",
+      secret: "fresh-token",
+      auth_mode: "access_token",
+      status: "enabled",
+    });
+    expect(JSON.parse(String(create?.body.meta_json))).toMatchObject({
+      platform_user_id: 1544,
+    });
+    await waitFor(() =>
+      expect(calls.some((call) => call.path === "/admin/credentials/50/checkin")).toBe(true),
+    );
+  });
+
+  it("folds the credential panel and opens configuration for the selected row", async () => {
+    setupWithCredentials([
+      {
+        credential_id: 42,
+        site_id: 7,
+        site_name: "示例站点",
+        site_base_url: "https://example.com",
+        site_platform: "new-api",
+        kind: "access_token",
+        auth_mode: "access_token",
+        status: "enabled",
+        checkin_enabled: false,
+        checkin_supported: true,
+        needs_platform_user_id: true,
+        has_platform_user_id: true,
+        has_credential: true,
+        credential_ready: true,
+      },
+    ]);
+    const toggle = await screen.findByRole("button", { name: "签到凭证" });
+    const summary = await screen.findByText("1 个凭据 · 0 个已启用");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(summary).toBeInTheDocument();
+    expandCredentialPanel();
+    fireEvent.click(await screen.findByRole("button", { name: /配置: 示例站点/ }));
+    expect(await screen.findByRole("dialog", { name: "签到" })).toBeInTheDocument();
+    expect(screen.getByLabelText("选择站点")).toBeInTheDocument();
+  });
+
+  it("uses one site selector for filtering and adding credentials", async () => {
+    setupWithCredentials(
+      [
+        {
+          credential_id: 42,
+          site_id: 7,
+          site_name: "已有凭据站点",
+          site_base_url: "https://existing.example",
+          site_platform: "new-api",
+          kind: "access_token",
+          auth_mode: "access_token",
+          status: "enabled",
+          checkin_enabled: true,
+          checkin_supported: true,
+          needs_platform_user_id: true,
+          has_platform_user_id: true,
+          has_credential: true,
+          credential_ready: true,
+        },
+      ],
+      settings({}),
+      [
+        {
+          id: 7,
+          name: "已有凭据站点",
+          base_url: "https://existing.example",
+          platform: "new-api",
+          status: "enabled",
+        },
+        {
+          id: 9,
+          name: "待新增凭据站点",
+          base_url: "https://new.example",
+          platform: "new-api",
+          status: "enabled",
+        },
+        {
+          id: 10,
+          name: "不支持签到的站点",
+          base_url: "https://unsupported.example",
+          platform: "openai-compatible",
+          status: "enabled",
+        },
+      ],
+    );
+    expandCredentialPanel();
+    const siteSelect = await screen.findByLabelText("选择站点");
+    fireEvent.click(siteSelect);
+    expect(screen.queryByRole("option", { name: "不支持签到的站点" })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("option", { name: "待新增凭据站点" }));
+    expect(screen.queryByRole("cell", { name: /已有凭据站点/ })).not.toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "新增签到凭据: 待新增凭据站点" }),
+    ).toBeEnabled();
+  });
+
+  it("lists eligible sites without credentials and opens add from the row", async () => {
+    setupWithCredentials([], settings({}), [
+      {
+        id: 7,
+        name: "待配置站点",
+        base_url: "https://empty.example",
+        platform: "new-api",
+        status: "enabled",
+      },
+      {
+        id: 8,
+        name: "不支持签到的站点",
+        base_url: "https://unsupported.example",
+        platform: "openai-compatible",
+        status: "enabled",
+      },
+    ]);
+    expandCredentialPanel();
+    expect(await screen.findByRole("cell", { name: /待配置站点/ })).toBeInTheDocument();
+    expect(screen.getByText("暂无凭据")).toBeInTheDocument();
+    expect(screen.queryByText("不支持签到的站点")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "新增签到凭据: 不支持签到的站点" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "新增签到凭据: 待配置站点" }));
+    expect(await screen.findByRole("dialog", { name: "新增签到凭据" })).toBeInTheDocument();
+  });
+
+  it("keeps one row and one set of actions per account on the same site", async () => {
+    setupWithCredentials([
+      {
+        credential_id: 41,
+        site_id: 7,
+        site_name: "示例站点",
+        site_base_url: "https://example.com",
+        site_platform: "new-api",
+        kind: "access_token",
+        auth_mode: "access_token",
+        status: "enabled",
+        checkin_enabled: true,
+        checkin_supported: true,
+        needs_platform_user_id: true,
+        has_platform_user_id: true,
+        has_credential: true,
+        credential_ready: true,
+      },
+      {
+        credential_id: 42,
+        site_id: 7,
+        site_name: "示例站点",
+        site_base_url: "https://example.com",
+        site_platform: "new-api",
+        kind: "access_token",
+        auth_mode: "access_token",
+        status: "enabled",
+        checkin_enabled: false,
+        checkin_supported: true,
+        needs_platform_user_id: true,
+        has_platform_user_id: true,
+        has_credential: true,
+        credential_ready: true,
+      },
+    ]);
+    expandCredentialPanel();
+    expect(await screen.findByText("#41")).toBeInTheDocument();
+    expect(screen.getByText("#42")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "配置: 示例站点" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "立即运行" })).toHaveLength(2);
+  });
+
+  it("keeps the initial credential page size selectable", async () => {
+    setupWithCredentials(
+      Array.from({ length: 12 }, (_, index) => ({
+        credential_id: 100 + index,
+        site_id: 7,
+        site_name: `站点 ${index + 1}`,
+        site_base_url: `https://site-${index + 1}.example`,
+        site_platform: "new-api",
+        kind: "access_token",
+        auth_mode: "access_token",
+        status: "enabled",
+        checkin_enabled: false,
+        checkin_supported: true,
+        needs_platform_user_id: true,
+        has_platform_user_id: true,
+        has_credential: true,
+        credential_ready: true,
+      })),
+    );
+    expandCredentialPanel();
+    expect(await screen.findByText("站点 1")).toBeInTheDocument();
+    expect(screen.queryByText("站点 11")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("每页行数"));
+    expect(await screen.findByRole("option", { name: "10 条/页" })).toBeInTheDocument();
+  });
+
+  it("hides unsupported sites even when they still carry a historical credential", async () => {
+    setupWithCredentials(
+      [
+        {
+          credential_id: 90,
+          site_id: 10,
+          site_name: "不支持签到的历史站点",
+          site_base_url: "https://legacy.example",
+          site_platform: "openai-compatible",
+          kind: "access_token",
+          auth_mode: "access_token",
+          status: "enabled",
+          checkin_enabled: false,
+          checkin_supported: false,
+          needs_platform_user_id: false,
+          has_platform_user_id: false,
+          has_credential: true,
+          credential_ready: true,
+        },
+      ],
+      settings({}),
+      [
+        {
+          id: 10,
+          name: "不支持签到的历史站点",
+          base_url: "https://legacy.example",
+          platform: "openai-compatible",
+          status: "enabled",
+        },
+      ],
+    );
+    expandCredentialPanel();
+    expect(await screen.findByText("还没有支持签到的站点。")).toBeInTheDocument();
+    expect(screen.queryByText("不支持签到的历史站点")).not.toBeInTheDocument();
   });
 
   it("merges a schedule save into the latest runtime settings", async () => {

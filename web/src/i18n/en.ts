@@ -1119,7 +1119,7 @@ export const en: Dict = {
   "app.nav.logs": "Request history",
   "app.nav.systemLogs": "System logs",
   "app.nav.checkins": "Site check-in",
-  "app.nav.freeQuota": "Free quota",
+  "app.nav.freeQuota": "Free quota offers",
   "app.nav.exchange": "Import / Export",
   "app.nav.store": "Extensions",
   "app.nav.open": "Open navigation",
@@ -1597,7 +1597,6 @@ export const en: Dict = {
   "channels.checkinMasterAutoOn":
     "Also turned on the check-in master switch, or this account would never be checked in.",
   "channels.checkinRun": "Check in now",
-  "channels.checkinSettings": "Check-in settings",
   "channels.checkinSection": "Check-in",
   "channels.checkinPath": "Check-in endpoint path",
   "channels.checkinPathHint":
@@ -3128,10 +3127,7 @@ export const en: Dict = {
   "store.unlock.settings.discovery": "Settings → Discovery",
   "checkinsPage.kicker": "Upstream jobs",
   "checkinsPage.title": "Site check-in",
-  "checkinsPage.description": "Run and review credential check-ins for supported platforms.",
   "freeQuota.title": "Free quota offers",
-  "freeQuota.sourceNote":
-    "Public inventory from FreeTokens-Daily. Reference only; connection links match existing sites and channels without claiming quota or changing configuration.",
   "freeQuota.refresh": "Refresh list",
   "freeQuota.search": "Search offers, providers, sources, or connected sites",
   "freeQuota.filter": "Coverage",
@@ -3450,10 +3446,19 @@ export const en: Dict = {
   "ops.checkin.credentialsTitle": "Check-in credentials",
   "ops.checkin.credentialsHint":
     "Each account login is one task; relay API keys do not appear here.",
+  "ops.checkin.credentialsSummary": "{total} credentials · {enabled} enabled",
+  "ops.checkin.addCredential": "Add check-in credential",
+  "ops.checkin.editCredential": "Configure",
+  "ops.checkin.credentialEditHint":
+    "Configure check-in parameters here; task state refreshes after saving.",
+  "ops.checkin.enableTask": "Enable scheduled check-in for this credential",
   "ops.checkin.credentialSite": "Site",
+  "ops.checkin.credentialAccounts": "Account credentials",
   "ops.checkin.credentialOwner": "Account credential",
   "ops.checkin.credentialState": "Task state",
   "ops.checkin.credentialResult": "Latest result",
+  "ops.checkin.credentialNone": "No credential",
+  "ops.checkin.credentialUnconfigured": "Not configured",
   "ops.checkin.credentialNeverRun": "Not run yet",
   "ops.checkin.credentialEnabled": "Enabled",
   "ops.checkin.credentialDisabled": "Off",
@@ -3469,9 +3474,11 @@ export const en: Dict = {
   "ops.checkin.runOneDone": "Check-in finished: {status}",
   "ops.checkin.credentialStatus": "Credential status",
   "ops.checkin.credentialKind": "Authentication",
-  "ops.checkin.noCredentials":
-    "No account credential is available for check-in. Add a site login in Connections first.",
-  "ops.checkin.credentialFilter": "Filter site",
+  "ops.checkin.noCredentials": "No sites support check-in yet.",
+  "ops.checkin.noCredentialsForSite":
+    "This site has no check-in credential yet. Add one from the row below.",
+  "ops.checkin.noMatchingCredentials": "No check-in credentials match the current filters.",
+  "ops.checkin.credentialFilter": "Select site",
   "ops.checkin.allCredentialSites": "All sites",
   "ops.checkin.enabledOnly": "Enabled only",
   "ops.checkin.rewardBalance": "{amount} credits",

@@ -1106,7 +1106,6 @@ export function Channels() {
                   </Button>
                 </>
               }
-              setCheckin={(input) => setCheckin.mutateAsync(input)}
               toggleCheckin={(input) => setCheckin.mutate(input)}
               openAdd={openAdd}
               onManageModels={(channel) => {

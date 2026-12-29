@@ -158,6 +158,8 @@ describe("free quota inventory", () => {
   it("searches the public inventory without changing gateway state", async () => {
     const calls = renderPage();
     expect(await screen.findByText("每日领取 API 额度")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "免费额度情报" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/来自 FreeTokens-Daily/)).not.toBeInTheDocument();
     expect(screen.getByText("需要实名认证的额度")).toBeInTheDocument();
     expect(await screen.findByText("已接入：Example API")).toBeInTheDocument();
     expect(screen.getByText("1 个渠道")).toBeInTheDocument();

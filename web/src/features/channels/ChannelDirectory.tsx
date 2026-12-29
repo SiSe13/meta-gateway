@@ -1,4 +1,4 @@
-import { Boxes, Cable, Eye, KeyRound, Plus, Search, SlidersHorizontal } from "lucide-react";
+import { Boxes, Cable, Eye, KeyRound, Plus, Search } from "lucide-react";
 import { Button as HeroButton, Input as HeroInput } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ChannelOverview, Credential, FinanceItem } from "../../api/types";
@@ -19,7 +19,8 @@ import type { ConnectionHealthFilter } from "./helpers";
 import { useSession } from "../../session";
 import { api } from "../../api/client";
 import { useState } from "react";
-import { CheckinSettingsDialog } from "./CheckinSettingsDialog";
+import { useNavigate } from "react-router-dom";
+import { CheckinSettingsDialog, type CheckinSettingsTarget } from "./CheckinSettingsDialog";
 import { parseCredentialMeta } from "../credentialMeta";
 import { userCredentialFor } from "./channelCredentials";
 import { useToast } from "../../toast";
@@ -47,7 +48,6 @@ type Text = (key: string, vars?: Record<string, string | number>) => string;
 function orderChannelMenuItems(items: ActionMenuItem[]) {
   const itemOrder: Record<string, number> = {
     "account-credential": 0,
-    "checkin-settings": 1,
     "check-account": 2,
     "create-key": 3,
     "sync-keys": 4,
@@ -135,7 +135,6 @@ export type ChannelDirectoryProps = {
   bulkHeader: React.ReactNode;
   addAction: React.ReactNode;
   maintenanceActions: React.ReactNode;
-  setCheckin: (input: { credentialId: number; enabled: boolean }) => Promise<unknown>;
   toggleCheckin: (input: { credentialId: number; enabled: boolean }) => void;
   /* Row interaction. */
   openAdd: () => void;
@@ -164,12 +163,9 @@ export type ChannelDirectoryProps = {
 
 export function ChannelDirectory(props: ChannelDirectoryProps) {
   const [checkingCheckinFor, setCheckingCheckinFor] = useState<number | null>(null);
-  const [checkinSettings, setCheckinSettings] = useState<{
-    overview: ChannelOverview;
-    enabled: boolean;
-    manageCheckin: boolean;
-  } | null>(null);
+  const [checkinSettings, setCheckinSettings] = useState<CheckinSettingsTarget | null>(null);
   const { client } = useSession();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
   const service = api(client!);
@@ -228,7 +224,6 @@ export function ChannelDirectory(props: ChannelDirectoryProps) {
     bulkHeader,
     addAction,
     maintenanceActions,
-    setCheckin,
     toggleCheckin,
     openAdd,
     onManageModels,
@@ -442,23 +437,13 @@ export function ChannelDirectory(props: ChannelDirectoryProps) {
                   group: t("actions.manage"),
                   disabled: rowBusy,
                   onSelect: () =>
-                    setCheckinSettings({ overview, enabled: false, manageCheckin: false }),
+                    setCheckinSettings({
+                      kind: "overview",
+                      overview,
+                      enabled: false,
+                      manageCheckin: false,
+                    }),
                 });
-                if (overview.checkin_supported) {
-                  moreActions.push({
-                    key: "checkin-settings",
-                    label: t("channels.checkinSettings"),
-                    icon: <SlidersHorizontal size={14} />,
-                    group: t("actions.manage"),
-                    disabled: rowBusy,
-                    onSelect: () =>
-                      setCheckinSettings({
-                        overview,
-                        enabled: overview.checkin_enabled,
-                        manageCheckin: true,
-                      }),
-                  });
-                }
                 return (
                   <tr
                     key={ch.id}
@@ -689,24 +674,13 @@ export function ChannelDirectory(props: ChannelDirectoryProps) {
                       icon: <KeyRound size={14} />,
                       group: t("actions.manage"),
                       onSelect: () =>
-                        setCheckinSettings({ overview, enabled: false, manageCheckin: false }),
+                        setCheckinSettings({
+                          kind: "overview",
+                          overview,
+                          enabled: false,
+                          manageCheckin: false,
+                        }),
                     },
-                    ...(overview.checkin_supported
-                      ? [
-                          {
-                            key: "checkin-settings",
-                            label: t("channels.checkinSettings"),
-                            icon: <SlidersHorizontal size={14} />,
-                            group: t("actions.manage"),
-                            onSelect: () =>
-                              setCheckinSettings({
-                                overview,
-                                enabled: overview.checkin_enabled,
-                                manageCheckin: true,
-                              }),
-                          },
-                        ]
-                      : []),
                   ])}
                 />
               );
@@ -715,11 +689,8 @@ export function ChannelDirectory(props: ChannelDirectoryProps) {
       </EntityState>
       {checkinSettings ? (
         <CheckinSettingsDialog
-          overview={checkinSettings.overview}
-          enabled={checkinSettings.enabled}
-          manageCheckin={checkinSettings.manageCheckin}
+          target={checkinSettings}
           t={t}
-          setCheckin={setCheckin}
           onClose={() => setCheckinSettings(null)}
         />
       ) : null}
@@ -727,16 +698,15 @@ export function ChannelDirectory(props: ChannelDirectoryProps) {
   );
 
   async function toggleCheckinFromRow(overview: ChannelOverview) {
-    const enabled = !overview.checkin_enabled;
-    const openSettings = () => setCheckinSettings({ overview, enabled, manageCheckin: true });
     if (!capabilityFlags(overview).checkinReady) {
-      openSettings();
+      navigate("/checkins");
       return;
     }
 
+    const enabled = !overview.checkin_enabled;
     const siteId = overview.channel.site_id;
     if (!siteId) {
-      openSettings();
+      navigate("/checkins");
       return;
     }
 
@@ -750,7 +720,7 @@ export function ChannelDirectory(props: ChannelDirectoryProps) {
       const credential = userCredentialFor(overview, credentials);
       const platformUserID = parseCredentialMeta(credential?.meta_json).platform_user_id;
       if (!credential || !platformUserID) {
-        openSettings();
+        navigate("/checkins");
         return;
       }
       toggleCheckin({ credentialId: credential.id, enabled });

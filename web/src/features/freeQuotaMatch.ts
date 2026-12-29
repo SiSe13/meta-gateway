@@ -31,6 +31,52 @@ export interface FreeQuotaConnections {
 }
 
 /**
+ * 从第三方清单的验证时间文本中提取可比较的 UTC 毫秒值。
+ * 来源会附加“北京时间；官方页面”等说明，因此只取开头日期时间。
+ */
+function verifiedAtScore(value: string): number | null {
+  const match = value.trim().match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4] ?? 0);
+  const minute = Number(match[5] ?? 0);
+  const second = Number(match[6] ?? 0);
+  const score = Date.UTC(year, month - 1, day, hour, minute, second);
+  if (!Number.isFinite(score)) return null;
+  const date = new Date(score);
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day ||
+    date.getUTCHours() !== hour ||
+    date.getUTCMinutes() !== minute ||
+    date.getUTCSeconds() !== second
+  ) {
+    return null;
+  }
+  return score;
+}
+
+/**
+ * 按验证时间倒序排列清单；缺少或无法解析验证时间的条目保持在末尾。
+ */
+export function sortFreeQuotaOffers(offers: FreeQuotaOffer[]): FreeQuotaOffer[] {
+  return offers
+    .map((offer, position) => ({ offer, position, score: verifiedAtScore(offer.verified_at) }))
+    .sort((left, right) => {
+      if (left.score === null || right.score === null) {
+        if (left.score === right.score) return left.position - right.position;
+        return left.score === null ? 1 : -1;
+      }
+      if (left.score !== right.score) return right.score - left.score;
+      return left.position - right.position;
+    })
+    .map(({ offer }) => offer);
+}
+
+/**
  * 把 URL 归一成可比较的主机名，忽略协议、端口、大小写和常见 www 前缀。
  */
 function normalizedHost(value: string): string {

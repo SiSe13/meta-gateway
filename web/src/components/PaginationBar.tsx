@@ -37,6 +37,9 @@ export function PaginationBar({
 }: PaginationBarProps) {
   const { t } = useI18n();
   if (total === 0) return null;
+  const sizeOptions: readonly number[] = (PAGE_SIZE_OPTIONS as readonly number[]).includes(pageSize)
+    ? PAGE_SIZE_OPTIONS
+    : [...PAGE_SIZE_OPTIONS, pageSize].sort((a, b) => a - b);
 
   return (
     <div className={`pagination-bar${compact ? " is-compact" : ""}`}>
@@ -52,7 +55,7 @@ export function PaginationBar({
           <SearchableSelect
             ariaLabel={t("pagination.pageSize")}
             value={String(pageSize)}
-            options={PAGE_SIZE_OPTIONS.map((size) => ({
+            options={sizeOptions.map((size) => ({
               value: String(size),
               label: t("pagination.perPage", { n: size }),
             }))}

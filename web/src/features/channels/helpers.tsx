@@ -28,6 +28,29 @@ export type UserAuthFields = "token" | "both" | "cookie" | "none";
 const TOKEN_ONLY_USER_AUTH_TYPES = new Set(["sub2api", "modelscope"]);
 const COOKIE_ONLY_USER_AUTH_TYPES = new Set(["external-checkin"]);
 
+// 与后端 adapters.SiteProfileFor 保持一致：只有 New-API 家族且不是 one-api 的
+// 签到适配器会发送 New-Api-User；新增凭据时不能因为站点还没有凭据就漏填。
+const NEW_API_FAMILY_TYPES = new Set([
+  "new-api",
+  "anyrouter",
+  "veloera",
+  "done-hub",
+  "one-hub",
+  "v-api",
+  "voapi",
+  "super-api",
+  "rix-api",
+  "neo-api",
+  "wong-gongyi",
+]);
+const CHECKIN_PLATFORM_TYPES = new Set([
+  ...NEW_API_FAMILY_TYPES,
+  "one-api",
+  "sub2api",
+  "modelscope",
+  "external-checkin",
+]);
+
 /** Type ids the picker offers by name. Anything else is hand-typed. */
 const KNOWN_CHANNEL_TYPES = new Set(CONNECTION_TYPE_OPTIONS.map((option) => option.value));
 
@@ -85,6 +108,34 @@ export function userAuthFieldsFor(typeHint: string): UserAuthFields {
   // New-API-family brands and unknown/custom brands: the backend defaults
   // unknown families to the New-API profile, so keep the fields available.
   return "both";
+}
+
+/** 只对带有签到适配器的站点平台开放「新增签到凭据」入口。 */
+export function siteSupportsCheckin(platform: string): boolean {
+  const key = canonicalCheckinPlatform(platform);
+  return CHECKIN_PLATFORM_TYPES.has(key) || NEW_API_FAMILY_TYPES.has(key);
+}
+
+/** 与后端 checkinCredentialView.NeedsPlatformID 使用相同的平台判定。 */
+export function checkinNeedsPlatformUserID(platform: string): boolean {
+  const key = canonicalCheckinPlatform(platform);
+  return NEW_API_FAMILY_TYPES.has(key);
+}
+
+function canonicalCheckinPlatform(platform: string): string {
+  const key = (platform || "").trim().toLowerCase().replaceAll("_", "-");
+  switch (key) {
+    case "newapi":
+      return "new-api";
+    case "oneapi":
+      return "one-api";
+    case "superapi":
+      return "super-api";
+    case "rixapi":
+      return "rix-api";
+    default:
+      return key;
+  }
 }
 
 export /** Value shown in secret inputs when a credential is stored; keeping it means "don't change". */

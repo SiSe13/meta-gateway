@@ -8,11 +8,7 @@ import { Page } from "../components/ui";
 export function Checkins() {
   const { t } = useI18n();
   return (
-    <Page
-      title={t("checkinsPage.title")}
-      description={t("checkinsPage.description")}
-      className="checkins-page"
-    >
+    <Page title={t("checkinsPage.title")} hideHeading className="checkins-page">
       <CheckinsPanel />
     </Page>
   );
