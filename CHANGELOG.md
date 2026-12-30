@@ -6,6 +6,16 @@ Docker image (`sise13/meta-gateway:<version>`).
 
 ## [Unreleased]
 
+## [v1.4.12] - 2026-12-29
+
+### Changed
+
+- 签到凭证列表操作列改为仅显示图标；已有凭据的站点只保留配置和立即运行，移除重复的新增入口。
+
+### Fixed
+
+- 修复 Codex 带工具 Responses 请求遇到上游 HTTP 400 并发上限时被误判为工具执行结果不确定、停止跨渠道切换的问题。
+
 ## [v1.4.11] - 2026-12-29
 
 ### Changed
