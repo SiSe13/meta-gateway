@@ -343,6 +343,11 @@ func explicitRefusalBody(result *relay.Result) bool {
 	if len(raw) == 0 {
 		return false
 	}
+	// 上游并发上限是进入模型执行前的容量拒绝，不是工具已经执行后的失败；
+	// 复用同一套识别文案，避免工具请求在这里被误判为结果不确定。
+	if isUpstreamConcurrencyLimit(result) {
+		return true
+	}
 	identifiers, messages := refusalSignals(raw)
 	normalizedIdentifiers := normalizeRefusalText(identifiers)
 	normalizedMessages := normalizeRefusalText(messages)
